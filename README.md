@@ -43,7 +43,7 @@ server-side gecontroleerd door de services.
 | Pad | Inhoud |
 |---|---|
 | `docs/API.md` | **API-contract — bron van waarheid** voor frontend én backend |
-| `backend/` | Maven multi-module: 7 modules (zie boven) + gedeelde `Dockerfile` |
+| `backend/` | 7 onafhankelijke Spring Boot-services (elk met eigen pom) + gedeelde `Dockerfile` |
 | `frontend/` | Flutter-app |
 | `infra/` | `docker-compose.yml`, `.env.example` |
 | `scripts/` | `generate-keys.sh` (RS256 dev-keypair) |
@@ -63,12 +63,12 @@ cp infra/.env.example infra/.env
 cd infra
 docker compose up --build -d
 
-# 3. Alleen de services (zonder compose) voor development
-cd backend
-mvn spring-boot:run -pl auth-service        # DB's via Testcontainers of lokaal
+# 3. Alleen een service (zonder compose) voor development
+cd backend/auth-service
+mvn spring-boot:run                          # DB via Testcontainers of lokaal
 
-# 4. Tests (unit + integration via Testcontainers)
-cd backend && mvn verify
+# 4. Tests (unit + integration via Testcontainers) — per service
+cd backend/auth-service && mvn verify        # (idem voor de andere 6 modules)
 ```
 
 ## Poorten (dev)

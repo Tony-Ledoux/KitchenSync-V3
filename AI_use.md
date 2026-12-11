@@ -38,18 +38,20 @@ Conventies:
 ## Feature 1 — Repo-scaffold & build (2026-12-11)
 
 **AI (OpenCode/Qwen):**
-- Maven multi-module scaffold: parent POM (Spring Boot 4.0.10, Spring Cloud 2025.1.5,
-  Java 21) + 7 modules (auth, recipe, planning, stock, file, ai, api-gateway).
-- Per module: `application.yml` met env-overwritable config, smoke-test, Dockerfile (gedeeld,
-  `MODULE` build-arg).
-- `infra/docker-compose.yml` (3× Postgres 16, Mongo 8, RustFS 1.0.7, Mailpit) + `.env.example`.
+- 7 onafhankelijke Spring Boot 4.0.10-services (Spring Cloud 2025.1.5 voor de gateway,
+  Java 21) — elk met eigen standalone pom, bewust **zonder** root pom.
+- Per service: `application.yml` met env-overwritable config, smoke-test; één gedeelde
+  `backend/Dockerfile` (build-context = modulemap).
+- `infra/docker-compose.yml` (3× Postgres 16, Mongo 8, RustFS 1.0.7, Mailpit) op eigen
+  netwerken (`kitchensync-internal` / `kitchensync-edge`) + `.env.example`.
 - `scripts/generate-keys.sh` (RS256 keypair).
-- GitHub Actions: `build+test`, `docker-images` (matrix), `compose-config`.
+- GitHub Actions: `build+test` (per module), `docker-images` (matrix), `compose-config`.
 - `AGENTS.md`, `README.md`, dit bestand.
 
 **Mens:**
 - Keuze Spring Boot 4 (versie 4.0.10 geverifieerd op Maven Central; Gateway 5.x property-naming
   gecontroleerd via de `spring-configuration-metadata.json` uit de publicatie).
+- Strenge instructie: géén root pom (onafhankelijke modules) en compose op eigen netwerken.
 - Goedgekeurde structuur (zie Feature 0).
 
 **Status:** scaffold — smoke-tests; echte unit + integration tests volgen per feature (Testcontainers).

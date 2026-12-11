@@ -1,4 +1,4 @@
-﻿package be.kitchensync.file;
+package be.kitchensync.file;
 
 import org.junit.jupiter.api.Test;
 

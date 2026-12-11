@@ -1,4 +1,4 @@
-﻿package be.kitchensync.gateway;
+package be.kitchensync.gateway;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;

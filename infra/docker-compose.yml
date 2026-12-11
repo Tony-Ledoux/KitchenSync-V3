@@ -1,6 +1,11 @@
-# KitchenStack — local/dev stack.
+﻿# KitchenStack â€” local/dev stack.
 # Secrets: create infra/.env from infra/.env.example before `docker compose up`.
 # JWT keys: generate into infra/keys/ with scripts/generate-keys.sh.
+#
+# Netwerken:
+#   kitchensync      â€” intern: alle services + datastores praten onderling
+#   kitchensync-edge â€” gateway + componenten die poorten naar de host publiceren
+# De gateway zit op beide netwerken (moet intern bereiken, publiceert 8080).
 
 name: kitchensync
 
@@ -8,12 +13,13 @@ services:
   api-gateway:
     image: kitchensync/api-gateway:local
     build:
-      context: ../backend
-      dockerfile: Dockerfile
-      args:
-        MODULE: api-gateway
+      context: ../backend/api-gateway
+      dockerfile: ../Dockerfile
     ports:
       - "8080:8080"
+    networks:
+      - kitchensync
+      - kitchensync-edge
     environment:
       AUTH_URI: http://auth-service:8081
       RECIPE_URI: http://recipe-service:8082
@@ -37,10 +43,10 @@ services:
   auth-service:
     image: kitchensync/auth-service:local
     build:
-      context: ../backend
-      dockerfile: Dockerfile
-      args:
-        MODULE: auth-service
+      context: ../backend/auth-service
+      dockerfile: ../Dockerfile
+    networks:
+      - kitchensync
     environment:
       DB_URL: jdbc:postgresql://postgres-auth:5432/authdb
       DB_USER: ${DB_USER:-kitchensync}
@@ -58,10 +64,10 @@ services:
   recipe-service:
     image: kitchensync/recipe-service:local
     build:
-      context: ../backend
-      dockerfile: Dockerfile
-      args:
-        MODULE: recipe-service
+      context: ../backend/recipe-service
+      dockerfile: ../Dockerfile
+    networks:
+      - kitchensync
     environment:
       MONGO_URI: mongodb://kitchensync:${MONGO_PASSWORD:-kitchensync}@mongodb:27017/recipes
     depends_on:
@@ -71,10 +77,10 @@ services:
   planning-service:
     image: kitchensync/planning-service:local
     build:
-      context: ../backend
-      dockerfile: Dockerfile
-      args:
-        MODULE: planning-service
+      context: ../backend/planning-service
+      dockerfile: ../Dockerfile
+    networks:
+      - kitchensync
     environment:
       DB_URL: jdbc:postgresql://postgres-planning:5432/planningdb
       DB_USER: ${DB_USER:-kitchensync}
@@ -88,10 +94,10 @@ services:
   stock-service:
     image: kitchensync/stock-service:local
     build:
-      context: ../backend
-      dockerfile: Dockerfile
-      args:
-        MODULE: stock-service
+      context: ../backend/stock-service
+      dockerfile: ../Dockerfile
+    networks:
+      - kitchensync
     environment:
       DB_URL: jdbc:postgresql://postgres-stock:5432/stockdb
       DB_USER: ${DB_USER:-kitchensync}
@@ -103,10 +109,10 @@ services:
   file-service:
     image: kitchensync/file-service:local
     build:
-      context: ../backend
-      dockerfile: Dockerfile
-      args:
-        MODULE: file-service
+      context: ../backend/file-service
+      dockerfile: ../Dockerfile
+    networks:
+      - kitchensync
     environment:
       S3_ENDPOINT: http://rustfs:9000
       S3_ACCESS_KEY: ${S3_ACCESS_KEY:-kitchensync}
@@ -119,10 +125,10 @@ services:
   ai-service:
     image: kitchensync/ai-service:local
     build:
-      context: ../backend
-      dockerfile: Dockerfile
-      args:
-        MODULE: ai-service
+      context: ../backend/ai-service
+      dockerfile: ../Dockerfile
+    networks:
+      - kitchensync
     environment:
       # LLM endpoint + key are supplied by the client per request (BYO-key)
       RECIPE_BASE_URL: http://recipe-service:8082
@@ -133,6 +139,8 @@ services:
 
   postgres-auth:
     image: postgres:16
+    networks:
+      - kitchensync
     environment:
       POSTGRES_DB: authdb
       POSTGRES_USER: ${DB_USER:-kitchensync}
@@ -147,6 +155,8 @@ services:
 
   postgres-planning:
     image: postgres:16
+    networks:
+      - kitchensync
     environment:
       POSTGRES_DB: planningdb
       POSTGRES_USER: ${DB_USER:-kitchensync}
@@ -161,6 +171,8 @@ services:
 
   postgres-stock:
     image: postgres:16
+    networks:
+      - kitchensync
     environment:
       POSTGRES_DB: stockdb
       POSTGRES_USER: ${DB_USER:-kitchensync}
@@ -175,6 +187,8 @@ services:
 
   mongodb:
     image: mongo:8
+    networks:
+      - kitchensync
     environment:
       MONGO_INITDB_ROOT_USERNAME: kitchensync
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:-kitchensync}
@@ -188,6 +202,9 @@ services:
 
   rustfs:
     image: rustfs/rustfs:1.0.7
+    networks:
+      - kitchensync
+      - kitchensync-edge
     environment:
       RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY:-kitchensync}
       RUSTFS_SECRET_KEY: ${S3_SECRET_KEY:-kitchensync}
@@ -201,9 +218,12 @@ services:
 
   mailpit:
     image: mailpit/mailpit:latest
+    networks:
+      - kitchensync
+      - kitchensync-edge
     ports:
-      - "1025:1025"   # SMTP
-      - "8025:8025"   # web inbox
+      - "1025:1025"   # SMTP (auth-service op het interne netwerk verbindt hiermee)
+      - "8025:8025"   # web inbox (dev/demo)
     volumes:
       - mailpit-data:/data
 
@@ -214,3 +234,9 @@ volumes:
   mongo-data:
   rustfs-data:
   mailpit-data:
+
+networks:
+  kitchensync:
+    name: kitchensync-internal
+  kitchensync-edge:
+    name: kitchensync-edge

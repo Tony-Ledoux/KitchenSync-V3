@@ -1,4 +1,4 @@
-﻿package be.kitchensync.ai;
+package be.kitchensync.ai;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;

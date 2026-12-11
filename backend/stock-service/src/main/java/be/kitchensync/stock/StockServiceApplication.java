@@ -1,4 +1,4 @@
-﻿package be.kitchensync.stock;
+package be.kitchensync.stock;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;

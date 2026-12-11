@@ -38,10 +38,13 @@ Lees dit bestand vóórdat je code wijzigt.
 ## Bouw & draaien
 
 ```bash
-cd backend && mvn verify                       # compileer + alle tests
-cd infra   && docker compose up --build -d     # volledige stack
+cd backend/<service> && mvn verify             # per service (7 onafhankelijke modules, géén root pom)
+cd infra   && docker compose up --build -d     # volledige stack (netwerken: kitchensync-internal / kitchensync-edge)
 ./scripts/generate-keys.sh                     # RS256 dev-keys (infra/keys/)
 ```
+
+Docker: context is de **modulemap**; `backend/Dockerfile` is het gedeelde buildfile
+(zie `build.file` in de compose).
 
 ## Definities van done (per feature)
 

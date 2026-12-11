@@ -1,4 +1,4 @@
-﻿package be.kitchensync.auth;
+package be.kitchensync.auth;
 
 import org.junit.jupiter.api.Test;
 

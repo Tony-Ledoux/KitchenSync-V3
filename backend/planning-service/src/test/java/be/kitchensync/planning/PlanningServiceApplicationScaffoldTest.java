@@ -1,4 +1,4 @@
-﻿package be.kitchensync.planning;
+package be.kitchensync.planning;
 
 import org.junit.jupiter.api.Test;
 

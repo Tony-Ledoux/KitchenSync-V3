@@ -1,4 +1,4 @@
-﻿package be.kitchensync.gateway;
+package be.kitchensync.gateway;
 
 import org.junit.jupiter.api.Test;
 
