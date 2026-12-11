@@ -68,4 +68,21 @@
       <scope>test</scope>
     </dependency>
   </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <configuration>
+          <!-- Mockito's inline mock-maker mag géén self-attach meer gebruiken (JDK
+               schrapt dynamische agent-loading in toekomstige releases; Mockito
+               waarschuwt zolang het wel doet). mockito-core kan dus als Java-agent
+               worden meegegeven (Premain-Class in het manifest); versie komt uit
+               de spring-boot-starter-parent BOM. Zie AGENTS.md (Toolchain). -->
+          <argLine>-javaagent:${settings.localRepository}/org/mockito/mockito-core/${mockito.version}/mockito-core-${mockito.version}.jar</argLine>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
 </project>

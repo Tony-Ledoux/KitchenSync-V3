@@ -1,6 +1,6 @@
 # KitchenSync API-contract
 
-Versie: **0.1** (scaffold — definitief na stap 2) · Datum: 2026-12-11
+Versie: **0.1.2** (scaffold — definitief na stap 2) · Datum: 2026-12-11
 Dit document is het **enkele bron van waarheid** voor de API. Frontend (Flutter) en backend
 bouwen beide hierop; wijzigingen alleen via dit bestand + changelog onderaan.
 
@@ -126,7 +126,7 @@ Gateway-gedrag (per request, in deze volgorde):
 
 | Methode | Path | Body | Gedrag |
 |---|---|---|---|
-| POST | `/auth/invitations/accept` | `{invitationToken, password?}` | 1. Token onbekend/verlopen → `404`/`410`. 2. Al geaccepteerd → `409`. 3. E-mail uit uitnodiging heeft **al** een account → `password` mag **niet** meekomen; alleen het lidmaatschap wordt gekoppeld. 4. Geen account → `password` verplicht; user + lidmaatschap in één transactie. 5. User is al lid → `409`. **De e-mail van de ingelogde user moet exact matchen met de uitnodiging, anders `403`** — een user kan zich dus niet via iemands link bij een huishouden knopen. |
+| POST | `/auth/invitations/accept` | `{invitationToken, password?}` | 1. Token onbekend/verlopen → `404`/`410`. 2. Al geaccepteerd → `409`. 3. E-mail uit uitnodiging heeft **al** een account → `password` mag **niet** meekomen; alleen het lidmaatschap wordt gekoppeld. 4. Geen account → `password` verplicht; user + lidmaatschap in één transactie. 5. User is al lid → `409`. **De e-mail van de ingelogde user moet exact matchen met de uitnodiging, anders `403`** — een user kan zich dus niet via iemands link bij een huishouden knopen. **Retour: login-payload** (zelfde vorm als `POST /auth/login`, tokens voor het uitgenodigde huishouden), zodat de app direct doorgaat. |
 
 ### Kindprofielen (per huishouden, geen login)
 
@@ -299,9 +299,22 @@ een recept zonder naam/ingredienten → `422 LLM_OUTPUT_INVALID` ("Het model lev
 - **Rate limiting**: in-memory fixed window, default **120 req/min per user** (fallback per IP),
   header `X-RateLimit-Remaining`; `429 + Retry-After` bij overschrijding.
   (Bewuste keuze: geen Redis — één gateway-instance in deze deploy.)
-- **SSE**: `spring.cloud.gateway.server.webflux.httpclient.response-timeout=0` zodat
-  `/planning/shoppinglist/events` open mag blijven; géén response-buffering op die route.
-- CORS: alleen de geconfigureerde app-origins (config `gateway.cors.allowed-origins`).
+- **SSE**: géén `httpclient.response-timeout` op de gateway — in SCG 5.x is een
+  gezette waarde (ook `0s`) een harde deadline op de volledige response
+  (`0s` = onmiddellijk `504`); afwezig = onbeperkt, zodat
+  `/planning/shoppinglist/events` open mag blijven. Géén response-buffering op die route.
+- **CORS** (alleen lokale browser-testing: Flutter-web, API-tooling):
+  - toegelaten origins = `gateway.cors.allowed-origins`
+    (default `http://localhost:3000, http://127.0.0.1:3000`; override `CORS_ALLOWED_ORIGINS`);
+    onbekende origin → `403`.
+  - methods `GET,POST,PUT,PATCH,DELETE,OPTIONS,HEAD`;
+    headers incl. `Authorization`, `X-Refresh-Token` en de BYO-LLM-headers
+    (`X-Llm-Base-Url`, `X-Llm-Api-Key`, `X-Llm-Model`).
+  - **exposed headers**: `X-Access-Token`, `X-Refresh-Token`, `Retry-After` —
+    de roterende tokens moeten uit de response leesbaar zijn in de browser.
+  - `allowCredentials=false` (auth is header-based, geen cookies);
+    preflights worden beantwoord door de gateway, downstream services blijven onberoerd.
+  - Native (mobile) clients sturen geen `Origin` en zijn niet afhankelijk van CORS.
 
 ## 10. SSE-events (boodschappenlijst)
 
@@ -320,4 +333,10 @@ Client: bij `401` → sessie verlopen → login-scherm. Bij stream-herstel: eers
 
 ## Changelog
 
+- **0.1.2** (2026-12-11) — Gateway: auth-flow operationeel (RS256-verificatie +
+  token-strippen + tenant-headers, transparent refresh via interne `POST /auth/refresh`,
+  `POST /auth/refresh` publiek onbereikbaar, rate-limiting mét `X-RateLimit-Remaining`-header).
+  §9 SSE-bullet aangepast: SCG 5.x behandelt een gezette `response-timeout` (ook `0s`) als
+  deadline op de response — de gateway stelt die daarom niet meer in (afwezig = onbeperkt).
+- **0.1.1** (2026-12-11) — auth-service §3 volledig geïmplementeerd: ledenoverzicht, lid-verwijderen, atomaire owner-overdracht, uitnodigingen (± e-mail via Mailpit), acceptatie-retour = login-payload, kindprofielen, huishouden cascade-delete (interne calls `DELETE {base}/internal/households/{id}`).
 - **0.1** (2026-12-11) — Initieel contract: alle services, auth+rotatie-flow, tenancy, kookflow, ratings/allergenen, media, AI-proxy, SSE.

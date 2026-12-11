@@ -1,0 +1,43 @@
+# planning-service — standalone dev-stack (service + eigen Postgres)
+# Cross-service calls (missing-items, leftovers, suggestions) gebruiken
+# STOCK_BASE_URL / RECIPE_BASE_URL. Standalone wijzen die naar localhost —
+# draai stock/recipe lokaal, of zet de URLs naar je stack. Zie README.
+
+name: planning-service
+
+services:
+  planning-service:
+    image: kitchensync/planning:local
+    build: .
+    ports:
+      - "8083:8083"
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/planningdb
+      DB_USER: ${DB_USER:-kitchensync}
+      DB_PASSWORD: ${DB_PASSWORD:-kitchensync}
+      STOCK_BASE_URL: ${STOCK_BASE_URL:-http://localhost:8084}
+      RECIPE_BASE_URL: ${RECIPE_BASE_URL:-http://localhost:8082}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: planningdb
+      POSTGRES_USER: ${DB_USER:-kitchensync}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-kitchensync}
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kitchensync -d planningdb"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+volumes:
+  pg-data:
+
+networks:
+  default:
+    name: planning-service-net

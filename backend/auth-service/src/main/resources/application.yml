@@ -17,6 +17,13 @@ spring:
     port: ${MAIL_PORT:1025}
     protocol: smtp
 
+kitchensync:
+  cascade:
+    # Base-URL's van zusterservices voor `DELETE {base}/internal/households/{id}`
+    # (cascade-delete bij `DELETE /auth/households/{id}`). Leeg = alleen auth-data.
+    # Env (komma-gescheiden): CASCADE_BASE_URLS=http://localhost:8082,http://localhost:8083
+    base-urls: ${CASCADE_BASE_URLS:}
+
 auth:
   jwt:
     issuer: ${JWT_ISSUER:kitchensync}

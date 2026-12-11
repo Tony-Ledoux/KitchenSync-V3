@@ -43,10 +43,10 @@ server-side gecontroleerd door de services.
 | Pad | Inhoud |
 |---|---|
 | `docs/API.md` | **API-contract — bron van waarheid** voor frontend én backend |
-| `backend/` | 7 onafhankelijke Spring Boot-services (elk met eigen pom) + gedeelde `Dockerfile` |
+| `backend/` | 7 onafhankelijke Spring Boot-services — elk met eigen `pom.xml`, `Dockerfile`, `docker-compose.yml` en `README.md` |
 | `frontend/` | Flutter-app |
 | `infra/` | `docker-compose.yml`, `.env.example` |
-| `scripts/` | `generate-keys.sh` (RS256 dev-keypair) |
+| `scripts/` | `GenerateKeys.java` (RS256 dev-keypair, OS-agnostic: `java scripts/GenerateKeys.java`) |
 | `AI_use.md` | Traceerbaar AI-gebruik per feature |
 | `AGENTS.md` | Instructies voor AI-agents (agent-readiness) |
 
@@ -55,8 +55,8 @@ server-side gecontroleerd door de services.
 Vereist: JDK 21, Maven 3.9, Docker.
 
 ```bash
-# 1. Dev-keys + env
-./scripts/generate-keys.sh
+# 1. Dev-keys + env  (OS-agnostic: pure-Java, vereist alleen een JDK)
+java scripts/GenerateKeys.java
 cp infra/.env.example infra/.env
 
 # 2. Stack (bouwt images + start 11 containers)

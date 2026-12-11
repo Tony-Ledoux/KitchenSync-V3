@@ -1,0 +1,104 @@
+package be.kitchensync.auth.web;
+
+import be.kitchensync.auth.service.AuthService;
+import be.kitchensync.auth.web.dto.ChangePasswordRequest;
+import be.kitchensync.auth.web.dto.CreateHouseholdRequest;
+import be.kitchensync.auth.web.dto.HouseholdDto;
+import be.kitchensync.auth.web.dto.LoginRequest;
+import be.kitchensync.auth.web.dto.LoginResponse;
+import be.kitchensync.auth.web.dto.PatchMeRequest;
+import be.kitchensync.auth.web.dto.RefreshRequest;
+import be.kitchensync.auth.web.dto.RegisterRequest;
+import be.kitchensync.auth.web.dto.SwitchRequest;
+import be.kitchensync.auth.web.dto.TokenPairResponse;
+import be.kitchensync.auth.web.dto.UserResponse;
+import jakarta.validation.Valid;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+
+/**
+ * Endpoints uit `docs/API.md` §3. Tenant-context komt uitsluitend uit
+ * de gateway-headers (`X-User-Id`, `X-Household-Id`) — nooit uit de body.
+ */
+@RestController
+@RequestMapping("/auth")
+public class AuthController {
+
+    private final AuthService authService;
+
+    public AuthController(AuthService authService) {
+        this.authService = authService;
+    }
+
+    // ── Publiek (geen token) ─────────────────────────────────────────
+
+    @PostMapping("/register")
+    public UserResponse register(@Valid @RequestBody RegisterRequest req) {
+        return authService.register(req);
+    }
+
+    @PostMapping("/login")
+    public LoginResponse login(@Valid @RequestBody LoginRequest req) {
+        return authService.login(req.email(), req.password());
+    }
+
+    // ── Intern (alleen de gateway) ────────────────────────────────────
+
+    @PostMapping("/refresh")
+    public TokenPairResponse refresh(@Valid @RequestBody RefreshRequest req) {
+        return authService.refresh(req.userId(), req.householdId(), req.refreshToken());
+    }
+
+    // ── Authenticated (X-User-Id / X-Household-Id) ───────────────────
+
+    @PostMapping("/logout")
+    public ResponseEntity<Void> logout(@RequestHeader("X-User-Id") String userId,
+                                       @RequestHeader("X-Household-Id") String householdId) {
+        authService.logout(userId, householdId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/me")
+    public UserResponse me(@RequestHeader("X-User-Id") String userId) {
+        return authService.me(userId);
+    }
+
+    @PatchMapping("/me")
+    public UserResponse patchMe(@RequestHeader("X-User-Id") String userId,
+                                @Valid @RequestBody PatchMeRequest req) {
+        return authService.patchMe(userId, req);
+    }
+
+    @PostMapping("/me/password")
+    public ResponseEntity<Void> changePassword(@RequestHeader("X-User-Id") String userId,
+                                               @Valid @RequestBody ChangePasswordRequest req) {
+        authService.changePassword(userId, req);
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/households")
+    public List<HouseholdDto> households(@RequestHeader("X-User-Id") String userId,
+                                         @RequestHeader("X-Household-Id") String householdId) {
+        return authService.households(userId, householdId);
+    }
+
+    @PostMapping("/households")
+    public HouseholdDto createHousehold(@RequestHeader("X-User-Id") String userId,
+                                        @Valid @RequestBody CreateHouseholdRequest req) {
+        return authService.createHousehold(userId, req);
+    }
+
+    @PostMapping("/switch")
+    public LoginResponse switchHousehold(@RequestHeader("X-User-Id") String userId,
+                                         @Valid @RequestBody SwitchRequest req) {
+        return authService.switchHousehold(userId, req);
+    }
+}

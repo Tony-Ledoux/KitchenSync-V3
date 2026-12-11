@@ -1,0 +1,88 @@
+package be.kitchensync.gateway;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.reactive.server.WebTestClient;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * CORS is configured for local/browser testing (see docs/API.md §9).
+ * Preflights are answered by the gateway without touching downstream services.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class CorsFilterTest {
+
+    @DynamicPropertySource
+    static void jwtProps(DynamicPropertyRegistry registry) {
+        registry.add("auth.jwt.public-key", () -> TestKeys.PUBLIC_PEM);
+    }
+
+    @Value("${local.server.port}")
+    private int port;
+
+    private WebTestClient client;
+
+    @BeforeEach
+    void setUp() {
+        client = WebTestClient.bindToServer().baseUrl("http://localhost:" + port).build();
+    }
+
+    @Test
+    void preflightFromAllowedOriginIsAccepted() {
+        client.options().uri("/auth/login")
+                .header("Origin", "http://localhost:3000")
+                .header("Access-Control-Request-Method", "POST")
+                .header("Access-Control-Request-Headers", "content-type")
+                .exchange()
+                .expectStatus().isOk()
+                .expectHeader().valueEquals("Access-Control-Allow-Origin", "http://localhost:3000")
+                .expectHeader().valueEquals("Access-Control-Allow-Methods",
+                        "GET,POST,PUT,PATCH,DELETE,OPTIONS,HEAD");
+    }
+
+    @Test
+    void preflightAcceptsTokenAndLlmHeaders() {
+        // Spring eechoot de *gevraagde* headers terug; een niet-toegestane header
+        // zou hier een 403 opleveren. Vraag dus beide headers op om te bewijzen
+        // dat de app (browser) mag sturen met authorization + refresh-token.
+        client.options().uri("/auth/login")
+                .header("Origin", "http://localhost:3000")
+                .header("Access-Control-Request-Method", "POST")
+                .header("Access-Control-Request-Headers", "authorization, x-refresh-token, x-llm-api-key")
+                .exchange()
+                .expectStatus().isOk()
+                .expectHeader().values("Access-Control-Allow-Headers", values ->
+                        assertThat(values)
+                                .anySatisfy(v -> assertThat(v.toLowerCase()).contains("authorization"))
+                                .anySatisfy(v -> assertThat(v.toLowerCase()).contains("x-refresh-token"))
+                                .anySatisfy(v -> assertThat(v.toLowerCase()).contains("x-llm-api-key")));
+    }
+
+    @Test
+    void preflightFromUnknownOriginIsRejected() {
+        client.options().uri("/auth/login")
+                .header("Origin", "https://evil.example")
+                .header("Access-Control-Request-Method", "POST")
+                .exchange()
+                .expectStatus().isForbidden();
+    }
+
+    @Test
+    void simpleRequestFromAllowedOriginCarriesCorsHeaders() {
+        // 404/503 is hier onbelangrijk: de header-check gaat vóór de route-resolutie
+        client.get().uri("/auth/me")
+                .header("Origin", "http://localhost:3000")
+                .exchange()
+                .expectHeader().valueEquals("Access-Control-Allow-Origin", "http://localhost:3000")
+                .expectHeader().values("Access-Control-Expose-Headers", values ->
+                        assertThat(values)
+                                .anySatisfy(v -> assertThat(v.toLowerCase())
+                                        .contains("x-access-token")
+                                        .contains("x-refresh-token")));
+    }
+}

@@ -1,0 +1,41 @@
+# file-service — standalone dev-stack (service + RustFS)
+# Draaien:  docker compose up --build
+# S3 console: http://localhost:9001  (kitchensync / kitchensync)
+
+name: file-service
+
+services:
+  file-service:
+    image: kitchensync/file:local
+    build: .
+    ports:
+      - "8085:8085"
+    environment:
+      S3_ENDPOINT: http://rustfs:9000
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-kitchensync}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-kitchensync}
+      S3_BUCKET: ${S3_BUCKET:-kitchensync-media}
+    depends_on:
+      rustfs:
+        condition: service_started
+
+  rustfs:
+    image: rustfs/rustfs:1.0.7
+    environment:
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY:-kitchensync}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_KEY:-kitchensync}
+      RUSTFS_CONSOLE_ENABLE: "true"
+    ports:
+      - "9000:9000"   # S3 API
+      - "9001:9001"   # console
+    volumes:
+      - rustfs-data:/data
+    command: ["/data"]
+
+volumes:
+  rustfs-data:
+
+networks:
+  default:
+    name: file-service-net

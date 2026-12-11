@@ -1,5 +1,4 @@
-# Shared Dockerfile for all KitchenSync services.
-# Build context is the MODULE DIRECTORY (each service is a standalone Maven project):
+# auth-service — build vanuit deze map:
 #   docker build -t kitchensync/auth backend/auth-service
 FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /build

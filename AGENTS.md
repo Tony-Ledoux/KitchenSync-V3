@@ -29,10 +29,33 @@ Lees dit bestand vóórdat je code wijzigt.
 - **Backend:** JDK 21 (Eclipse Temurin), Maven 3.9. Spring Boot **4.0.10**,
   Spring Cloud **2025.1.5** — let op: Gateway 5.x config staat onder
   `spring.cloud.gateway.server.webflux.*` (niet `spring.cloud.gateway.*`),
-  en de web-starter heet `spring-boot-starter-webmvc` (niet `-web`).
+  en de web-starter heet `spring-boot-starter-webmvc` (niet `-web`). De gateway
+  (`spring-cloud-gateway-server-webflux`) heeft **wel** `spring-boot-starter-webflux`
+  expliciet nodig — het komt niet meer transitief mee.
 - **Tests:** unit (JUnit 5 + Mockito/AssertJ) + integration (Testcontainers, echte
   Postgres/Mongo). Nieuwe code zonder test = niet compleet.
-- **Docker:** één gedeelde `backend/Dockerfile` met `--build-arg MODULE=<naam>`.
+- **Mockito-agent in `pom.xml`** (elke service!): Mockito's inline mock-maker mag geen
+  *self-attach* meer — de JDK schrapt dynamische agent-loading in toekomstige releases en
+  Mockito waarschuwt: *"Mockito is currently self-attaching to enable the inline-mock-maker"*.
+  Oplossing = mockito-core als Java-agent meegeven aan surefire; het jar heeft
+  `Premain-Class: org.mockito.internal.PremainAttach`, de versie komt uit de
+  spring-boot-starter-parent BOM (`${mockito.version}`):
+  ```xml
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <configuration>
+          <argLine>-javaagent:${settings.localRepository}/org/mockito/mockito-core/${mockito.version}/mockito-core-${mockito.version}.jar</argLine>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+  ```
+  (Voldoet ook aan de aanbeveling uit Mockito's eigen javadoc. Niet `mockito-subclass`
+  als mock-maker forceren: dan verliest de code de inline-mock-maker die het BOM default is.)
+- **Docker:** elke service heeft zijn eigen `Dockerfile` + `docker-compose.yml` + `README.md` in de servicedir (build-context = servicedir).
 - **Frontend:** Flutter/Dart; afbeeldingen via `image_picker` + compressie (≤8MB, JPG/PNG).
 
 ## Bouw & draaien
@@ -40,11 +63,12 @@ Lees dit bestand vóórdat je code wijzigt.
 ```bash
 cd backend/<service> && mvn verify             # per service (7 onafhankelijke modules, géén root pom)
 cd infra   && docker compose up --build -d     # volledige stack (netwerken: kitchensync-internal / kitchensync-edge)
-./scripts/generate-keys.sh                     # RS256 dev-keys (infra/keys/)
+java scripts/GenerateKeys.java                 # RS256 dev-keys (infra/keys/) — OS-agnostic (pure JDK)
 ```
 
-Docker: context is de **modulemap**; `backend/Dockerfile` is het gedeelde buildfile
-(zie `build.file` in de compose).
+Docker: elke service heeft zijn **eigen** `Dockerfile`, `docker-compose.yml` en `README.md`
+in de servicedir. Build-context is de servicedir zelf. `infra/docker-compose.yml`
+is de opties voor de volledige stack (alle services + datastores op eigen netwerken).
 
 ## Definities van done (per feature)
 

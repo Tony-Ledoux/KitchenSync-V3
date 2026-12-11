@@ -1,0 +1,36 @@
+# recipe-service — standalone dev-stack (service + MongoDB)
+# Draaien:  docker compose up --build
+
+name: recipe-service
+
+services:
+  recipe-service:
+    image: kitchensync/recipe:local
+    build: .
+    ports:
+      - "8082:8082"
+    environment:
+      MONGO_URI: mongodb://kitchensync:${MONGO_PASSWORD:-kitchensync}@mongodb:27017/recipes
+    depends_on:
+      mongodb:
+        condition: service_healthy
+
+  mongodb:
+    image: mongo:8
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: kitchensync
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:-kitchensync}
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+volumes:
+  mongo-data:
+
+networks:
+  default:
+    name: recipe-service-net

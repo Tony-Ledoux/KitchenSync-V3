@@ -1,0 +1,246 @@
+package be.kitchensync.auth.service;
+
+import be.kitchensync.auth.config.AuthJwtProperties;
+import be.kitchensync.auth.domain.AllergenRef;
+import be.kitchensync.auth.domain.Household;
+import be.kitchensync.auth.domain.HouseholdRole;
+import be.kitchensync.auth.domain.Membership;
+import be.kitchensync.auth.domain.User;
+import be.kitchensync.auth.jwt.JwtService;
+import be.kitchensync.auth.repository.HouseholdRepository;
+import be.kitchensync.auth.repository.MembershipRepository;
+import be.kitchensync.auth.repository.UserRepository;
+import be.kitchensync.auth.web.ApiException;
+import be.kitchensync.auth.web.dto.AllergenDto;
+import be.kitchensync.auth.web.dto.ChangePasswordRequest;
+import be.kitchensync.auth.web.dto.CreateHouseholdRequest;
+import be.kitchensync.auth.web.dto.HouseholdDto;
+import be.kitchensync.auth.web.dto.LoginResponse;
+import be.kitchensync.auth.web.dto.PatchMeRequest;
+import be.kitchensync.auth.web.dto.RegisterRequest;
+import be.kitchensync.auth.web.dto.SwitchRequest;
+import be.kitchensync.auth.web.dto.TokenPairResponse;
+import be.kitchensync.auth.web.dto.UserResponse;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * Autorisatiedomein (API.md §3). Tenancy-regel: services zien alleen de
+ * gateway-headers ({@code X-User-Id}/{@code X-Household-Id}) — de userId
+ * komt hier dus als parameter, nooit uit de body.
+ */
+@Service
+public class AuthService {
+
+    private final UserRepository users;
+    private final HouseholdRepository households;
+    private final MembershipRepository memberships;
+    private final JwtService jwt;
+    private final RefreshSessionService refreshSessions;
+    private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
+
+    public AuthService(UserRepository users,
+                       HouseholdRepository households,
+                       MembershipRepository memberships,
+                       JwtService jwt,
+                       RefreshSessionService refreshSessions) {
+        this.users = users;
+        this.households = households;
+        this.memberships = memberships;
+        this.jwt = jwt;
+        this.refreshSessions = refreshSessions;
+    }
+
+    // ── Publiek ────────────────────────────────────────────────────────
+
+    @Transactional
+    public UserResponse register(RegisterRequest req) {
+        String email = normalizeEmail(req.email());
+        if (users.existsByEmail(email)) {
+            throw new ApiException(409, "CONFLICT", "Er is al een account met dit e-mailadres.");
+        }
+        User user = new User(UUID.randomUUID().toString(), email,
+                passwordEncoder.encode(req.password()), null);
+        users.save(user);
+        return toUserResponse(user);
+    }
+
+    @Transactional
+    public LoginResponse login(String emailRaw, String password) {
+        String email = normalizeEmail(emailRaw);
+        User user = users.findByEmail(email)
+                .orElseThrow(() -> new ApiException(401, "UNAUTHENTICATED",
+                        "Onbekend e-mailadres of onjuist wachtwoord."));
+        if (!passwordEncoder.matches(password, user.getPasswordHash())) {
+            throw new ApiException(401, "UNAUTHENTICATED",
+                    "Onbekend e-mailadres of onjuist wachtwoord.");
+        }
+        List<Membership> myMemberships = memberships.findByUserIdOrderByAddedAtAsc(user.getId());
+        if (myMemberships.isEmpty()) {
+            throw new ApiException(409, "CONFLICT",
+                    "Je hebt nog geen huishouden — maak er eerst een (POST /auth/households).");
+        }
+        // Actief huishouden = oudste lidmaatschap (predictief; wisselbaar via /auth/switch).
+        Membership current = myMemberships.get(0);
+        return issueFor(user, current.getHouseholdId(), myMemberships);
+    }
+
+    // ── Authenticated (X-User-Id / X-Household-Id uit de gateway) ─────
+
+    @Transactional(readOnly = true)
+    public UserResponse me(String userId) {
+        return toUserResponse(findUser(userId));
+    }
+
+    @Transactional
+    public UserResponse patchMe(String userId, PatchMeRequest req) {
+        User user = findUser(userId);
+
+        if (req.email() != null && !req.email().isBlank()) {
+            String email = normalizeEmail(req.email());
+            if (!email.equalsIgnoreCase(user.getEmail()) && users.existsByEmail(email)) {
+                throw new ApiException(409, "CONFLICT", "Dit e-mailadres is al in gebruik.");
+            }
+            user.changeEmail(email);
+        }
+        if (req.name() != null) {
+            user.setName(req.name().isBlank() ? null : req.name().trim());
+        }
+        if (req.avatarRef() != null) {
+            user.setAvatarRef(req.avatarRef().isBlank() ? null : req.avatarRef());
+        }
+        if (req.allergens() != null) {
+            user.setAllergens(req.allergens().stream()
+                    .map(a -> new AllergenRef(
+                            a.allergenId() == null || a.allergenId().isBlank() ? null : a.allergenId(),
+                            a.customText() == null || a.customText().isBlank() ? null : a.customText().trim()))
+                    .toList());
+        }
+        users.save(user);
+        return toUserResponse(user);
+    }
+
+    @Transactional
+    public void changePassword(String userId, ChangePasswordRequest req) {
+        User user = findUser(userId);
+        if (!passwordEncoder.matches(req.oldPassword(), user.getPasswordHash())) {
+            throw new ApiException(401, "UNAUTHENTICATED", "Het oude wachtwoord is onjuist.");
+        }
+        user.changePasswordHash(passwordEncoder.encode(req.newPassword()));
+        users.save(user);
+    }
+
+    @Transactional(readOnly = true)
+    public List<HouseholdDto> households(String userId, String currentHouseholdId) {
+        List<Membership> myMemberships = memberships.findByUserIdOrderByAddedAtAsc(userId);
+        if (myMemberships.isEmpty()) {
+            throw new ApiException(404, "RESOURCE_NOT_FOUND", "Je bent lid van geen huishouden.");
+        }
+        return myMemberships.stream()
+                .map(m -> new HouseholdDto(
+                        m.getHouseholdId(),
+                        householdName(m.getHouseholdId()),
+                        m.getRole().name(),
+                        m.getHouseholdId().equals(currentHouseholdId)))
+                .toList();
+    }
+
+    @Transactional
+    public HouseholdDto createHousehold(String userId, CreateHouseholdRequest req) {
+        findUser(userId);
+        String name = req.name().trim();
+        Household household = new Household(UUID.randomUUID().toString(), name);
+        households.save(household);
+        memberships.save(new Membership(household.getId(), userId, HouseholdRole.OWNER));
+        return new HouseholdDto(household.getId(), name, HouseholdRole.OWNER.name(), true);
+    }
+
+    @Transactional
+    public LoginResponse switchHousehold(String userId, SwitchRequest req) {
+        User user = findUser(userId);
+        Membership target = memberships.findByHouseholdIdAndUserId(req.householdId(), userId)
+                .orElseThrow(() -> new ApiException(404, "RESOURCE_NOT_FOUND",
+                        "Je bent geen lid van dit huishouden."));
+        List<Membership> myMemberships = memberships.findByUserIdOrderByAddedAtAsc(userId);
+        return issueFor(user, target.getHouseholdId(), myMemberships);
+    }
+
+    /**
+     * Intern (alleen de gateway): roteert de refresh-sessie voor
+     * (userId, householdId) en geeft een nieuw access token.
+     */
+    @Transactional
+    public TokenPairResponse refresh(String userId, String householdId, String refreshToken) {
+        // Tenant-check: de refresh-sessie mag alleen voor een actief lidmaatschap roteren.
+        Membership membership = memberships.findByHouseholdIdAndUserId(householdId, userId)
+                .orElseThrow(() -> new ApiException(401, "UNAUTHENTICATED",
+                        "De sessie is niet (meer) geldig — log opnieuw in."));
+        String newRefresh = refreshSessions.rotate(userId, householdId, refreshToken);
+        String newAccess = jwt.issueAccessToken(userId, householdId, membership.getRole());
+        return new TokenPairResponse(newAccess, newRefresh);
+    }
+
+    /** Logout: refresh-sessie van het actieve huishouden intrekken (API.md §3). */
+    @Transactional
+    public void logout(String userId, String householdId) {
+        findUser(userId);
+        refreshSessions.revoke(userId, householdId);
+    }
+
+    // ── Helpers ────────────────────────────────────────────────────────
+
+    /**
+     * Login-payload (tokens + user + huishoudenslijst) voor een bestaand
+     * lidmaatschap — gebruikt door {@code /auth/login}, {@code /auth/switch}
+     * en de uitnodigingsacceptatie.
+     */
+    public LoginResponse issueForUser(User user, String householdId) {
+        return issueFor(user, householdId, memberships.findByUserIdOrderByAddedAtAsc(user.getId()));
+    }
+
+    private LoginResponse issueFor(User user, String currentHouseholdId, List<Membership> myMemberships) {
+        Membership current = myMemberships.stream()
+                .filter(m -> m.getHouseholdId().equals(currentHouseholdId))
+                .findFirst().orElseThrow();
+        String accessToken = jwt.issueAccessToken(user.getId(), currentHouseholdId, current.getRole());
+        String refreshToken = refreshSessions.issue(user.getId(), currentHouseholdId);
+        List<HouseholdDto> householdDtos = myMemberships.stream()
+                .map(m -> new HouseholdDto(
+                        m.getHouseholdId(),
+                        householdName(m.getHouseholdId()),
+                        m.getRole().name(),
+                        m.getHouseholdId().equals(currentHouseholdId)))
+                .toList();
+        return new LoginResponse(accessToken, refreshToken, toUserResponse(user), householdDtos);
+    }
+
+    private User findUser(String userId) {
+        return users.findById(userId)
+                .orElseThrow(() -> new ApiException(404, "RESOURCE_NOT_FOUND",
+                        "Deze gebruiker bestaat niet (buiten jouw tenant)."));
+    }
+
+    private String householdName(String householdId) {
+        return households.findById(householdId).map(Household::getName)
+                .orElseThrow(() -> new ApiException(404, "RESOURCE_NOT_FOUND", "Huishouden niet gevonden."));
+    }
+
+    private static String normalizeEmail(String email) {
+        return email.trim().toLowerCase(java.util.Locale.ROOT);
+    }
+
+    private static UserResponse toUserResponse(User user) {
+        return new UserResponse(
+                user.getId(),
+                user.getEmail(),
+                user.getName(),
+                user.getAvatarRef(),
+                user.getAllergens().stream()
+                        .map(a -> new AllergenDto(a.getAllergenId(), a.getCustomText()))
+                        .toList());
+    }
+}

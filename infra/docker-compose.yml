@@ -1,6 +1,6 @@
 ﻿# KitchenStack â€” local/dev stack.
 # Secrets: create infra/.env from infra/.env.example before `docker compose up`.
-# JWT keys: generate into infra/keys/ with scripts/generate-keys.sh.
+# JWT keys: generate into infra/keys/ with `java scripts/GenerateKeys.java`.
 #
 # Netwerken:
 #   kitchensync      â€” intern: alle services + datastores praten onderling
@@ -14,7 +14,6 @@ services:
     image: kitchensync/api-gateway:local
     build:
       context: ../backend/api-gateway
-      dockerfile: ../Dockerfile
     ports:
       - "8080:8080"
     networks:
@@ -30,6 +29,7 @@ services:
       AUTH_REFRESH_URL: http://auth-service:8081/auth/refresh
       JWT_PUBLIC_KEY_FILE: /keys/public.pem
       RATE_LIMIT_RPM: ${RATE_LIMIT_RPM:-120}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
     volumes:
       - ./keys:/keys:ro
     depends_on:
@@ -44,7 +44,6 @@ services:
     image: kitchensync/auth-service:local
     build:
       context: ../backend/auth-service
-      dockerfile: ../Dockerfile
     networks:
       - kitchensync
     environment:
@@ -65,7 +64,6 @@ services:
     image: kitchensync/recipe-service:local
     build:
       context: ../backend/recipe-service
-      dockerfile: ../Dockerfile
     networks:
       - kitchensync
     environment:
@@ -78,7 +76,6 @@ services:
     image: kitchensync/planning-service:local
     build:
       context: ../backend/planning-service
-      dockerfile: ../Dockerfile
     networks:
       - kitchensync
     environment:
@@ -95,7 +92,6 @@ services:
     image: kitchensync/stock-service:local
     build:
       context: ../backend/stock-service
-      dockerfile: ../Dockerfile
     networks:
       - kitchensync
     environment:
@@ -110,7 +106,6 @@ services:
     image: kitchensync/file-service:local
     build:
       context: ../backend/file-service
-      dockerfile: ../Dockerfile
     networks:
       - kitchensync
     environment:
@@ -126,7 +121,6 @@ services:
     image: kitchensync/ai-service:local
     build:
       context: ../backend/ai-service
-      dockerfile: ../Dockerfile
     networks:
       - kitchensync
     environment:

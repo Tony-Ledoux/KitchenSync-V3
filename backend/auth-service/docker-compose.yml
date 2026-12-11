@@ -1,0 +1,58 @@
+# auth-service — standalone dev-stack (service + zijn directe afhankelijkheden)
+# Draaien:  docker compose up --build
+# Keys:     `java scripts/GenerateKeys.java` moet eerst infra/keys/ gevuld hebben.
+
+name: auth-service
+
+services:
+  auth-service:
+    image: kitchensync/auth:local
+    build: .
+    ports:
+      - "8081:8081"
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/authdb
+      DB_USER: ${DB_USER:-kitchensync}
+      DB_PASSWORD: ${DB_PASSWORD:-kitchensync}
+      JWT_PRIVATE_KEY_FILE: /keys/private.pem
+      MAIL_HOST: mailpit
+      MAIL_PORT: 1025
+      INVITE_BASE_URL: ${INVITE_BASE_URL:-http://localhost:3000}
+    volumes:
+      # gedeelde dev-keys uit infra/keys (java scripts/GenerateKeys.java)
+      - ../../infra/keys:/keys:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: authdb
+      POSTGRES_USER: ${DB_USER:-kitchensync}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-kitchensync}
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kitchensync -d authdb"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  mailpit:
+    image: mailpit/mailpit:latest
+    ports:
+      - "1025:1025"   # SMTP
+      - "8025:8025"   # web inbox
+    volumes:
+      - mailpit-data:/data
+
+volumes:
+  pg-data:
+  mailpit-data:
+
+networks:
+  default:
+    name: auth-service-net

@@ -37,9 +37,24 @@ spring:
               predicates:
                 - Path=/ai/**
           httpclient:
-            # keep SSE streams open (planning shopping-list events)
-            response-timeout: ${GW_RESPONSE_TIMEOUT:0s}
             compression: true
+            # NB (SCG 5.x): géén response-timeout instellen. NettyRoutingFilter
+            # past elke gezette waarde als deadline op de VOLLEDIGE response toe —
+            # 0s betekent "onmiddellijk 504", niet "onbeperkt". Afwezig = onbeperkt,
+            # precies wat /planning/shoppinglist/events (SSE) nodig heeft.
+
+# CORS voor lokale browser-testing (Flutter web, API-tooling).
+# Native clients sturen geen Origin-header en zijn niet afhankelijk van dit.
+# Override: CORS_ALLOWED_ORIGINS="http://localhost:3000,https://anders.example"
+gateway:
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://127.0.0.1:3000}
+    allowed-methods: GET,POST,PUT,PATCH,DELETE,OPTIONS,HEAD
+    # alle app-headers incl. BYO-LLM headers en de refresh-header
+    allowed-headers: Authorization,Content-Type,X-Refresh-Token,X-Llm-Base-Url,X-Llm-Api-Key,X-Llm-Model
+    # roterende tokens moeten uit de response LEESBAAR zijn (browser/Flutter-web)
+    exposed-headers: X-Access-Token,X-Refresh-Token,Retry-After
+    max-age: ${CORS_MAX_AGE:1800}
 
 auth:
   jwt:

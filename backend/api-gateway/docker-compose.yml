@@ -1,0 +1,32 @@
+# api-gateway — standalone dev-stack (gateway + shared public key)
+# De gateway roost naar de andere services (URIs hieronder). In de volle stack
+# staan die op dezelfde namen; standalone wijzen ze naar localhost (draai de
+# services in hun eigen compose) of je override via env.
+# Publieke key: `java scripts/GenerateKeys.java` moet infra/keys/public.pem gevuld hebben.
+
+name: api-gateway
+
+services:
+  api-gateway:
+    image: kitchensync/api-gateway:local
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      AUTH_URI: ${AUTH_URI:-http://localhost:8081}
+      RECIPE_URI: ${RECIPE_URI:-http://localhost:8082}
+      PLANNING_URI: ${PLANNING_URI:-http://localhost:8083}
+      STOCK_URI: ${STOCK_URI:-http://localhost:8084}
+      FILE_URI: ${FILE_URI:-http://localhost:8085}
+      AI_URI: ${AI_URI:-http://localhost:8086}
+      AUTH_REFRESH_URL: ${AUTH_REFRESH_URL:-http://localhost:8081/auth/refresh}
+      JWT_PUBLIC_KEY_FILE: /keys/public.pem
+      RATE_LIMIT_RPM: ${RATE_LIMIT_RPM:-120}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+    volumes:
+      # gedeelde dev-keys uit infra/keys (alleen de publieke helft wordt geladen)
+      - ../../infra/keys:/keys:ro
+
+networks:
+  default:
+    name: api-gateway-net

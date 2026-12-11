@@ -1,0 +1,21 @@
+# ai-service — standalone dev-stack (alleen de service; LLM is BYO-key)
+# De LLM-base-url en -key reizen per request mee (X-Llm-Base-Url / X-Llm-Api-Key).
+# Cross-service context (planning/recipe/stock) via RECIPE_BASE_URL e.d.
+
+name: ai-service
+
+services:
+  ai-service:
+    image: kitchensync/ai:local
+    build: .
+    ports:
+      - "8086:8086"
+    environment:
+      LLM_REQUEST_TIMEOUT: ${LLM_REQUEST_TIMEOUT:-PT2M}
+      RECIPE_BASE_URL: ${RECIPE_BASE_URL:-http://localhost:8082}
+      PLANNING_BASE_URL: ${PLANNING_BASE_URL:-http://localhost:8083}
+      STOCK_BASE_URL: ${STOCK_BASE_URL:-http://localhost:8084}
+
+networks:
+  default:
+    name: ai-service-net
