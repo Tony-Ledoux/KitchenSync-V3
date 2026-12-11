@@ -1,0 +1,323 @@
+# KitchenSync API-contract
+
+Versie: **0.1** (scaffold — definitief na stap 2) · Datum: 2026-12-11
+Dit document is het **enkele bron van waarheid** voor de API. Frontend (Flutter) en backend
+bouwen beide hierop; wijzigingen alleen via dit bestand + changelog onderaan.
+
+## 1. Algemene conventies
+
+| Onderdeel | Convenantie |
+|---|---|
+| Base URL | `https://<gateway>` (alle requests lopen via de gateway; er zijn géén publieke service-URL's) |
+| Content type | `application/json; charset=utf-8` (behalve multipart-upload en SSE) |
+| IDs | UUIDv4 (`String` in JSON) |
+| Datums | ISO-8601 UTC (`2026-12-11T18:30:00Z`), data-only als `LocalDate` (`2026-12-15`) |
+| Paginatie | Query-params `page` (0-based, default 0) en `size` (default 20, max 100); response bevat `content`, `totalElements`, `totalPages`, `page`, `size` |
+| Tijden | JWT-TTL's als ISO-8601 duration (`PT15M`, `P7D`) in de config |
+| Taal | API-namen in het Engels; foutmeldingen in het Nederlands (app-toonbaar) |
+
+### 1.1 Foutformaat (één formaat voor alle services + gateway)
+
+```json
+{
+  "code": "RESOURCE_NOT_FOUND",
+  "message": "Er is geen recept met deze id.",
+  "details": { "field": "error-specifieke context (optioneel)" }
+}
+```
+
+| HTTP | `code` (typisch) | Betekenis |
+|---|---|---|
+| 400 | `VALIDATION_ERROR` | Request-lijm/fout; `details` = veld→foutenlijst |
+| 401 | `UNAUTHENTICATED` / `SESSION_EXPIRED` / `SESSION_COMPROMISED` | Token afwezig/ongeldig, sessie verlopen, respectievelijk refresh-reuse gedetecteerd |
+| 403 | `FORBIDDEN` | Geauthenticeerd maar geen recht (bijv. niet-lid van het huishouden) |
+| 404 | `RESOURCE_NOT_FOUND` | Niet gevonden **of** buiten jouw tenant (anti-lek: buiten je huishouden = 404, niet 403) |
+| 409 | `CONFLICT` | Dubbele e-mail, uitnodiging al gebruikt, al lid, owner-transfer conflict |
+| 413 | `PAYLOAD_TOO_LARGE` | Upload > 8 MB |
+| 429 | `RATE_LIMITED` | Rate limit bereikt; response-header `Retry-After` (seconden) |
+| 500 | `INTERNAL` | Onverwachte fout; géén stacktrace naar de client |
+
+## 2. Authenticatie & tenancy
+
+### 2.1 Token-model
+
+- **Access token**: JWT **RS256**, TTL **15 min** (config), claims:
+
+  | Claim | Waarde |
+  |---|---|
+  | `sub` | `userId` (UUID) |
+  | `householdId` | **actief** huishouden (UUID) — 1 per token |
+  | `householdRole` | `OWNER` \| `MEMBER` |
+  | `iss` | `kitchensync` |
+  | `iat` / `exp` | tijdstempels |
+
+- **Refresh token**: opaque random string (256 bit), TTL **7 dagen**, **roterend** (elke refresh
+  levert een nieuwe op; de oude wordt onmiddellijk verdaagd). Alleen de **SHA-256-hash** wordt opgeslagen.
+  **Reuse-detectie**: een al-roterede refresh die opnieuw wordt gepresenteerd ⇒ alle actieve
+  sessies van die user+huishouden worden geïnvalideerd en de gateway antwoordt `401 SESSION_COMPROMISED`.
+
+### 2.2 Flow (gateway-managed refresh)
+
+De app stuurt op **elke** request:
+```
+Authorization: Bearer <accessToken>
+X-Refresh-Token: <refreshToken>
+```
+
+Gateway-gedrag (per request, in deze volgorde):
+1. Access token geldig (signature + exp) → **strippen** van het token en de refresh-header,
+   headers toevoegen en doorgestuuren:
+   ```
+   X-User-Id: <sub>
+   X-Household-Id: <householdId>
+   X-Household-Role: <OWNER|MEMBER>
+   ```
+2. Access token **verlopen** maar signature geldig → gateway roept intern
+   `POST auth-service:8081/auth/refresh` met de refresh-token.
+   - Succes → request wordt doorgestuurd mét de nieuwe claims; response krijgt headers:
+     ```
+     X-Access-Token: <nieuw access token>
+     X-Refresh-Token: <nieuw refresh token>
+     ```
+     De app vervangt beide in zijn veilige opslag — geen extra call nodig.
+   - Faal (`401`) → gateway antwoordt zelf `401` met de auth-service's `code`
+     (`SESSION_EXPIRED` of `SESSION_COMPROMISED`). De app wist beide tokens en toont het login-scherm.
+3. `POST /auth/refresh` is **niet** via de publieke route bereikbaar (alleen intern).
+
+### 2.3 Tenancy-regels
+
+- `householdId` staat op **elke** resource in elke service.
+- Services ontvangen tenant-context **uitsluitend** via de gateway-headers (nooit uit de body).
+- Buiten-jouw-huishouden = `404` (lekt niet dat de resource bestaat).
+- `OWNER`-acties (huishouden verwijderen, owner-transfer) worden door de service zelf gecontroleerd
+  op `X-Household-Role` + `X-User-Id` — de frontend mag knoppen verbergen, de backend beslist.
+- Kindprofielen hebben **geen** account: geen tokens, geen `sub`; ze horen bij het huishouden en
+  worden door alle leden beheerd. Ze tellen wél mee in aanwezigheid (roosters).
+
+## 3. auth-service (`/auth`)
+
+### Accounts & sessies
+
+| Methode | Path | Omschrijving |
+|---|---|---|
+| POST | `/auth/register` | `{email, password}` → user (zonder huishoudenlidmaatschap). `409` bij bestaande e-mail. |
+| POST | `/auth/login` | `{email, password}` → `{accessToken, refreshToken, user, households[]}` (huishoudens = picker in de app). |
+| POST | `/auth/logout` | (auth) Invalideert de refresh-sessie van het actieve huishouden. |
+| GET | `/auth/me` | (auth) Profiel incl. e-mail, `avatarRef`, eigen allergenen. |
+| PATCH | `/auth/me` | (auth) Eigen e-mail-wijziging / avatarRef / allergenen (`allergens: [{allergenId?, customText?}]`). |
+| POST | `/auth/me/password` | (auth) `{oldPassword, newPassword}` wachtwoord wijzigen. |
+| GET | `/auth/households` | (auth) Huishoudens waarin de user lid is: `[{householdId, name, role, isCurrent}]`. |
+| POST | `/auth/switch` | (auth) `{householdId}` → **nieuwe** token-pair voor dat huishouden (lidmaatschap vereist). |
+
+### Huishouden & lidmaatschap
+
+| Methode | Path | Omschrijving |
+|---|---|---|
+| POST | `/auth/households` | `{name}` → nieuw huishouden; aanmaker = `OWNER`. |
+| GET | `/auth/households/{id}/members` | (lid) Leden: `[{userId, email, name, role, allergens, addedAt}]` + `children: [{childId, name, allergens, scheduleRef}]`. |
+| POST | `/auth/households/{id}/invitations` | (OWNER of MEMBER) `{email, note?}` → uitnodiging (token, TTL 72h) + e-mail via Mailpit. Retour `{invitationId, email, expiresAt}`. |
+| GET | `/auth/households/{id}/invitations` | (lid) Openstaande uitnodigingen. |
+| DELETE | `/auth/households/{id}/invitations/{invId}` | (lid) Intrekken openstaande uitnodiging. |
+| DELETE | `/auth/households/{id}/members/{userId}` | (OWNER, of zelf=uitloggen) Lid verwijderen. |
+| POST | `/auth/households/{id}/transfer-owner` | (OWNER) `{toUserId}` → atomaire owner-overdracht; er is nooit een moment zonder OWNER. `409` als doel geen MEMBER is. |
+| DELETE | `/auth/households/{id}` | (OWNER) Huishouden + al zijn data cascade verwijderen (de services worden via interne calls opgeroepen). |
+
+### Uitnodigingsacceptatie (de "nooit dupliceren"-regel)
+
+| Methode | Path | Body | Gedrag |
+|---|---|---|---|
+| POST | `/auth/invitations/accept` | `{invitationToken, password?}` | 1. Token onbekend/verlopen → `404`/`410`. 2. Al geaccepteerd → `409`. 3. E-mail uit uitnodiging heeft **al** een account → `password` mag **niet** meekomen; alleen het lidmaatschap wordt gekoppeld. 4. Geen account → `password` verplicht; user + lidmaatschap in één transactie. 5. User is al lid → `409`. **De e-mail van de ingelogde user moet exact matchen met de uitnodiging, anders `403`** — een user kan zich dus niet via iemands link bij een huishouden knopen. |
+
+### Kindprofielen (per huishouden, geen login)
+
+| Methode | Path | Omschrijving |
+|---|---|---|
+| GET | `/auth/households/{id}/children` | (lid) Lijst kindprofielen. |
+| POST | `/auth/households/{id}/children` | (lid) `{name, birthDate?, allergens[]}` → kindprofiel. |
+| PATCH | `/auth/households/{id}/children/{childId}` | (lid) Wijzigen. |
+| DELETE | `/auth/households/{id}/children/{childId}` | (lid) Verwijderen. |
+
+### Allergen-masterlist
+
+> Woont in **recipe-service** (voedseldomein), zie sectie 4 — `GET /recipes/allergens`.
+
+## 4. recipe-service (`/recipes`) — MongoDB
+
+### Modellen
+
+```
+Recipe {
+  id, householdId?,            // null = globaal (alleen-lezen)
+  name, description?,
+  photoRefs: [{ref, createdAt}], mainPhotoRef?,   // refs → file-service
+  ingredients: [{catalogItemId?, customName?, quantity, unit}],
+  steps: [string],
+  portions, prepMinutes?, cookMinutes?,
+  originRecipeId?,             // herkomstlink bij fork van globaal recept
+  createdAt, updatedAt
+}
+Allergen { id, name }          // globale masterlist (ge-seed: EU-14)
+```
+
+| Methode | Path | Omschrijving |
+|---|---|---|
+| GET | `/recipes/allergens` | (auth) Masterlist voor UI-dropdowns. `[{id, name}]` |
+| GET | `/recipes/catalog` | (auth) Globale (gezeede) receptencatalogus; `?search=&page=&size=` |
+| GET | `/recipes` | (lid) Huishoudrecepten; `?search=&page=&size=&sort=createdAt,name` |
+| GET | `/recipes/{id}` | (lid; globaal ook via catalog) Recept inclusief ingredienten. |
+| POST | `/recipes` | (lid) Nieuw huishoudrecept. |
+| POST | `/recipes/{id}/fork` | (lid) Globaal recept kopiëren naar huishouden → nieuw id, `originRecipeId` = bron. |
+| PATCH | `/recipes/{id}` | (lid, eigen recept) Wijzigen. |
+| DELETE | `/recipes/{id}` | (lid, eigen recept) Verwijderen (foto's blijven in storage tot GC). |
+| PUT | `/recipes/{id}/photos` | (lid) `{photoRefs, mainPhotoRef}` galerij bijwerken (na upload via file-service). |
+
+## 5. planning-service (`/planning`) — Postgres
+
+### Modellen
+
+```
+Meal {
+  id, householdId, date (LocalDate),
+  recipeId, recipeSnapshotName,
+  status: PLANNED | COOKING | DONE,
+  presentProfileIds: [userId|childId],   // aanwezigheid die dag (afgeleid van rooster, handmatig overschrijfbaar)
+  completedBy?, completedAt?
+}
+PresenceSchedule {
+  id, householdId, profileId (user óf child),
+  weekdays: [1..7],                       // standaard-weekrooster
+  exceptions: [{date, present: bool}]     // dag-afwijkingen
+}
+MealRating {
+  id, householdId, mealId, userId, rating (1..5), comment?   // 1 per user per maaltijd
+}
+ShoppingItem {
+  id, householdId, name, quantity?, unit?, catalogItemId?,
+  checked: bool, checkedBy?, createdAt, sourceMealId?
+}
+```
+
+| Methode | Path | Omschrijving |
+|---|---|---|
+| GET | `/planning/week?from=YYYY-MM-DD` | (lid) Weekoverzicht: per dag `{date, meals[], present: [profileIds], presentCount, householdSize}`. |
+| POST | `/planning/meals` | (lid) `{date, recipeId, presentProfileIds?}` maaltijd plannen (present default = rooster). |
+| PATCH | `/planning/meals/{id}` | (lid) Dag verplaatsen / aanwezigheid wijzigen. |
+| DELETE | `/planning/meals/{id}` | (lid) Verwijderen. |
+| GET | `/planning/suggestions?date=YYYY-MM-DD` | (lid) **Gerangschikte receptenvoorstellen** voor die dag: per recept `{recipeId, name, score?, ratedByPresent: n, warning?}`. `score` = gemiddelde ratings **alleen van aanwezige leden** die dag; `warning` bij lage score of allergenen van aanwezigen; geen data = `score: null` (neutraal). |
+| POST | `/planning/meals/{id}/start-cooking` | (lid) Status `COOKING`. |
+| POST | `/planning/meals/{id}/complete` | (lid) Status `DONE`, `completedBy/At`. |
+| POST | `/planning/meals/{id}/rating` | (lid) `{rating: 1..5, comment?}` — upsert per user. |
+| GET | `/planning/meals/{id}/ratings` | (lid) Alle ratings van die maaltijd. |
+| GET | `/planning/meals/{id}/missing-items` | (lid) Recept-ingredienten (× personen) vs. voorraad (via stock-service, incl. restjes op naam-match) → `[{needed, have, missing, catalogItemId?}]`. |
+| POST | `/planning/meals/{id}/to-shopping` | (lid) Ontbrekende items (minus al op de lijst) → `ShoppingItem[]`. |
+| GET | `/planning/shoppinglist` | (lid) Actieve boodschappenlijst. |
+| POST | `/planning/shoppinglist/items` | (lid) `{name, quantity?, unit?, catalogItemId?}`. |
+| PATCH | `/planning/shoppinglist/items/{id}` | (lid) `{checked, name?, quantity?}` afvinken/wijzigen. |
+| DELETE | `/planning/shoppinglist/items/{id}` | (lid) Verwijderen. |
+| DELETE | `/planning/shoppinglist` | (lid) Hele (afgevinkte) lijst legen. |
+| **GET** | **`/planning/shoppinglist/events`** | (lid) **SSE-stream** (zie §10). |
+| GET | `/planning/schedules` | (lid) Roosters van alle profielen. |
+| PUT | `/planning/schedules/{profileId}` | (lid) `{weekdays[], exceptions[]}` upsert rooster. |
+| POST | `/planning/leftovers` | (lid) `{name, quantityText, locationId, expiresAt?, sourceMealId?, recipeId?}` → roept stock-service aan om het voorraaditem te maken. |
+
+## 6. stock-service (`/stock`) — Postgres
+
+### Modellen
+
+```
+CatalogItem {            // GLOBAAL, geen tenant
+  id, name, unit, allergens: [allergenId], photoRef?
+}
+StorageLocation {        // per tenant
+  id, householdId, type: IJSKAST|DIEPVRIEZER|KAST|ANDER, name
+}
+InventoryItem {          // per tenant
+  id, householdId, locationId,
+  catalogItemId?,                    // verwijst naar catalogus
+  customName?, customUnit?,          // óf: eigen (huishoud-privé) item
+  quantityText,                      // vrije tekst ("2 porties", "0,5 ui")
+  expiresAt?,                        // vervaldatum (LocalDate)
+  source: null | {type: PREPARED_MEAL, mealId, recipeId}   // restjes-herkomst
+  createdAt
+}
+```
+
+| Methode | Path | Omschrijving |
+|---|---|---|
+| GET | `/stock/catalog?search=&page=&size=` | (auth) Globale productencatalogus (allergenen + foto). |
+| GET | `/stock/locations` | (lid) Opslaglocaties. |
+| POST | `/stock/locations` | (lid) `{type, name}`. |
+| PATCH | `/stock/locations/{id}` | (lid) Wijzigen. |
+| DELETE | `/stock/locations/{id}` | (lid) Verwijderen (alleen als leeg, anders `409`). |
+| GET | `/stock/inventory?locationId=&expiringWithin=7d&search=` | (lid) Voorraad; filters: locatie, spoedig verloop, tekst. |
+| POST | `/stock/inventory` | (lid) `{locationId, catalogItemId? | customName?+customUnit?, quantityText, expiresAt?}`. |
+| PATCH | `/stock/inventory/{id}` | (lid) Aantal/locatie/verval wijzigen. |
+| DELETE | `/stock/inventory/{id}` | (lid) Verwijderen. |
+| POST | `/stock/inventory/{id}/consume` | (lid) `{quantityText?}` — boeking tijdens kookflow; volledig verbruiken (default) of hoeveelheid. |
+| GET | `/stock/inventory/expiring?days=7` | (lid) Spoedig verlopend (Home-dashboard). |
+| POST | `/stock/inventory` (intern, door planning-service) | Restjes-aanmaak uit planning (zelfde contract). |
+
+## 7. file-service (`/files`) — RustFS
+
+- Upload: `multipart/form-data`, **JPG/PNG, max 8 MB**. Content-type ≠ beeld → `415`.
+- Paden: `public/catalog/{uuid}.{ext}` (globale catalogus, vrij leesbaar) en
+  `{householdId}/recipes|products|avatars/{uuid}.{ext}` (tenant-gescopet).
+- Tenant-check bij download: `X-Household-Id` moet met het pad matchen; mismatch → **404** (niet 403).
+- De service slaat **geen** metadata in een eigen DB: de eigenaarsrefs wonen bij de domein-services.
+
+| Methode | Path | Omschrijving |
+|---|---|---|
+| POST | `/files` | (lid) Multipart: `file` + `scope` (`recipes`\|`products`\|`avatars`\|`catalog`) + `recipeId?` (galerij). → `{ref: "files/{path}"}` |
+| GET | `/files/{path...}` | (auth; tenant-check) Stroomt het bestand. Headers: `Content-Type`, `Cache-Control`. |
+| DELETE | `/files/{path...}` | (lid; eigen tenant of `public`-eigenaar) Verwijderen. |
+
+## 8. ai-service (`/ai`) — LLM-proxy (BYO-key)
+
+Algebra: de app stuurt per request mee:
+```
+X-Llm-Base-Url: https://api.openai.com/v1     (of Ollama, Groq, lokale router — OpenAI-compatibel)
+X-Llm-Api-Key: sk-...
+X-Llm-Model: gpt-4o-mini                        (uit GET /ai/models)
+```
+De service slaat key/URL **nooit** op en logt ze **nooit**. Geen header → `400 LLM_CONFIG_MISSING`.
+
+| Methode | Path | Omschrijving |
+|---|---|---|
+| GET | `/ai/models` | (lid) Proxy → `{base}/models` (met key). `[{id, owned_by?}]` voor de dropdown. Fout provider-side → `502 LLM_UPSTREAM_ERROR` met Nederlands `message`. |
+| POST | `/ai/suggest-menu` | (lid) `{weekFrom, presentProfiles?}` → context-gathering (planning: aanwezigheid + scores + allergenen; stock: voorraad + restjes; recipe: beschikbare recepten) → LLM met JSON-schema → **gevalideerd** `MenuSuggestion`: `{days: [{date, recipeId, reason?, warnings[]}], missingItems: [...]}`. App kan in 1 tap inplannen. |
+| POST | `/ai/generate-recipe` | (lid) `{description?, avoidAllergens: [id|customText], useFromStock: [catalogItemId], portions?}` → LLM → **gevalideerd** `Recipe`-object (conform §4, ingredienten op naam gematcht met de catalogus waar mogelijk, anders `customName`). App toont als **voorstel** en slaat op via `POST /recipes`. |
+
+Validatie-regel: elk veld dat niet aan het schema voldoet wordt weggegooid of `null` gemaakt;
+een recept zonder naam/ingredienten → `422 LLM_OUTPUT_INVALID` ("Het model leverde onvolledig resultaat — probeer opnieuw").
+
+## 9. Gateway-gedrag
+
+- Routes: `/auth/** → auth:8081`, `/recipes/** → recipe:8082`, `/planning/** → planning:8083`,
+  `/stock/** → stock:8084`, `/files/** → file:8085`, `/ai/** → ai:8086`.
+- Unsecure routes (zonder token): `POST /auth/register`, `POST /auth/login`,
+  `POST /auth/invitations/accept`. Alles anders vereist een geldige sessie.
+- **Rate limiting**: in-memory fixed window, default **120 req/min per user** (fallback per IP),
+  header `X-RateLimit-Remaining`; `429 + Retry-After` bij overschrijding.
+  (Bewuste keuze: geen Redis — één gateway-instance in deze deploy.)
+- **SSE**: `spring.cloud.gateway.server.webflux.httpclient.response-timeout=0` zodat
+  `/planning/shoppinglist/events` open mag blijven; géén response-buffering op die route.
+- CORS: alleen de geconfigureerde app-origins (config `gateway.cors.allowed-origins`).
+
+## 10. SSE-events (boodschappenlijst)
+
+`GET /planning/shoppinglist/events` · `Content-Type: text/event-stream`
+
+| `event` | `data` (JSON) |
+|---|---|
+| `item-added` | `{item}` |
+| `item-changed` | `{item}` (o.a. `checked`, `checkedBy`) |
+| `item-removed` | `{id, name}` |
+| `list-cleared` | `{}` |
+| `pong` | `{}` (keep-alive elke 25 s) |
+
+Client: bij `401` → sessie verlopen → login-scherm. Bij stream-herstel: eerst
+`GET /planning/shoppinglist` om de volledige staat te syncen, daarna events verwerken.
+
+## Changelog
+
+- **0.1** (2026-12-11) — Initieel contract: alle services, auth+rotatie-flow, tenancy, kookflow, ratings/allergenen, media, AI-proxy, SSE.

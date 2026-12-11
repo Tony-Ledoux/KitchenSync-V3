@@ -1,0 +1,37 @@
+server:
+  port: ${SERVER_PORT:8081}
+
+spring:
+  application:
+    name: auth-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:15432/authdb}
+    username: ${DB_USER:kitchensync}
+    password: ${DB_PASSWORD:kitchensync}
+  jpa:
+    hibernate:
+      ddl-auto: ${JPA_DDL_AUTO:update}
+    open-in-view: false
+  mail:
+    host: ${MAIL_HOST:localhost}
+    port: ${MAIL_PORT:1025}
+    protocol: smtp
+
+auth:
+  jwt:
+    issuer: ${JWT_ISSUER:kitchensync}
+    access-token-ttl: ${ACCESS_TOKEN_TTL:PT15M}   # ISO-8601 duration
+    refresh-token-ttl: ${REFRESH_TOKEN_TTL:P7D}   # ISO-8601 duration
+    # RS256 private key: PEM content in env, or path to a PEM file (mutually exclusive)
+    private-key: ${JWT_PRIVATE_KEY:}
+    private-key-file: ${JWT_PRIVATE_KEY_FILE:}
+  invitation:
+    ttl: ${INVITATION_TTL:PT72H}
+    # Base URL used in invitation e-mail links (tunnel URL for the demo)
+    base-url: ${INVITE_BASE_URL:http://localhost:3000}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

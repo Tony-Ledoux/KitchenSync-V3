@@ -1,0 +1,62 @@
+server:
+  port: ${SERVER_PORT:8080}
+
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      server:
+        webflux:
+          # NOTE: Spring Cloud Gateway 5.x namespaces all config under
+          # spring.cloud.gateway.server.webflux.* (verified against the
+          # 5.0.x spring-configuration-metadata).
+          routes:
+            - id: auth
+              uri: ${AUTH_URI:http://localhost:8081}
+              predicates:
+                - Path=/auth/**
+            - id: recipes
+              uri: ${RECIPE_URI:http://localhost:8082}
+              predicates:
+                - Path=/recipes/**
+            - id: planning
+              uri: ${PLANNING_URI:http://localhost:8083}
+              predicates:
+                - Path=/planning/**
+            - id: stock
+              uri: ${STOCK_URI:http://localhost:8084}
+              predicates:
+                - Path=/stock/**
+            - id: files
+              uri: ${FILE_URI:http://localhost:8085}
+              predicates:
+                - Path=/files/**
+            - id: ai
+              uri: ${AI_URI:http://localhost:8086}
+              predicates:
+                - Path=/ai/**
+          httpclient:
+            # keep SSE streams open (planning shopping-list events)
+            response-timeout: ${GW_RESPONSE_TIMEOUT:0s}
+            compression: true
+
+auth:
+  jwt:
+    issuer: ${JWT_ISSUER:kitchensync}
+    # RS256 public key (PEM content or file path — only the public half)
+    public-key: ${JWT_PUBLIC_KEY:}
+    public-key-file: ${JWT_PUBLIC_KEY_FILE:}
+  refresh:
+    # internal endpoint called ONLY by the gateway (never exposed publicly)
+    url: ${AUTH_REFRESH_URL:http://auth-service:8081/auth/refresh}
+  ratelimit:
+    # in-memory fixed window per user (fallback: per IP)
+    requests-per-window: ${RATE_LIMIT_RPM:120}
+    window: ${RATE_LIMIT_WINDOW:PT1M}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,gateway

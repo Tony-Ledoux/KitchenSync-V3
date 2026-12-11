@@ -1,0 +1,24 @@
+server:
+  port: ${SERVER_PORT:8084}
+
+spring:
+  application:
+    name: stock-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:15434/stockdb}
+    username: ${DB_USER:kitchensync}
+    password: ${DB_PASSWORD:kitchensync}
+  jpa:
+    hibernate:
+      ddl-auto: ${JPA_DDL_AUTO:update}
+    open-in-view: false
+
+stock:
+  # "soon to expire" horizon for the Home dashboard (days)
+  expiry-warning-days: ${EXPIRY_WARNING_DAYS:7}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

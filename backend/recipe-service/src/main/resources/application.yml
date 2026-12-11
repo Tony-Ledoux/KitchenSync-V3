@@ -1,0 +1,19 @@
+server:
+  port: ${SERVER_PORT:8082}
+
+spring:
+  application:
+    name: recipe-service
+  data:
+    mongodb:
+      uri: ${MONGO_URI:mongodb://kitchensync:kitchensync@localhost:127017/recipes?authSource=admin}
+
+recipe:
+  # Default portion size shown when a recipe does not specify one
+  default-portions: 2
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

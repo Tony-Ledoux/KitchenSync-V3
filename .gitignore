@@ -1,0 +1,35 @@
+# ---------- Java / Maven ----------
+backend/**/target/
+*.class
+*.jar
+!.mvn/wrapper/maven-wrapper.jar
+
+# ---------- Secrets & keys (NEVER commit) ----------
+infra/.env
+infra/keys/
+*.pem
+*.key
+
+# ---------- Flutter / Dart ----------
+frontend/build/
+frontend/.dart_tool/
+frontend/.flutter-plugins
+frontend/.flutter-plugins-dependencies
+frontend/ios/Pods/
+frontend/android/.gradle/
+frontend/android/local.properties
+
+# ---------- IDE ----------
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+
+# ---------- OS ----------
+.DS_Store
+Thumbs.db
+
+# ---------- Logs ----------
+*.log

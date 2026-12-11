@@ -1,0 +1,216 @@
+# KitchenStack — local/dev stack.
+# Secrets: create infra/.env from infra/.env.example before `docker compose up`.
+# JWT keys: generate into infra/keys/ with scripts/generate-keys.sh.
+
+name: kitchensync
+
+services:
+  api-gateway:
+    image: kitchensync/api-gateway:local
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+      args:
+        MODULE: api-gateway
+    ports:
+      - "8080:8080"
+    environment:
+      AUTH_URI: http://auth-service:8081
+      RECIPE_URI: http://recipe-service:8082
+      PLANNING_URI: http://planning-service:8083
+      STOCK_URI: http://stock-service:8084
+      FILE_URI: http://file-service:8085
+      AI_URI: http://ai-service:8086
+      AUTH_REFRESH_URL: http://auth-service:8081/auth/refresh
+      JWT_PUBLIC_KEY_FILE: /keys/public.pem
+      RATE_LIMIT_RPM: ${RATE_LIMIT_RPM:-120}
+    volumes:
+      - ./keys:/keys:ro
+    depends_on:
+      - auth-service
+      - recipe-service
+      - planning-service
+      - stock-service
+      - file-service
+      - ai-service
+
+  auth-service:
+    image: kitchensync/auth-service:local
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+      args:
+        MODULE: auth-service
+    environment:
+      DB_URL: jdbc:postgresql://postgres-auth:5432/authdb
+      DB_USER: ${DB_USER:-kitchensync}
+      DB_PASSWORD: ${DB_PASSWORD:-kitchensync}
+      JWT_PRIVATE_KEY_FILE: /keys/private.pem
+      MAIL_HOST: mailpit
+      MAIL_PORT: 1025
+      INVITE_BASE_URL: ${INVITE_BASE_URL:-http://localhost:3000}
+    volumes:
+      - ./keys:/keys:ro
+    depends_on:
+      postgres-auth:
+        condition: service_healthy
+
+  recipe-service:
+    image: kitchensync/recipe-service:local
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+      args:
+        MODULE: recipe-service
+    environment:
+      MONGO_URI: mongodb://kitchensync:${MONGO_PASSWORD:-kitchensync}@mongodb:27017/recipes
+    depends_on:
+      mongodb:
+        condition: service_healthy
+
+  planning-service:
+    image: kitchensync/planning-service:local
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+      args:
+        MODULE: planning-service
+    environment:
+      DB_URL: jdbc:postgresql://postgres-planning:5432/planningdb
+      DB_USER: ${DB_USER:-kitchensync}
+      DB_PASSWORD: ${DB_PASSWORD:-kitchensync}
+      STOCK_BASE_URL: http://stock-service:8084
+      RECIPE_BASE_URL: http://recipe-service:8082
+    depends_on:
+      postgres-planning:
+        condition: service_healthy
+
+  stock-service:
+    image: kitchensync/stock-service:local
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+      args:
+        MODULE: stock-service
+    environment:
+      DB_URL: jdbc:postgresql://postgres-stock:5432/stockdb
+      DB_USER: ${DB_USER:-kitchensync}
+      DB_PASSWORD: ${DB_PASSWORD:-kitchensync}
+    depends_on:
+      postgres-stock:
+        condition: service_healthy
+
+  file-service:
+    image: kitchensync/file-service:local
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+      args:
+        MODULE: file-service
+    environment:
+      S3_ENDPOINT: http://rustfs:9000
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-kitchensync}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-kitchensync}
+      S3_BUCKET: ${S3_BUCKET:-kitchensync-media}
+    depends_on:
+      rustfs:
+        condition: service_started
+
+  ai-service:
+    image: kitchensync/ai-service:local
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+      args:
+        MODULE: ai-service
+    environment:
+      # LLM endpoint + key are supplied by the client per request (BYO-key)
+      RECIPE_BASE_URL: http://recipe-service:8082
+      PLANNING_BASE_URL: http://planning-service:8083
+      STOCK_BASE_URL: http://stock-service:8084
+
+  # ---------- infrastructure ----------
+
+  postgres-auth:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: authdb
+      POSTGRES_USER: ${DB_USER:-kitchensync}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-kitchensync}
+    volumes:
+      - pg-auth-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kitchensync -d authdb"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  postgres-planning:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: planningdb
+      POSTGRES_USER: ${DB_USER:-kitchensync}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-kitchensync}
+    volumes:
+      - pg-planning-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kitchensync -d planningdb"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  postgres-stock:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: stockdb
+      POSTGRES_USER: ${DB_USER:-kitchensync}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-kitchensync}
+    volumes:
+      - pg-stock-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kitchensync -d stockdb"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  mongodb:
+    image: mongo:8
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: kitchensync
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:-kitchensync}
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  rustfs:
+    image: rustfs/rustfs:1.0.7
+    environment:
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY:-kitchensync}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_KEY:-kitchensync}
+      RUSTFS_CONSOLE_ENABLE: "true"
+    ports:
+      - "9000:9000"   # S3 API
+      - "9001:9001"   # console (dev only)
+    volumes:
+      - rustfs-data:/data
+    command: ["/data"]
+
+  mailpit:
+    image: mailpit/mailpit:latest
+    ports:
+      - "1025:1025"   # SMTP
+      - "8025:8025"   # web inbox
+    volumes:
+      - mailpit-data:/data
+
+volumes:
+  pg-auth-data:
+  pg-planning-data:
+  pg-stock-data:
+  mongo-data:
+  rustfs-data:
+  mailpit-data:

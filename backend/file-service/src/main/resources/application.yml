@@ -1,0 +1,26 @@
+server:
+  port: ${SERVER_PORT:8085}
+
+spring:
+  application:
+    name: file-service
+  servlet:
+    multipart:
+      max-file-size: 8MB
+      max-request-size: 9MB
+
+file:
+  s3:
+    endpoint: ${S3_ENDPOINT:http://localhost:9000}
+    region: ${S3_REGION:us-east-1}
+    access-key: ${S3_ACCESS_KEY:kitchensync}
+    secret-key: ${S3_SECRET_KEY:kitchensync}
+    bucket: ${S3_BUCKET:kitchensync-media}
+  allowed-content-types: image/jpeg,image/png
+  max-bytes: 8388608
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
