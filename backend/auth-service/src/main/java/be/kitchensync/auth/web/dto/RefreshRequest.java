@@ -9,7 +9,8 @@ import jakarta.validation.constraints.NotBlank;
  */
 public record RefreshRequest(
         @NotBlank String userId,
-        @NotBlank String householdId,
+        /** {@code null} = setup-sessie (user zonder actief huishouden; API.md §2.1). */
+        String householdId,
         @NotBlank String refreshToken
 ) {
 }

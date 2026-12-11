@@ -28,7 +28,8 @@ public class RefreshSession {
     @Column(name = "user_id", nullable = false, length = 36)
     private String userId;
 
-    @Column(name = "household_id", nullable = false, length = 36)
+    /** {@code null} = setup-sessie (user zonder actief huishouden; API.md §2.1). */
+    @Column(name = "household_id", length = 36)
     private String householdId;
 
     @Column(name = "token_hash", nullable = false, unique = true, length = 64)

@@ -211,7 +211,7 @@ services:
     command: ["/data"]
 
   mailpit:
-    image: mailpit/mailpit:latest
+    image: axllent/mailpit:latest
     networks:
       - kitchensync
       - kitchensync-edge

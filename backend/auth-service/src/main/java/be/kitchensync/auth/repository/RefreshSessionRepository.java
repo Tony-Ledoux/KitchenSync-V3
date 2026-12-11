@@ -25,6 +25,12 @@ public interface RefreshSessionRepository extends JpaRepository<RefreshSession, 
     @Query("delete from RefreshSession s where s.userId = :userId and s.householdId = :householdId")
     void deleteByUserIdAndHouseholdId(String userId, String householdId);
 
+    /** Setup-sessies (householdId IS NULL) van deze user — logout en reuse-detectie. */
+    @Modifying
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Query("delete from RefreshSession s where s.userId = :userId and s.householdId is null")
+    void deleteSetupSessionsByUserId(String userId);
+
     /** Huishouden cascade-verwijderen: alle sessies van alle leden kwijt. */
     @Modifying
     @Query("delete from RefreshSession s where s.householdId = :householdId")

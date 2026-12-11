@@ -1,0 +1,184 @@
+import 'package:flutter/foundation.dart';
+
+import '../data/api_client.dart';
+import '../data/api_exception.dart';
+import '../models/user.dart';
+
+/// Resultaat van een login-achtige call (`/auth/login`, `/auth/switch`,
+/// `POST /auth/households`, `/auth/invitations/accept` — allemaal dezelfde
+/// vorm: tokens + user + households[]).
+class LoginResult {
+  const LoginResult({required this.user, required this.households});
+
+  final User user;
+  final List<Household> households;
+
+  /// Het huishouden van de token (API: `isCurrent`) — `null` bij een
+  /// setup-sessie (geen of meerdere huishoudens; API.md §2.1 v0.1.3).
+  Household? get currentHousehold {
+    for (final h in households) {
+      if (h.isCurrent) return h;
+    }
+    return null;
+  }
+
+  /// Setup-fase: app vraagt een huishouden aanmaken/accepteren (0) of
+  /// kiezen uit meerdere (2+).
+  bool get isSetup => currentHousehold == null;
+}
+
+/// Sessietoestand die de UI observeert ([ChangeNotifier]).
+class SessionState extends ChangeNotifier {
+  SessionState({this.result});
+
+  LoginResult? result;
+
+  bool get isLoggedIn => result != null;
+
+  /// `null` = nog geen huishouden gekozen (setup-fase of 0 huishoudens).
+  Household? get currentHousehold => result?.currentHousehold;
+
+  void apply(LoginResult newResult) {
+    result = newResult;
+    notifyListeners();
+  }
+
+  void clear() {
+    result = null;
+    notifyListeners();
+  }
+}
+
+/// Auth-service uit `docs/API.md` §3: register, login, logout,
+/// huishoudenslijst, huishouden aanmaken, huishouden wisselen en
+/// uitnodigingen accepteren. Alle calls via [ApiClient] (één centrale
+/// URL + token-verantwoordelijkheid).
+class AuthService {
+  AuthService(this._api, {SessionState? session})
+      : session = session ?? SessionState();
+
+  final ApiClient _api;
+
+  /// Live sessietoestand (user + huishoudens + actief huishouden).
+  final SessionState session;
+
+  // ── Publiek (API.md §3: geen token nodig) ────────────────────────────
+
+  /// `POST /auth/register` + direct inloggen. `409 CONFLICT` bij dubbele e-mail.
+  Future<LoginResult> register(String email, String password) async {
+    await _api.call('POST', '/auth/register',
+        body: {'email': email, 'password': password});
+    return login(email, password);
+  }
+
+  /// `POST /auth/login` (API.md §3, v0.1.3): exact 1 huishouden → direct
+  /// een huishoudensgebonden sessie; 0 of 2+ → setup-sessie.
+  Future<LoginResult> login(String email, String password) async {
+    final json = await _api
+        .call('POST', '/auth/login', body: {'email': email, 'password': password})
+        as Map<String, dynamic>;
+    final result = _resultFrom(json);
+    session.apply(result);
+    return result;
+  }
+
+  /// `POST /auth/invitations/accept` (API.md §3): uitnodigingslink →
+  /// lidmaatschap + direct login-payload.
+  Future<LoginResult> acceptInvitation(String invitationToken, {String? password}) async {
+    final body = <String, dynamic>{'invitationToken': invitationToken};
+    if (password != null && password.isNotEmpty) {
+      body['password'] = password;
+    }
+    final json = await _api
+        .call('POST', '/auth/invitations/accept', body: body)
+        as Map<String, dynamic>;
+    final result = _resultFrom(json);
+    session.apply(result);
+    return result;
+  }
+
+  // ── Authenticated (tokens via ApiClient) ─────────────────────────────
+
+  /// `GET /auth/me` — profiel van de actieve user.
+  Future<User> me() async {
+    final json = await _api.call('GET', '/auth/me') as Map<String, dynamic>;
+    return User.fromJson(json);
+  }
+
+  /// Sessie herstellen bij appstart: als er een token-pair opgeslagen is,
+  /// haal dan de user + huishoudens op (API.md §3) en vul [session].
+  /// De UI (MyApp) herbouwt via SessionState en toont het juiste scherm.
+  ///
+  /// - geen tokens opgeslagen → geen actie (app blijft op login);
+  /// - 401 (sessie intrekken/verlopen) → tokens zijn al gewist, sessie leeg;
+  /// - netwerkfout → tokens **blijven** bewaard (mogelijk tijdelijk).
+  Future<void> restoreSession() async {
+    final pair = await _api.tokens;
+    if (!pair.hasTokens) return;
+
+    try {
+      final user = await me();
+      final myHouseholds = await households();
+      session.apply(LoginResult(user: user, households: myHouseholds));
+    } on ApiException {
+      session.clear();
+    } catch (_) {
+      // Netwerk: sessie staat nog niet vast, tokens blijven opgeslagen.
+    }
+  }
+
+  /// `GET /auth/households` — alle huishoudens van de user (kan leeg zijn).
+  Future<List<Household>> households() async {
+    final list = await _api.call('GET', '/auth/households') as List<dynamic>?;
+    return (list ?? const []).whereType<Map<String, dynamic>>().map(Household.fromJson).toList();
+  }
+
+  /// `POST /auth/households` (API.md §3 v0.1.3): nieuw huishouden; retour =
+  /// login-payload met tokens voor het nieuwe huishouden (aanmaker = OWNER).
+  Future<LoginResult> createHousehold(String name) async {
+    final json = await _api
+        .call('POST', '/auth/households', body: {'name': name})
+        as Map<String, dynamic>;
+    final result = _resultFrom(json);
+    session.apply(result);
+    return result;
+  }
+
+  /// `POST /auth/switch` — huishouden wisselen (nieuwe token-pair).
+  Future<LoginResult> switchHousehold(String householdId) async {
+    final json = await _api
+        .call('POST', '/auth/switch', body: {'householdId': householdId})
+        as Map<String, dynamic>;
+    final result = _resultFrom(json);
+    session.apply(result);
+    return result;
+  }
+
+  /// `POST /auth/logout` — invalideert de refresh-sessie van het actieve
+  /// huishouden (of de setup-sessie). Wist daarna de lokale tokens.
+  Future<void> logout() async {
+    await _api.call('POST', '/auth/logout');
+    await _api.clearTokens();
+    session.clear();
+  }
+
+  // ── Helpers ──────────────────────────────────────────────────────────
+
+  LoginResult _resultFrom(Map<String, dynamic> json) {
+    return LoginResult(
+      user: User.fromJson(json['user'] as Map<String, dynamic>),
+      households: (json['households'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(Household.fromJson)
+          .toList(),
+    );
+  }
+}
+
+/// Fout-melding helper: toont de Nederlandse API-fout (API.md §1.1) —
+/// bij ontbreken een valback per situatie.
+String? errorMessage(Object e, {String fallback = 'Iets ging mis. Probeer het opnieuw.'}) {
+  if (e is ApiException) return e.message;
+  if (e is NetworkException) return e.message;
+  return fallback;
+}

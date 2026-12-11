@@ -46,6 +46,16 @@ public final class TestKeys {
         return token(ISSUER, userId, householdId, role, Duration.ofMinutes(-5));
     }
 
+    /** Setup-token: geldig, maar ZONDER householdId/householdRole-claims (API.md §2.1). */
+    public static String setupToken(String userId) {
+        return token(ISSUER, userId, null, null, Duration.ofMinutes(15));
+    }
+
+    /** Verlopen setup-token (voor het refresh-pad). */
+    public static String expiredSetupToken(String userId) {
+        return token(ISSUER, userId, null, null, Duration.ofMinutes(-5));
+    }
+
     public static String wrongIssuerToken(String userId, String householdId, String role) {
         return token("ander-issuer", userId, householdId, role, Duration.ofMinutes(15));
     }

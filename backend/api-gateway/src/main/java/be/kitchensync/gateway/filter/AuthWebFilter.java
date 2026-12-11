@@ -123,8 +123,13 @@ public class AuthWebFilter implements WebFilter {
             headers.remove(HttpHeaders.AUTHORIZATION);
             headers.remove("X-Refresh-Token");
             headers.set("X-User-Id", access.userId());
-            headers.set("X-Household-Id", access.householdId());
-            headers.set("X-Household-Role", access.householdRole());
+            // Setup-sessie (API.md §2.1): géén huishouden-claims → géén huishouden-headers.
+            if (access.householdId() != null) {
+                headers.set("X-Household-Id", access.householdId());
+            }
+            if (access.householdRole() != null) {
+                headers.set("X-Household-Role", access.householdRole());
+            }
         }).build();
     }
 }

@@ -70,6 +70,17 @@ public class AuthService {
     }
 
     @Transactional
+    /**
+     * Login-flow (API.md §2.1/§3, v0.1.3):
+     * <ul>
+     *   <li>**Exact 1** huishouden → direct een huishoudensgebonden sessie
+     *       (actief huishouden = dat lidmaatschap; wisselbaar via /auth/switch).</li>
+     *   <li>**0 of 2+** huishoudens → **setup-sessie**: tokens zonder
+     *       householdId/householdRole-claims. De app biedt dan aan om een
+     *       huishouden aan te maken, een uitnodiging te accepteren, of bij
+     *       meerdere huishoudens er één te kiezen (POST /auth/switch).</li>
+     * </ul>
+     */
     public LoginResponse login(String emailRaw, String password) {
         String email = normalizeEmail(emailRaw);
         User user = users.findByEmail(email)
@@ -80,13 +91,24 @@ public class AuthService {
                     "Onbekend e-mailadres of onjuist wachtwoord.");
         }
         List<Membership> myMemberships = memberships.findByUserIdOrderByAddedAtAsc(user.getId());
-        if (myMemberships.isEmpty()) {
-            throw new ApiException(409, "CONFLICT",
-                    "Je hebt nog geen huishouden — maak er eerst een (POST /auth/households).");
+        if (myMemberships.size() == 1) {
+            return issueFor(user, myMemberships.get(0).getHouseholdId(), myMemberships);
         }
-        // Actief huishouden = oudste lidmaatschap (predictief; wisselbaar via /auth/switch).
-        Membership current = myMemberships.get(0);
-        return issueFor(user, current.getHouseholdId(), myMemberships);
+        return issueSetup(user, myMemberships);
+    }
+
+    /** Setup-sessie: tokens zonder huishouden; alle huishoudens zijn "niet actief". */
+    private LoginResponse issueSetup(User user, List<Membership> myMemberships) {
+        String accessToken = jwt.issueAccessToken(user.getId(), null, null);
+        String refreshToken = refreshSessions.issue(user.getId(), null);
+        List<HouseholdDto> householdDtos = myMemberships.stream()
+                .map(m -> new HouseholdDto(
+                        m.getHouseholdId(),
+                        householdName(m.getHouseholdId()),
+                        m.getRole().name(),
+                        false))
+                .toList();
+        return new LoginResponse(accessToken, refreshToken, toUserResponse(user), householdDtos);
     }
 
     // ── Authenticated (X-User-Id / X-Household-Id uit de gateway) ─────
@@ -134,12 +156,13 @@ public class AuthService {
         users.save(user);
     }
 
+    /**
+     * Huishoudenslijst (API.md §3, v0.1.3): kan **leeg** zijn in de setup-fase;
+     * {@code currentHouseholdId} = {@code null} (setup-sessie) → alle {@code isCurrent=false}.
+     */
     @Transactional(readOnly = true)
     public List<HouseholdDto> households(String userId, String currentHouseholdId) {
         List<Membership> myMemberships = memberships.findByUserIdOrderByAddedAtAsc(userId);
-        if (myMemberships.isEmpty()) {
-            throw new ApiException(404, "RESOURCE_NOT_FOUND", "Je bent lid van geen huishouden.");
-        }
         return myMemberships.stream()
                 .map(m -> new HouseholdDto(
                         m.getHouseholdId(),
@@ -149,14 +172,20 @@ public class AuthService {
                 .toList();
     }
 
+    /**
+     * Huishouden aanmaken (API.md §3, v0.1.3): retour is een **login-payload**
+     * met tokens voor het nieuwe huishouden — de app is na deze call klaar
+     * (zelfde patroon als de uitnodigingsacceptatie; geen aparte switch nodig).
+     */
     @Transactional
-    public HouseholdDto createHousehold(String userId, CreateHouseholdRequest req) {
-        findUser(userId);
+    public LoginResponse createHousehold(String userId, CreateHouseholdRequest req) {
+        User user = findUser(userId);
         String name = req.name().trim();
         Household household = new Household(UUID.randomUUID().toString(), name);
         households.save(household);
         memberships.save(new Membership(household.getId(), userId, HouseholdRole.OWNER));
-        return new HouseholdDto(household.getId(), name, HouseholdRole.OWNER.name(), true);
+        List<Membership> myMemberships = memberships.findByUserIdOrderByAddedAtAsc(userId);
+        return issueFor(user, household.getId(), myMemberships);
     }
 
     @Transactional
@@ -172,23 +201,36 @@ public class AuthService {
     /**
      * Intern (alleen de gateway): roteert de refresh-sessie voor
      * (userId, householdId) en geeft een nieuw access token.
+     * {@code householdId} = {@code null} → setup-sessie (API.md §2.1 v0.1.3):
+     * geen lidmaatschap-check (er is geen) en het nieuwe token blijft een setup-token.
      */
     @Transactional
     public TokenPairResponse refresh(String userId, String householdId, String refreshToken) {
-        // Tenant-check: de refresh-sessie mag alleen voor een actief lidmaatschap roteren.
-        Membership membership = memberships.findByHouseholdIdAndUserId(householdId, userId)
-                .orElseThrow(() -> new ApiException(401, "UNAUTHENTICATED",
-                        "De sessie is niet (meer) geldig — log opnieuw in."));
+        HouseholdRole role = null;
+        if (householdId != null) {
+            // Tenant-check: de refresh-sessie mag alleen voor een actief lidmaatschap roteren.
+            role = memberships.findByHouseholdIdAndUserId(householdId, userId)
+                    .map(Membership::getRole)
+                    .orElseThrow(() -> new ApiException(401, "UNAUTHENTICATED",
+                            "De sessie is niet (meer) geldig — log opnieuw in."));
+        }
         String newRefresh = refreshSessions.rotate(userId, householdId, refreshToken);
-        String newAccess = jwt.issueAccessToken(userId, householdId, membership.getRole());
+        String newAccess = jwt.issueAccessToken(userId, householdId, role);
         return new TokenPairResponse(newAccess, newRefresh);
     }
 
-    /** Logout: refresh-sessie van het actieve huishouden intrekken (API.md §3). */
+    /**
+     * Logout: refresh-sessie van het actieve huishouden intrekken (API.md §3) —
+     * of de setup-sessie als de user geen actief huishouden heeft.
+     */
     @Transactional
     public void logout(String userId, String householdId) {
         findUser(userId);
-        refreshSessions.revoke(userId, householdId);
+        if (householdId == null) {
+            refreshSessions.revokeSetup(userId);
+        } else {
+            refreshSessions.revoke(userId, householdId);
+        }
     }
 
     // ── Helpers ────────────────────────────────────────────────────────

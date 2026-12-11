@@ -4,7 +4,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// centrale ApiConfig"). Alle API-calls bouwen hun URL uit [baseUrl].
 ///
 /// De waarde is door de gebruiker instelbaar (instellingenscherm, ook vóór
-/// aanmelden) en blijft lokaal bewaard via [SharedPreferences].
+/// aanmelden) en blijft lokaal bewaard via [SharedPreferencesAsync] (het
+/// niet-legacy async-API van `shared_preferences`).
 class ApiConfig {
   ApiConfig._();
 
@@ -13,6 +14,11 @@ class ApiConfig {
 
   static const String _prefsKey = 'gateway_base_url';
 
+  /// Nieuw async-API: geen singleton, gewoon construeren. De actieve
+  /// platformimplementatie komt uit `SharedPreferencesAsyncPlatform.instance`
+  /// (Android/iOS op het device, in-memory store in de tests).
+  static SharedPreferencesAsync get _prefs => SharedPreferencesAsync();
+
   static String _baseUrl = defaultBaseUrl;
 
   /// Huidige (ge-normaliseerde, zonder trailing slash) gateway-URL.
@@ -20,8 +26,7 @@ class ApiConfig {
 
   /// Ladt de bewaarde URL bij app-start (valt terug op [defaultBaseUrl]).
   static Future<void> load() async {
-    final prefs = await SharedPreferences.getInstance();
-    final stored = prefs.getString(_prefsKey);
+    final stored = await _prefs.getString(_prefsKey);
     if (stored != null && isValidBaseUrl(stored)) {
       _baseUrl = _normalize(stored);
     }
@@ -42,8 +47,7 @@ class ApiConfig {
       return 'Voer een geldige URL in, bijv. http://localhost:8080';
     }
     _baseUrl = clean;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_prefsKey, clean);
+    await _prefs.setString(_prefsKey, clean);
     return null;
   }
 

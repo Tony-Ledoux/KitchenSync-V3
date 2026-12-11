@@ -61,13 +61,19 @@ public class RefreshSessionService {
      * invalidering moet overleven de exception die daarna volgt (een omvattende
      * transactie zou anders terugdraaien en de sessies alsnog levend laten).
      */
+    /**
+     * {@code householdId} = {@code null} voor een setup-sessie (user zonder
+     * actief huishouden; API.md §2.1) — de lineage van de sessie matcht dan
+     * op "user + geen huishouden".
+     */
     public String rotate(String userId, String householdId, String presentedRefreshToken) {
         String hash = sha256Hex(presentedRefreshToken);
         RefreshSession session = sessions.findByTokenHash(hash)
                 .orElseThrow(() -> new ApiException(401, "UNAUTHENTICATED",
                         "De sessie is niet (meer) geldig — log opnieuw in."));
 
-        if (!session.getUserId().equals(userId) || !session.getHouseholdId().equals(householdId)) {
+        if (!session.getUserId().equals(userId)
+                || !java.util.Objects.equals(session.getHouseholdId(), householdId)) {
             // Token hoort bij een andere user/huishoudenscombinatie dan de claims.
             throw new ApiException(401, "UNAUTHENTICATED",
                     "De refresh token past niet bij deze sessie.");
@@ -77,7 +83,11 @@ public class RefreshSessionService {
             // REUSE: al-roterede token wordt opnieuw gepresenteerd →
             // invalideer alle sessies van deze user+huishouden (committed,
             // onafhankelijk van de exception die hierna volgt).
-            sessions.deleteByUserIdAndHouseholdId(userId, householdId);
+            if (householdId == null) {
+                sessions.deleteSetupSessionsByUserId(userId);
+            } else {
+                sessions.deleteByUserIdAndHouseholdId(userId, householdId);
+            }
             throw new ApiException(401, "SESSION_COMPROMISED",
                     "Een hergebruikte refresh token is gedetecteerd; je bent op alle apparaten uitgelogd.");
         }
@@ -96,6 +106,12 @@ public class RefreshSessionService {
     @Transactional
     public void revoke(String userId, String householdId) {
         sessions.deleteByUserIdAndHouseholdId(userId, householdId);
+    }
+
+    /** Logout van een setup-sessie (geen actief huishouden). */
+    @Transactional
+    public void revokeSetup(String userId) {
+        sessions.deleteSetupSessionsByUserId(userId);
     }
 
     static String sha256Hex(String token) {

@@ -61,6 +61,22 @@ class JwtServiceTest {
     }
 
     @Test
+    void setupTokenHasNoHouseholdClaims() {
+        String token = jwt.issueAccessToken("user-2", null, null);
+        Claims claims = Jwts.parser()
+                .verifyWith((RSAPublicKey) keyPair.getPublic())
+                .requireIssuer("kitchensync")
+                .build()
+                .parseSignedClaims(token)
+                .getPayload();
+
+        assertThat(claims.getSubject()).isEqualTo("user-2");
+        assertThat(claims.get("householdId")).isNull();
+        assertThat(claims.get("householdRole")).isNull();
+        assertThat(claims.getExpiration()).isNotNull();
+    }
+
+    @Test
     void tamperedTokenFailsVerification() {
         String token = jwt.issueAccessToken("user-1", "house-1", HouseholdRole.MEMBER);
         String tampered = token.substring(0, token.length() - 3) + "abc";

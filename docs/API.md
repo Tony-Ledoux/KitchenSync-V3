@@ -1,6 +1,6 @@
 # KitchenSync API-contract
 
-Versie: **0.1.2** (scaffold — definitief na stap 2) · Datum: 2026-12-11
+Versie: **0.1.3** (scaffold — definitief na stap 2) · Datum: 2026-12-11
 Dit document is het **enkele bron van waarheid** voor de API. Frontend (Flutter) en backend
 bouwen beide hierop; wijzigingen alleen via dit bestand + changelog onderaan.
 
@@ -46,10 +46,20 @@ bouwen beide hierop; wijzigingen alleen via dit bestand + changelog onderaan.
   | Claim | Waarde |
   |---|---|
   | `sub` | `userId` (UUID) |
-  | `householdId` | **actief** huishouden (UUID) — 1 per token |
-  | `householdRole` | `OWNER` \| `MEMBER` |
+  | `householdId` | **actief** huishouden (UUID) — 1 per token; **afwezig bij een setup-sessie** |
+  | `householdRole` | `OWNER` \| `MEMBER`; **afwezig bij een setup-sessie** |
   | `iss` | `kitchensync` |
   | `iat` / `exp` | tijdstempels |
+
+- **Setup-sessie**: een access/refresh-tokenpar kan ook **zonder** `householdId`/`householdRole`
+  worden uitgegeven (alleen `sub`). Die "setup-sessie" ontstaat bij `POST /auth/login` als de user
+  **geen** huishouden heeft (dan moet er een aangemaakt of een uitnodiging geaccepteerd worden)
+  of **meerdere** huishoudens heeft (dan kiest de app er een via `POST /auth/switch`).
+  Met **exact 1** huishouden krijgt de user direct een huishoudensgebonden sessie.
+  Een setup-token geldt alleen voor account- en setup-endpoints (`/auth/me`, `/auth/households`,
+  `POST /auth/households`, `/auth/switch`, `/auth/logout`, `/auth/invitations/accept`);
+  per-huishouden resources (recipes, planning, stock, …) zijn er niet mee te bereiken —
+  de gateway voert in die context géén `X-Household-Id` mee en de services vereisen die.
 
 - **Refresh token**: opaque random string (256 bit), TTL **7 dagen**, **roterend** (elke refresh
   levert een nieuwe op; de oude wordt onmiddellijk verdaagd). Alleen de **SHA-256-hash** wordt opgeslagen.
@@ -66,14 +76,16 @@ X-Refresh-Token: <refreshToken>
 
 Gateway-gedrag (per request, in deze volgorde):
 1. Access token geldig (signature + exp) → **strippen** van het token en de refresh-header,
-   headers toevoegen en doorgestuuren:
+   headers toevoegen en doorgestuuren (`X-Household-Id`/`X-Household-Role` alleen als de
+   claims ze dragen — een setup-sessie krijgt alleen `X-User-Id`):
    ```
    X-User-Id: <sub>
-   X-Household-Id: <householdId>
-   X-Household-Role: <OWNER|MEMBER>
+   X-Household-Id: <householdId>        (afwezig bij setup-sessie)
+   X-Household-Role: <OWNER|MEMBER>     (afwezig bij setup-sessie)
    ```
 2. Access token **verlopen** maar signature geldig → gateway roept intern
-   `POST auth-service:8081/auth/refresh` met de refresh-token.
+   `POST auth-service:8081/auth/refresh` met de claims + refresh-token
+   (`householdId` is `null` bij een setup-sessie).
    - Succes → request wordt doorgestuurd mét de nieuwe claims; response krijgt headers:
      ```
      X-Access-Token: <nieuw access token>
@@ -101,19 +113,19 @@ Gateway-gedrag (per request, in deze volgorde):
 | Methode | Path | Omschrijving |
 |---|---|---|
 | POST | `/auth/register` | `{email, password}` → user (zonder huishoudenlidmaatschap). `409` bij bestaande e-mail. |
-| POST | `/auth/login` | `{email, password}` → `{accessToken, refreshToken, user, households[]}` (huishoudens = picker in de app). |
-| POST | `/auth/logout` | (auth) Invalideert de refresh-sessie van het actieve huishouden. |
+| POST | `/auth/login` | `{email, password}` → `{accessToken, refreshToken, user, households[]}`. **Exact 1** huishouden → tokens voor dat huishouden (`isCurrent=true`). **0 of 2+** → **setup-tokens** (zonder huishouden, §2.1) en `households[]` met `isCurrent=false` — de app vraagt dan of de user een huishouden aanmaakt (`POST /auth/households`), een uitnodiging accepteert (`POST /auth/invitations/accept`), of bij meerdere huishoudens er één kiest (`POST /auth/switch`). `401` bij onbekend e-mailadres of onjuist wachtwoord. |
+| POST | `/auth/logout` | (auth) Invalideert de refresh-sessie van het actieve huishouden — of de **setup-sessie** als de user geen actief huishouden heeft. |
 | GET | `/auth/me` | (auth) Profiel incl. e-mail, `avatarRef`, eigen allergenen. |
 | PATCH | `/auth/me` | (auth) Eigen e-mail-wijziging / avatarRef / allergenen (`allergens: [{allergenId?, customText?}]`). |
 | POST | `/auth/me/password` | (auth) `{oldPassword, newPassword}` wachtwoord wijzigen. |
-| GET | `/auth/households` | (auth) Huishoudens waarin de user lid is: `[{householdId, name, role, isCurrent}]`. |
-| POST | `/auth/switch` | (auth) `{householdId}` → **nieuwe** token-pair voor dat huishouden (lidmaatschap vereist). |
+| GET | `/auth/households` | (auth) Huishoudens waarin de user lid is: `[{householdId, name, role, isCurrent}]` (lijst kan **leeg** zijn in de setup-fase; `isCurrent` is `false` als er geen actief huishouden is). |
+| POST | `/auth/switch` | (auth) `{householdId}` → **nieuwe** token-pair voor dat huishouden (lidmaatschap vereist). Werk zowel vanuit een setup-sessie (kiezen uit meerdere) als vanuit een huishoudensgebonden sessie (terugschakelen). |
 
 ### Huishouden & lidmaatschap
 
 | Methode | Path | Omschrijving |
 |---|---|---|
-| POST | `/auth/households` | `{name}` → nieuw huishouden; aanmaker = `OWNER`. |
+| POST | `/auth/households` | `{name}` → nieuw huishouden; aanmaker = `OWNER`. Retour = **login-payload** (zelfde vorm als `POST /auth/login`): tokens **voor het nieuwe huishouden**, `households[]` met `isCurrent=true` op het nieuwe — de app is na deze call klaar, geen aparte switch nodig. |
 | GET | `/auth/households/{id}/members` | (lid) Leden: `[{userId, email, name, role, allergens, addedAt}]` + `children: [{childId, name, allergens, scheduleRef}]`. |
 | POST | `/auth/households/{id}/invitations` | (OWNER of MEMBER) `{email, note?}` → uitnodiging (token, TTL 72h) + e-mail via Mailpit. Retour `{invitationId, email, expiresAt}`. |
 | GET | `/auth/households/{id}/invitations` | (lid) Openstaande uitnodigingen. |
@@ -333,6 +345,14 @@ Client: bij `401` → sessie verlopen → login-scherm. Bij stream-herstel: eers
 
 ## Changelog
 
+- **0.1.3** (2026-12-11) — Login-flow met **setup-sessies**: `POST /auth/login` geeft bij
+  **0 of 2+** huishoudens tokens **zonder** `householdId`/`householdRole`-claims
+  (met exact 1 direct een huishoudensgebonden sessie); de app kiest daarna: aanmaken
+  (`POST /auth/households` → nu **login-payload**, tokens voor het nieuwe huishouden),
+  uitnodiging accepteren (`POST /auth/invitations/accept`) of kiezen
+  (`POST /auth/switch`). `GET /auth/households` mag leeg zijn; `POST /auth/logout`
+  invalideert ook de setup-sessie; refresh mag `householdId: null` meesturen (setup).
+  Gateway accepteert tokens zonder huishouden-claims (alleen `X-User-Id` doorgeven).
 - **0.1.2** (2026-12-11) — Gateway: auth-flow operationeel (RS256-verificatie +
   token-strippen + tenant-headers, transparent refresh via interne `POST /auth/refresh`,
   `POST /auth/refresh` publiek onbereikbaar, rate-limiting mét `X-RateLimit-Remaining`-header).

@@ -80,13 +80,20 @@ public class JwtService {
         }
     }
 
-    /** Geeft een access token uit voor (user, huishouden) — 1 per token (API.md §2.1). */
+    /**
+     * Geeft een access token uit voor (user, huishouden) — 1 per token (API.md §2.1).
+     * Met {@code householdId}/{@code role} = {@code null} is het een **setup-token**
+     * (alleen {@code sub}): de user heeft nog geen (of te kiezen) actief huishouden.
+     */
     public String issueAccessToken(String userId, String householdId, HouseholdRole role) {
         Instant now = Instant.now();
-        return Jwts.builder()
-                .subject(userId)
-                .claim("householdId", householdId)
-                .claim("householdRole", role.name())
+        var builder = Jwts.builder()
+                .subject(userId);
+        if (householdId != null && role != null) {
+            builder.claim("householdId", householdId);
+            builder.claim("householdRole", role.name());
+        }
+        return builder
                 .issuer(issuer)
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(now.plus(accessTokenTtl)))

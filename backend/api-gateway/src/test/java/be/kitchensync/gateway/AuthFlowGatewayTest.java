@@ -150,6 +150,23 @@ class AuthFlowGatewayTest {
         assertThat(headers.containsKey("x-refresh-token")).isFalse();
     }
 
+    @Test
+    void setupTokenIsForwardedWithUserHeaderOnly() throws Exception {
+        // Setup-sessie (API.md §2.1): token zonder householdId/householdRole.
+        JsonNode echoed = get("/auth/households",
+                Map.of("Authorization", "Bearer " + TestKeys.setupToken(USER_ID),
+                       "X-Refresh-Token", "client-refresh-secret"));
+
+        Map<String, JsonNode> headers = lowerCasedHeaders(echoed.path("headers"));
+        assertThat(headers.get("x-user-id").toString()).contains(USER_ID);
+        // Géén huishouden-headers (de claims zaten er niet in).
+        assertThat(headers.containsKey("x-household-id")).isFalse();
+        assertThat(headers.containsKey("x-household-role")).isFalse();
+        // Token-strippen geldt ook hier.
+        assertThat(headers.containsKey("authorization")).isFalse();
+        assertThat(headers.containsKey("x-refresh-token")).isFalse();
+    }
+
     // ── Foutpad zonder/geldige token ─────────────────────────────────
 
     @Test
@@ -243,6 +260,23 @@ class AuthFlowGatewayTest {
                 .expectBody()
                 .jsonPath("$.code").isEqualTo("SESSION_COMPROMISED")
                 .jsonPath("$.message").isNotEmpty();
+    }
+
+    @Test
+    void expiredSetupTokenRefreshesWithNullHouseholdId() {
+        // Setup-sessie: verlopen token + refresh → de interne refresh-call moet
+        // householdId=null meesturen (API.md §2.1 v0.1.3). De stub antwoordt
+        // SESSION_EXPIRED (geen "good-refresh"), maar we controleren het body.
+        client.get().uri("/auth/households")
+                .header("Authorization", "Bearer " + TestKeys.expiredSetupToken(USER_ID))
+                .header("X-Refresh-Token", "setup-refresh")
+                .exchange()
+                .expectStatus().isUnauthorized();
+
+        String refreshBody = LAST_REFRESH_BODY.get();
+        assertThat(refreshBody).isNotNull();
+        assertThat(refreshBody).contains(USER_ID).contains("setup-refresh");
+        assertThat(refreshBody).contains("\"householdId\":null");
     }
 
     @Test

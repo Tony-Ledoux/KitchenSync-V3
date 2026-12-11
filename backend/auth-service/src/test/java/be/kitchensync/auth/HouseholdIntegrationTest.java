@@ -125,7 +125,16 @@ class HouseholdIntegrationTest {
         ResponseEntity<Map> household = rest.exchange(url("/auth/households"), HttpMethod.POST,
                 new HttpEntity<>(Map.of("name", "Testhuis"), userHeader), Map.class);
         assertThat(household.getStatusCode()).isEqualTo(HttpStatus.OK);
-        return new SeededOwner(userId, (String) household.getBody().get("householdId"), email);
+        // v0.1.3: createHousehold retourneert een login-payload — de nieuwe
+        // huishouden is de isCurrent=true entry.
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> households = (List<Map<String, Object>>) household.getBody().get("households");
+        String householdId = households.stream()
+                .filter(h -> Boolean.TRUE.equals(h.get("isCurrent")))
+                .map(h -> (String) h.get("householdId"))
+                .findFirst()
+                .orElseThrow();
+        return new SeededOwner(userId, householdId, email);
     }
 
     /**

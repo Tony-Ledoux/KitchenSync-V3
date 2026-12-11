@@ -211,3 +211,204 @@ Conventies:
   niet alleen in de pom's.
 
 **Status:** `mvn verify` groen op alle 7 modules; Mockito-warning opgeheven.
+
+---
+
+## Feature 7 — Frontend: legacy SharedPreferences verlaten + logo op loginscherm (2026-12-11)
+
+**AI (OpenCode/Qwen):**
+- **SharedPreferences → `SharedPreferencesAsync`:** `lib/data/api_config.dart`
+  schakelt over van de legacy `SharedPreferences` (singleton + `getInstance()`) naar het
+  niet-legacy async-API `SharedPreferencesAsync` (geconstrueerd, leest/schrijft via
+  `SharedPreferencesAsyncPlatform.instance`). Zie `shared_preferences 2.5.6`:
+  `SharedPreferences` is gemarkeerd als legacy, `SharedPreferencesAsync`/
+  `SharedPreferencesWithCache` zijn het voorgestelde pad.
+- **Tests:** `test/widget_test.dart` vervangt `SharedPreferences.setMockInitialValues({})`
+  door `SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.empty()`
+  (zelfde in-memory-store die het package zelf in zijn eigen tests gebruikt) + `tearDown`
+  die het instance reset. `shared_preferences_platform_interface` komt als dev-dependency
+  in `pubspec.yaml` (lint: `depend_on_referenced_packages`).
+- **Logo-widget:** `lib/widgets/app_logo.dart` — hergebruikbare `AppLogo`
+  (logo-embleem + "KitchenSync"-wordmark; `size` en `showName` optioneel).
+  `login_page.dart` gebruikt `const AppLogo()` in plaats van inline image+text.
+- **Logo:** `assets/images/login_hero.png` gegenereerd (imagegen) als
+  app-logo/emoji: koken + maaltijden plannen + boodschappen, één embleem,
+  indigo + amber palette, **transparante achtergrond** (RGBA, 67% volledig
+  transparant, hoeken α=0 geverifieerd). `pubspec.yaml` declareert
+  `assets: - assets/images/`.
+- **Test-fix:** de "Registratiemodus" test falde omdat het logo-blok het formulier
+  in de 800×600 test-viewport te hoog maakte (knop "Registreren" off-screen);
+  `ensureVisible` + `pump` vóór de `tap`.
+- Verificatie: `flutter analyze` geen issues; `flutter test` 8/8 groen.
+
+**Mens:**
+- Instructie: "los volgende nog op: [legacy SharedPreferences-warning]" +
+  "wil ik op het loginscherm nog een hero image voor kitchensync, dit mag jij maken
+  met imagegen" — de eerste iteratie (brede banner) werd afgekeurd: "ik had meer een
+  logo in gedachten dat de doelen van deze app omvat" → logo-embleem i.p.v. banner.
+- Beslissing: logo + app-naam als hergebruikbare widget (`AppLogo`), niet inline.
+- Beslissing: logo als **PNG met transparante achtergrond** (i.p.v. JPG), zodat het
+  ook op donkere/andere achtergronden bruikbaar is (AppLogo hergebruik).
+
+**Status:** `flutter analyze` + `flutter test` groen (8 tests); legacy-API niet meer in `lib/`.
+
+---
+
+## Feature 8 — Donkere-modus-toggle werkt daadwerkelijk (2026-12-11)
+
+**AI (OpenCode/Qwen):**
+- Diagnose: de toggle in `settings_page.dart` was een lokaal `_darkMode`-bool dat
+  niets deed — `main.dart` had `themeMode: ThemeMode.system` hardcodé.
+- **`lib/data/app_theme.dart`** (nieuw): centrale `AppTheme` in hetzelfde patroon als
+  `ApiConfig` (AGENTS.md: "server-URL uit één centrale ApiConfig" → uitbreiding op
+  thememodus): `ValueNotifier<ThemeMode>` + `load()`/`setMode()`, persistentie via
+  `SharedPreferencesAsync` (nieuw async-API, key `theme_mode`). Default = systeem.
+- **`main.dart`:** `AppTheme.load()` bij app-start; `MaterialApp` gewikkeld in
+  `ValueListenableBuilder<ThemeMode>` zodat de toggle **direct** (zonder herstart)
+  het hele app-thema omschakelt; `themeMode: mode` in plaats van hardcodé.
+- **`settings_page.dart`:** lokale `_darkMode`-state verwijderd; Switch leest
+  `AppTheme.mode` en schrijft `AppTheme.setMode(dark|light)`.
+- **Test:** "Donkere-modus-toggle wisselt het app-thema én overleeft" — start in
+  systeemmodus, toggle aan → `MaterialApp.themeMode == dark` + effectieve
+  `Brightness.dark`, toggle uit → light, en `load()` herinnert de laatste keuze.
+  `setUp`/`tearDown` resetten `AppTheme` + in-memory store.
+- Verificatie: `flutter analyze` geen issues; `flutter test` 9/9 groen.
+
+**Mens:**
+- Instructie: "oke je hebt in settings een toggle darkmode, zorg dan ook dat het
+  werkt" — bestaande toggle (Feature 3, visueel) werd doeltreffend gemaakt.
+- Beslissing: toggle blijft binair (aan/uit = dark/light), systeem-modus blijft de
+  default bij een verse install.
+
+**Status:** `flutter analyze` + `flutter test` groen (9 tests); toggle wisselt het
+thema live én overleeft app-herstart.
+
+---
+
+## Feature 9 — Setup-sessies in de login-flow (API v0.1.3) (2026-12-11)
+
+**AI (OpenCode/Qwen):**
+- **Contract eerst (`docs/API.md` v0.1.2 → v0.1.3):** nieuwe §2.1 "setup-sessie"
+  (token-paar **zonder** `householdId`/`householdRole`-claims, alleen `sub`) en
+  §2.2-flow: 0 of 2+ huishoudens → setup-sessie, exact 1 → direct gebonden.
+  `GET /auth/households` mag nu **leeg** zijn; `POST /auth/households` en
+  `POST /auth/switch` returnen een **login-payload** (tokens voor het nieuwe/
+  gekozen huishouden, `isCurrent=true`) — de app is na die call klaar.
+  `POST /auth/refresh` accepteert `householdId: null`; `POST /auth/logout`
+  trekt ook de setup-sessie in. Changelog-entry toegevoegd.
+- **auth-service:**
+  - `JwtService.issueAccessToken` null-safe op claims (setup-token = alleen `sub`).
+  - `RefreshSession.householdId` → nullable kolom; `RefreshSessionRepository`
+    +`deleteSetupSessionsByUserId`; `RefreshSessionService.rotate` (Objects.equals +
+    setup-revoke) + `revokeSetup`.
+  - `AuthService.login()` herschreven naar de 0/1/2+-logic; nieuwe `issueSetup()`;
+    `households()` tooleert nu een leeg lidmaatschap (geen 404); `createHousehold()`
+    retourneert `LoginResponse` via `issueFor(user, nieuwId)`; `refresh()` slaat de
+    lidmaatschap-check over bij `householdId == null`; `logout()` roept
+    `revokeSetup` op zonder huishouden.
+  - `RefreshRequest.householdId` → nullable (geen `@NotBlank` meer);
+    `AuthController.logout`/`households` headers `required=false`.
+- **api-gateway:**
+  - `JwtVerifier.toToken` accepteert nu tokens **zonder** huishouden-claims
+    (setup); verwijdert alleen als de claims onvolledig zijn (één ja, één nee).
+  - `AuthWebFilter.stripAndAnnotate` zet de `X-Household-Id`/`X-Household-Role`
+    headers alleen **als** de claims er zijn (setup → alleen `X-User-Id`).
+  - `RefreshClient.refresh` gebruikt een `HashMap` (niet `Map.of`) zodat een
+    setup-sessie `householdId: null` kan meesturen (geen NPE).
+  - Test-helpers `TestKeys.setupToken`/`expiredSetupToken` (geen huishouden-claims).
+- **Tests:**
+  - `JwtServiceTest.setupTokenHasNoHouseholdClaims` (setup-token = geen claims).
+  - `AuthFlowIntegrationTest`: `loginWithoutHouseholdsReturnsSetupSession`
+    (0 → lege `households[]`, geen 404) + `loginWithMultipleHouseholdsReturnsSetup
+    SessionThenSwitchBinds` (2 → alle `isCurrent=false`, switch → gebonden).
+    Vervangt de oude `loginWithoutHouseholdIs409`.
+  - `HouseholdIntegrationTest.seedOwner` leest het nieuwe `households[]`-payload.
+  - `AuthFlowGatewayTest.setupTokenIsForwardedWithUserHeaderOnly` (geen
+    huishouden-headers, token-strippen geldt ook) +
+    `expiredSetupTokenRefreshesWithNullHouseholdId` (refresh-body stuurt
+    `householdId:null`).
+- Verificatie: `mvn verify` auth-service **27/27** + api-gateway **groen**;
+  end-to-end via de draaiende gateway: register → login (0) → setup → aanmaken →
+  gebonden; register → login (2) → setup → switch → gebonden; logout (setup) = 204.
+
+**Mens:**
+- Instructie: "inlog flow — email/wachtwoord → token, geen huishouden? →
+  flutterapp vraagt er een te maken of een invite te accepteren, meerdere
+  huishoudens? → flutterapp vraagt er een te kiezen."
+- Beslissing: setup-sessie als apart token-claim-type (geen huishouden), en
+  `createHousehold`/`switch` returnen direct een login-payload (één call = klaar)
+  in plaats van een losse `switch` na `create`.
+
+**Status:** auth-service + api-gateway `mvn verify` groen; setup-flow werkt
+end-to-end via de gateway (0/1/2+ huishoudens + logout).
+
+---
+
+## Feature 10 — Flutter-API-koppeling: echte tokens + setup-flow (2026-12-11 → 12)
+
+**AI (OpenCode/Qwen):**
+- **`lib/models/user.dart`:** `User`, `Household`, `Allergen` (rijk type
+  `{allergenId?, customText?}`), `HouseholdRole` (OWNER/MEMBER) met `fromJson`
+  1-op-1 met `docs/API.md` §3 — API-responses direct parsbaar.
+- **`lib/data/token_backend.dart`:** `TokenBackend`-abstractie zodat tests een
+  in-memory-backend injecteren i.p.v. de OS-keychain; `SecureTokenBackend`
+  (productie, `flutter_secure_storage`) + `InMemoryTokenBackend` (tests).
+- **`lib/data/token_store.dart`:** `TokenPair` + `TokenStore` — één plek leest/
+  schrijft/wist de access+refresh pair (API.md §2); halve pair → leeg.
+- **`lib/data/api_client.dart`:** centrale HTTP-laag (AGENTS.md: "API-calls alleen
+  via serviceklassen, server-URL uit één ApiConfig"): stelt op elke request
+  `Authorization: Bearer …` + `X-Refresh-Token` mee, vangt de rotatie-headers
+  `X-Access-Token`/`X-Refresh-Token` af en vervangt de pair in één stap (§2.2),
+  vertaalt contract-fouten naar `ApiException` (§1.1) en meldt bij 401 met een
+  sessie-code via `onSessionLost` (tokens wisten → app toont login).
+- **`lib/data/api_exception.dart`:** `ApiException` (status/code/message/details,
+  `tryParse`) + `NetworkException` (gateway onbereikbaar).
+- **`lib/services/auth_service.dart`:** `AuthService` (API.md §3: register, login,
+  acceptInvitation, me, households, createHousehold, switchHousehold, logout) +
+  `LoginResult` (`currentHousehold`, `isSetup`) + `SessionState` (ChangeNotifier).
+  Register = `POST /auth/register` + direct login. Fout-helpers `errorMessage`.
+- **`lib/pages/login_page.dart`:** koppel aan `AuthService` (echte calls);
+  validatie (e-mail, wachtwoord ≥8, herhaal); `ApiException`/`NetworkException`
+  tonen de Nederlandse API-fout; instellingen (⚙️) vóór aanmelden.
+- **`lib/pages/setup_page.dart`** (nieuw): setup-scherm (API.md §2.1) — 0 → huishouden
+  aanmaken of uitnodiging accepteren; 2+ → kiezen (switch). Na succes vult de
+  `AuthService` de sessie en navigeert `MyApp` door via `SessionState`.
+- **`lib/pages/settings_page.dart`:** leest nu user/huishoudens uit
+  `AuthService.session`; echte `POST /auth/logout` (met laadstatus + foutmelding);
+  huishoudenslijst met actief-huishouden + `POST /auth/switch`-wisselen.
+- **`lib/main.dart`:** `MyApp(auth:)` + `_RootPage` (ListenableBuilder op
+  `SessionState`): geen sessie → `LoginPage`; sessie zonder actief huishouden →
+  `SetupPage`; met actief huishouden → app-scherm. `api.onSessionLost` → `session.clear()`.
+- **`pubspec.yaml`:** +`flutter_secure_storage` (tokens in OS-safe opslag).
+- **Bugfix (melding "ontbrekende access token — log eerst aan" bij "huis aanmaken"):**
+  login/switch/createHousehold returnen de token-pair in het **body**, maar
+  `ApiClient` bewaarde die alleen uit de **rotatie-headers** (die bestaan pas
+  ná het eerste gebruik) → `TokenStore` bleef leeg, opvolgende call ging
+  zonder `Authorization`. Fix: `ApiClient` slaat ook de body-tokenpair op
+  (login-payload herkend aan `accessToken`+`refreshToken`); `clearTokens()`
+  + `AuthService.logout` wisten de tokens na uitloggen. Regresstests:
+  "login-payload wordt opgeslagen én opvolgend meegegeven" + "logout wist
+  de opgeslagen tokens".
+- **Sessie-herstel bij opstart** (bugfix "op page refresh moet ik opnieuw
+  aanmelden"): tokens stonden al veilig opgeslagen, maar `MyApp` startte met
+  een lege `SessionState` → altijd loginscherm. Fix: `AuthService.restoreSession()`
+  (tokens aanwezig → `GET /auth/me` + `GET /auth/households` → sessie vullen;
+  401 → sessie leeg + tokens weg; netwerkfout → tokens **blijven** bewaard) +
+  `unawaited(auth.restoreSession())` in `main()` — de ListenableBuilder-routing
+  toont automatisch het juiste scherm. Tests: herstel met/zonder huishoudens,
+  lege store (geen calls), 401 bij herstel, netwerkfout.
+- **Tests:** `test/widget_test.dart` herschreven rond een `MockClient`-gateway +
+  in-memory `TokenStore` (login→setup→app→logout, 0/1/2+ huishoudens,
+  URL/thema-persistentie). `test/api_client_test.dart` (nieuw): token-meegeven,
+  rotatie-headers afvangen, login-payload in body, 401-sessie-verloren,
+  contract-parsing, `TokenStore`, model-parsing, `LoginResult`/`SessionState`.
+- Verificatie: `flutter analyze` geen issues; `flutter test` **26/26 groen**.
+
+**Mens:**
+- Instructie: "oke laat ons de API koppelen" + de gewenste inlog-flow (Feature 9).
+- Beslissing: tokens in `flutter_secure_storage` (OS-keychain), niet in
+  `SharedPreferences`; één centrale `ApiClient` voor alle calls.
+
+**Status:** `flutter analyze` geen issues; `flutter test` 33/33 groen; login →
+setup (0/2+) → app → logout en opstart-herstel gedekt door tests en
+end-to-end via de gateway.

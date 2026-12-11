@@ -59,9 +59,10 @@ public class AuthController {
 
     // ── Authenticated (X-User-Id / X-Household-Id) ───────────────────
 
+    /** {@code X-Household-Id} ontbreekt bij een setup-sessie (API.md §2.1). */
     @PostMapping("/logout")
     public ResponseEntity<Void> logout(@RequestHeader("X-User-Id") String userId,
-                                       @RequestHeader("X-Household-Id") String householdId) {
+                                       @RequestHeader(value = "X-Household-Id", required = false) String householdId) {
         authService.logout(userId, householdId);
         return ResponseEntity.noContent().build();
     }
@@ -86,13 +87,14 @@ public class AuthController {
 
     @GetMapping("/households")
     public List<HouseholdDto> households(@RequestHeader("X-User-Id") String userId,
-                                         @RequestHeader("X-Household-Id") String householdId) {
+                                         @RequestHeader(value = "X-Household-Id", required = false) String householdId) {
         return authService.households(userId, householdId);
     }
 
+    /** Retour = login-payload met tokens voor het nieuwe huishouden (API.md §3, v0.1.3). */
     @PostMapping("/households")
-    public HouseholdDto createHousehold(@RequestHeader("X-User-Id") String userId,
-                                        @Valid @RequestBody CreateHouseholdRequest req) {
+    public LoginResponse createHousehold(@RequestHeader("X-User-Id") String userId,
+                                         @Valid @RequestBody CreateHouseholdRequest req) {
         return authService.createHousehold(userId, req);
     }
 

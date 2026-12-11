@@ -57,13 +57,15 @@ public class RefreshClient {
      *         en onleesbare success-bodies worden een 500 INTERNAL.
      */
     public Mono<Outcome> refresh(String userId, String householdId, String refreshToken) {
+        // HashMap (niet Map.of): een setup-sessie stuurt householdId=null mee.
+        Map<String, String> refreshBody = new java.util.HashMap<>();
+        refreshBody.put("userId", userId);
+        refreshBody.put("householdId", householdId);
+        refreshBody.put("refreshToken", refreshToken);
         return webClient.post()
                 .uri(refreshUrl)
                 .header("Content-Type", "application/json")
-                .bodyValue(Map.of(
-                        "userId", userId,
-                        "householdId", householdId,
-                        "refreshToken", refreshToken))
+                .bodyValue(refreshBody)
                 .exchangeToMono(resp -> {
                     int status = resp.statusCode().value();
                     return resp.bodyToMono(String.class)

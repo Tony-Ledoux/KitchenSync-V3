@@ -117,7 +117,15 @@ class AuthFlowIntegrationTest {
         ResponseEntity<Map> household = rest.exchange(url("/auth/households"), HttpMethod.POST,
                 new HttpEntity<>(Map.of("name", "Testhuis"), userHeader), Map.class);
         assertThat(household.getStatusCode()).isEqualTo(HttpStatus.OK);
-        String householdId = (String) household.getBody().get("householdId");
+        // v0.1.3: createHousehold retourneert een login-payload — de nieuwe
+        // huishouden is de isCurrent=true entry.
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> households = (List<Map<String, Object>>) household.getBody().get("households");
+        String householdId = households.stream()
+                .filter(h -> Boolean.TRUE.equals(h.get("isCurrent")))
+                .map(h -> (String) h.get("householdId"))
+                .findFirst()
+                .orElseThrow();
 
         ResponseEntity<Map> login = rest.postForEntity(url("/auth/login"),
                 Map.of("email", email, "password", password), Map.class);
@@ -149,14 +157,78 @@ class AuthFlowIntegrationTest {
     }
 
     @Test
-    void loginWithoutHouseholdIs409() {
+    @SuppressWarnings("unchecked")
+    void loginWithoutHouseholdsReturnsSetupSession() {
         String email = uniqueEmail();
         rest.postForEntity(url("/auth/register"), Map.of("email", email, "password", "wachtwoord123"), Map.class);
 
+        // v0.1.3: geen 409 meer — login levert een setup-sessie (tokens + lege households[]).
         ResponseEntity<Map> login = rest.postForEntity(url("/auth/login"),
                 Map.of("email", email, "password", "wachtwoord123"), Map.class);
-        assertThat(login.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
-        assertThat(login.getBody().get("code")).isEqualTo("CONFLICT");
+        assertThat(login.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat((String) login.getBody().get("accessToken")).isNotBlank();
+        assertThat((String) login.getBody().get("refreshToken")).isNotBlank();
+        List<Map<String, Object>> households = (List<Map<String, Object>>) login.getBody().get("households");
+        assertThat(households).isEmpty();
+        String userId = (String) ((Map<String, Object>) login.getBody().get("user")).get("id");
+
+        // Setup-context: GET /auth/households zonder X-Household-Id → 200 + leeg (geen 404).
+        HttpHeaders userHeader = json();
+        userHeader.set("X-User-Id", userId);
+        ResponseEntity<List> listed = rest.exchange(url("/auth/households"), HttpMethod.GET,
+                new HttpEntity<>(userHeader), List.class);
+        assertThat(listed.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(listed.getBody()).isEmpty();
+
+        // Setup-context: huishouden aanmaken → login-payload, tokens voor het NIEUWE huishouden.
+        ResponseEntity<Map> created = rest.exchange(url("/auth/households"), HttpMethod.POST,
+                new HttpEntity<>(Map.of("name", "NieuwHuis"), userHeader), Map.class);
+        assertThat(created.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat((String) created.getBody().get("accessToken")).isNotBlank();
+        List<Map<String, Object>> createdHouseholds =
+                (List<Map<String, Object>>) created.getBody().get("households");
+        assertThat(createdHouseholds).hasSize(1);
+        assertThat(createdHouseholds.get(0).get("isCurrent")).isEqualTo(true);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void loginWithMultipleHouseholdsReturnsSetupSessionThenSwitchBinds() {
+        // User met twee huishoudens.
+        String email = uniqueEmail();
+        rest.postForEntity(url("/auth/register"), Map.of("email", email, "password", "wachtwoord123"), Map.class);
+        ResponseEntity<Map> firstLogin = rest.postForEntity(url("/auth/login"),
+                Map.of("email", email, "password", "wachtwoord123"), Map.class);
+        assertThat(firstLogin.getStatusCode()).isEqualTo(HttpStatus.OK);
+        String userId = (String) ((Map<String, Object>) firstLogin.getBody().get("user")).get("id");
+
+        HttpHeaders userHeader = json();
+        userHeader.set("X-User-Id", userId);
+        rest.exchange(url("/auth/households"), HttpMethod.POST,
+                new HttpEntity<>(Map.of("name", "HuisA"), userHeader), Map.class);
+        rest.exchange(url("/auth/households"), HttpMethod.POST,
+                new HttpEntity<>(Map.of("name", "HuisB"), userHeader), Map.class);
+
+        // Login met 2 huishoudens → setup-sessie: alle isCurrent=false.
+        ResponseEntity<Map> login = rest.postForEntity(url("/auth/login"),
+                Map.of("email", email, "password", "wachtwoord123"), Map.class);
+        assertThat(login.getStatusCode()).isEqualTo(HttpStatus.OK);
+        List<Map<String, Object>> households = (List<Map<String, Object>>) login.getBody().get("households");
+        assertThat(households).hasSize(2);
+        assertThat(households).noneSatisfy(h ->
+                assertThat(h.get("isCurrent")).isEqualTo(true));
+        String targetId = (String) households.get(0).get("householdId");
+
+        // Kiezen (switch) → huishoudensgebonden sessie met isCurrent=true op de keuze.
+        ResponseEntity<Map> switched = rest.exchange(url("/auth/switch"), HttpMethod.POST,
+                new HttpEntity<>(Map.of("householdId", targetId), userHeader), Map.class);
+        assertThat(switched.getStatusCode()).isEqualTo(HttpStatus.OK);
+        List<Map<String, Object>> switchedHouseholds =
+                (List<Map<String, Object>>) switched.getBody().get("households");
+        assertThat(switchedHouseholds).anySatisfy(h -> {
+            assertThat(h.get("householdId")).isEqualTo(targetId);
+            assertThat(h.get("isCurrent")).isEqualTo(true);
+        });
     }
 
     @Test
@@ -292,7 +364,15 @@ class AuthFlowIntegrationTest {
         userHeader.set("X-User-Id", user.userId());
         ResponseEntity<Map> second = rest.exchange(url("/auth/households"), HttpMethod.POST,
                 new HttpEntity<>(Map.of("name", "TweedeHuis"), userHeader), Map.class);
-        String secondHouseholdId = (String) second.getBody().get("householdId");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> secondHouseholds =
+                (List<Map<String, Object>>) second.getBody().get("households");
+        // Nieuwe entry = de isCurrent=true (lijst is oud→nieuw gesorteerd).
+        String secondHouseholdId = secondHouseholds.stream()
+                .filter(h -> Boolean.TRUE.equals(h.get("isCurrent")))
+                .map(h -> (String) h.get("householdId"))
+                .findFirst()
+                .orElseThrow();
 
         // Switch (header = huidig huishouden, zoals de gateway het stuurt)
         HttpHeaders switchHeaders = json();

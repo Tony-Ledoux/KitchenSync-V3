@@ -64,9 +64,10 @@ public class JwtVerifier {
 
     private AccessToken toToken(Claims claims) {
         String userId = claims.getSubject();
+        // Setup-sessie (API.md §2.1): geen householdId/householdRole-claims.
         String householdId = claims.get("householdId", String.class);
         String householdRole = claims.get("householdRole", String.class);
-        if (userId == null || householdId == null || householdRole == null) {
+        if (userId == null || (householdId == null) != (householdRole == null)) {
             throw new GatewayAuthException(401, "UNAUTHENTICATED",
                     "De access token ontbrijkt vereiste claims.");
         }
@@ -115,15 +116,21 @@ public class JwtVerifier {
 
     // ── Testhulp: token-uitspanning met dezelfde jjwt-stack als auth-service ─
 
-    /** Bouwt een (eventueel reeds verlopen) access token — alleen in tests. */
+    /**
+     * Bouwt een (eventueel reeds verlopen) access token — alleen in tests.
+     * Met {@code householdId}/{@code role} = {@code null} is het een setup-token
+     * (geen huishouden-claims), net als {@code JwtService} in de auth-service.
+     */
     public static String issueTestToken(String issuer, java.security.PrivateKey key,
                                         String userId, String householdId, String role,
                                         Duration ttl) {
         Instant now = Instant.now();
-        return Jwts.builder()
-                .subject(userId)
-                .claim("householdId", householdId)
-                .claim("householdRole", role)
+        var builder = Jwts.builder().subject(userId);
+        if (householdId != null && role != null) {
+            builder.claim("householdId", householdId);
+            builder.claim("householdRole", role);
+        }
+        return builder
                 .issuer(issuer)
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(now.plus(ttl)))
