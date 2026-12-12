@@ -23,10 +23,10 @@ de claims die hier worden uitgereikt.
   met link `{BASE_URL}/reset-password/{token}` (TTL 1 u, SHA-256-hashes in de
   DB); `confirm` = `{token, newPassword}` → `204`, token = link-token óf
   gemitte code-token (v0.1.8), record eenmalig, **alle** refresh-sessies van
-  de user ingetrokken; v0.1.5: `status` = read-only link-check → `204` geldig
-  · 404/410/409; v0.1.8: `verify-code` = `{email, code}` (code + e-mailadres
+  de user ingetrokken; v0.1.5: `status` = read-only check → `204` geldig
+  · 404/410/409 (v0.1.9: status herkent zowel link-token als gemitte code-token); v0.1.8: `verify-code` = `{email, code}` (code + e-mailadres
   samen; code van ander adres → zelfde 404) → `200` + gemitte token ·
-  404/410/409 — de app toont een al-gebruikte link vóór invoer van het nieuwe
+  404/410/409 — de app toont een al-gebruikte/verlopen machtiging vóór invoer van het nieuwe
   wachtwoord)
 - `GET/POST /auth/households/{id}/children` · `PATCH/DELETE .../children/{childId}`
 - `POST /auth/refresh` — **intern** (alleen door de gateway aangeroepen)

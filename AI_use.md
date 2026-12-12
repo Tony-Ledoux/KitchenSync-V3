@@ -960,3 +960,27 @@ incl. e-mailbinding); gateway `mvn verify` **25/25** (14 `AuthFlowGatewayTest`
 **0 issues**; `flutter test` **68/68** (56 API/model + 12 reset-widget incl.
 2 code-flow). Contract v0.1.8 (API.md §3 + changelog), docs/READMEs
 bijgewerkt. E2E op de levende stack grotendeels geverifieerd (zie boven).
+
+**Uitbreiding v0.1.9 (tablet-bug, 2026-12-12):**
+- **AI (OpenCode/Qwen):** bugfix `GET /{token}/status` — de statuscheck
+  herkende alleen de link-token (`findByTokenHash`) en faalde op de
+  **gemitte code-token** met 404 "Deze link is niet (meer) geldig.", terwijl
+  die token voor `confirm` wél werkte (tablette-ervaring: juiste code →
+  "link niet meer geldig" op het wijzigingsscherm). `status` deelt nu de
+  zelfde resolver als `confirm` (link-token óf gemitte token);
+  `resolveLink` verdwenen. Nieuwe 404-melding bij `verify-code` (ook bij
+  code vervangen door een nieuw verzoek): "Deze code is niet (meer)
+  geldig. Vul de meest recente code uit de reset-e-mail in of vraag een
+  nieuwe aan." (zelfde tekst voor onbekende code én code van ander adres —
+  anti-lek intact; de app toont de server-melding direct in de dialoog).
+  Tests: integratie `statusOfMintedTokenIs204` (regressie), Flutter-test
+  melding-updates, E2E-script: nieuwe stap "status van de gemitte token
+  (204)". Docs: API.md §3 + changelog 0.1.9, auth-service README.
+- **Mens:** "bug 1 is géén bug (nieuw verzoek vervangt de code), maar geef
+  dan een betere foutmelding in de app" + melding van het
+  tablet-foutgedrag (status faalde op de gemitte token).
+- **Status (v0.1.9):** auth-service `mvn verify` **53/53** (23
+  `PasswordResetIntegrationTest`); `flutter analyze` 0 issues;
+  `flutter test` **68/68**; E2E **14/14** op de levende stack (incl. de
+  nieuwe status-stap); auth-service image herbouwd + opgestart voor
+  het tablet-retest.

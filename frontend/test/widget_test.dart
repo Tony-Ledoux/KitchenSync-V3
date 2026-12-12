@@ -1212,7 +1212,9 @@ void main() {
           // Zelfde 404 als een onbekende code (géén leak van welk deel faalde).
           return _json(404, {
             'code': 'RESOURCE_NOT_FOUND',
-            'message': 'Deze code is niet (meer) geldig.',
+            'message':
+                'Deze code is niet (meer) geldig. Vul de meest recente code uit de '
+                    'reset-e-mail in of vraag een nieuwe aan.',
           });
         }
         return _json(404, {'code': 'NOT_FOUND', 'message': 'Niet gevonden.'});
@@ -1234,7 +1236,10 @@ void main() {
       await tester.pumpAndSettle();
 
       // Nederlandse fout is zichtbaar; de dialoog blijft open (fase 2)…
-      expect(find.text('Deze code is niet (meer) geldig.'), findsOneWidget);
+      expect(
+          find.text('Deze code is niet (meer) geldig. Vul de meest recente '
+              'code uit de reset-e-mail in of vraag een nieuwe aan.'),
+          findsOneWidget);
       expect(find.textContaining('Check je inbox'), findsOneWidget);
       // …en het reset-scherm is géén opengaan.
       expect(find.text('Kies een nieuw wachtwoord'), findsNothing);

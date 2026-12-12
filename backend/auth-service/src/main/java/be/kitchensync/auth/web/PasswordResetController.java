@@ -22,9 +22,10 @@ import org.springframework.web.bind.annotation.RestController;
  *   <li>{@code POST /request} → altijd dezelfde {@code 202} + message
  *       (anti-lek: onthult niet of het adres bestaat).</li>
  *   <li>{@code GET /{token}/status} (v0.1.5) → read-only check: {@code 204}
- *       als de link geldig is; 404/410/409 bij onbekend/verlopen/
- *       al-gebruikte link — de app toont de fout vóór invoer van het
- *       nieuwe wachtwoord.</li>
+ *       als de token geldig is; 404/410/409 bij onbekend/verlopen/
+ *       al-gebruikte token — de app toont de fout vóór invoer van het
+ *       nieuwe wachtwoord. De token is de link-token óf de gemitte
+ *       code-token (zelfde regels als {@code /confirm}).</li>
  *   <li>{@code POST /verify-code} (v0.1.8) → {@code {email, code}}: de code
  *       én het e-mailadres samen vormen de machtiging. Bij een match
  *       {@code 200} met de gemitte {@code token} (voor {@code /confirm});
@@ -54,9 +55,11 @@ public class PasswordResetController {
     }
 
     /**
-     * Read-only statuscheck (API.md v0.1.5): {@code 204} als de link geldig
+     * Read-only statuscheck (API.md v0.1.5): {@code 204} als de token geldig
      * is; 404/410/409 (zelfde codes en messages als {@code /confirm})
-     * anders. De link wordt niet opgebruikt.
+     * anders. De token is de link-token (deep link/QR) óf de gemitte
+     * code-token (v0.1.8) — het reset-scherm gebruikt beide. De machtiging
+     * wordt niet opgebruikt.
      */
     @GetMapping("/{token}/status")
     public ResponseEntity<Void> status(@PathVariable String token) {

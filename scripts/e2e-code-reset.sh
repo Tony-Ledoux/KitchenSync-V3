@@ -114,6 +114,10 @@ check "verify-code" 200
 TOKEN="$(printf '%s' "$BODY" | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')"
 [ -n "$TOKEN" ] || fail "verify-code gaf géén token: $BODY"
 
+printf '== status van de gemitte token (verwacht 204 — bug-regressie)\n'
+http GET "/auth/password-reset/$TOKEN/status"
+check "status (gemitte token)" 204
+
 printf '== confirm met de gemitte token (verwacht 204)\n'
 http POST /auth/password-reset/confirm "{\"token\":\"$TOKEN\",\"newPassword\":\"$NEW_PW\"}"
 check "confirm" 204

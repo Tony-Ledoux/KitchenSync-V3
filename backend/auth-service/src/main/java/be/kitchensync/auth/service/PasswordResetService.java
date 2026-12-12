@@ -47,9 +47,10 @@ import java.util.UUID;
  *       gemarkeerd, en <b>alle</b> refresh-sessies van de user ingetrokken
  *       (de wachtwoord-kennis is overgenomen → op elk apparaat opnieuw
  *       inloggen).</li>
- *   <li>{@code status(token)} (v0.1.5) — read-only statuscheck op de
- *       link-token: de app toont een al-gebruikte of verlopen link
- *       vóórdat de user een nieuw wachtwoord intypt.</li>
+ *   <li>{@code status(token)} (v0.1.5) — read-only statuscheck: de app toont
+ *       een al-gebruikte of verlopen machtiging vóórdat de user een nieuw
+ *       wachtwoord intypt. De token is de link-token óf de gemitte
+ *       code-token (zelfde regels als {@code confirm}).</li>
  * </ol>
  */
 @Service
@@ -111,14 +112,17 @@ public class PasswordResetService {
     }
 
     /**
-     * Read-only statuscheck op de link-token (API.md v0.1.5): zelfde regels
-     * en Nederlandse foutmessages als {@link #confirm} (onbekend 404 ·
-     * verlopen 410 · al gebruikt 409), maar géén effect — de app toont een
-     * al-gebruikte/verlopen link vóórdat de gebruiker een nieuw wachtwoord
-     * intypt.
+     * Read-only statuscheck (API.md v0.1.5): zelfde regels en Nederlandse
+     * foutmessages als {@link #confirm} (onbekend 404 · verlopen 410 · al
+     * gebruikt 409), maar géén effect — de app toont een al-gebruikte of
+     * verlopen machtiging vóórdat de gebruiker een nieuw wachtwoord intypt.
+     *
+     * <p>De token is de link-token (deep link/QR) óf de gemitte code-token
+     * (v0.1.8): dezelfde resolve-regels als {@link #confirm}, want het
+     * reset-scherm gebruikt beide paden.
      */
     public void status(String token) {
-        resolveLink(token);
+        resolveForConfirm(token);
     }
 
     /**
@@ -138,7 +142,8 @@ public class PasswordResetService {
         String email = normalizeEmail(emailRaw);
         PasswordResetToken reset = tokens.findByCodeHash(RefreshSessionService.sha256Hex(code))
                 .orElseThrow(() -> new ApiException(404, "RESOURCE_NOT_FOUND",
-                        "Deze code is niet (meer) geldig."));
+                        "Deze code is niet (meer) geldig. Vul de meest recente code uit de "
+                                + "reset-e-mail in of vraag een nieuwe aan."));
         if (reset.isUsed()) {
             throw new ApiException(409, "CONFLICT",
                     "Deze code is al gebruikt — vraag een nieuwe aan.");
@@ -152,7 +157,8 @@ public class PasswordResetService {
         User owner = users.findById(reset.getUserId()).orElse(null);
         if (owner == null || !email.equals(normalizeEmail(owner.getEmail()))) {
             throw new ApiException(404, "RESOURCE_NOT_FOUND",
-                    "Deze code is niet (meer) geldig.");
+                    "Deze code is niet (meer) geldig. Vul de meest recente code uit de "
+                            + "reset-e-mail in of vraag een nieuwe aan.");
         }
         // Verse high-entropy token minten en als hash vastleggen — de app
         // gebruikt die voor confirm (zelfde validatiepad als de link).
@@ -191,28 +197,9 @@ public class PasswordResetService {
     // ── Helpers ────────────────────────────────────────────────────────
 
     /**
-     * Link-token opzoeken + valideren (onbekend 404 · al gebruikt 409 ·
-     * verlopen 410). Gedeeld door {@link #status}; zelfde regels en
-     * Nederlandse messages als {@link #resolveForConfirm}.
-     */
-    private PasswordResetToken resolveLink(String token) {
-        PasswordResetToken reset = tokens.findByTokenHash(RefreshSessionService.sha256Hex(token))
-                .orElseThrow(() -> new ApiException(404, "RESOURCE_NOT_FOUND",
-                        "Deze link is niet (meer) geldig."));
-        if (reset.isUsed()) {
-            throw new ApiException(409, "CONFLICT",
-                    "Deze link is al gebruikt — vraag een nieuwe aan.");
-        }
-        if (reset.isExpired()) {
-            throw new ApiException(410, "GONE",
-                    "Deze link is verlopen — vraag een nieuwe aan.");
-        }
-        return reset;
-    }
-
-    /**
-     * Token opzoeken + valideren voor {@link #confirm}: de link-token óf de
-     * gemitte code-token (v0.1.8) — dezelfde regels en codes.
+     * Token opzoeken + valideren voor {@link #confirm} en {@link #status}:
+     * de link-token (deep link/QR) óf de gemitte code-token (v0.1.8) —
+     * dezelfde regels en codes.
      */
     private PasswordResetToken resolveForConfirm(String token) {
         String hash = RefreshSessionService.sha256Hex(token);

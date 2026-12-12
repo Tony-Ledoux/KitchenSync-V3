@@ -137,7 +137,7 @@ Gateway-gedrag (per request, in deze volgorde):
 | POST | `/auth/password-reset/request` | (publiek) `{email}` → altijd `202` met dezelfde `message` (anti-lek). Alleen **als het adres bekend is**: reset-record (link-token 256-bit + 6-cijferige code, TTL 1 uur, in de DB alleen de SHA-256-hashes; een nieuw request vervangt het vorige) + e-mail via de **mail-service** (intern, §9) met de link `{BASE_URL}/reset-password/{token}`, een **QR-code van dezelfde link** (v0.1.6) en de **code** (v0.1.8). E-mail-falen laat het request niet mislukken (best-effort, zoals uitnodigingen). |
 | POST | `/auth/password-reset/confirm` | (publiek) `{token, newPassword}` → `204`. De `token` is de link-token (deep link/QR) of de **gemitte code-token** (v0.1.8, retour van `verify-code`); beide worden op dezelfde manier gevalideerd. Regels: onbekend token → `404` · verlopen → `410 GONE` · al gebruikt → `409 CONFLICT` · wachtwoord <8 tekens → `400 VALIDATION_ERROR`. Succes = nieuw wachtwoord actief, record gebruikt, **alle refresh-sessies van de user ingetrokken**. De app logt daarna in met het nieuwe wachtwoord. |
 | POST | `/auth/password-reset/verify-code` | (publiek, v0.1.8) `{email, code}`: de 6-cijferige code **én** het e-mailadres samen vormen de check. De server accepteert de code als ze geldig is en **tot dit adres hoort** (een code van een ander adres faalt met dezelfde `404` — géén leak). Retour `200` met de **gemitte token** (high-entropy) die de app voor `confirm` gebruikt. Fouten: lege code of <6 cijfers → `400 VALIDATION_ERROR` · onbekende code of code van ander adres → `404` · verlopen → `410 GONE` · al gebruikt → `409 CONFLICT`. |
-| GET | `/auth/password-reset/{token}/status` | (publiek, v0.1.5) Read-only statuscheck: `204` als de link geldig is. Fouten identiek aan `confirm`: onbekend → `404` · verlopen → `410 GONE` · al gebruikt → `409 CONFLICT` (zelfde Nederlandse `message`). **Geen body, geen effect** — de link wordt niet opgebruikt. De app valideert ermee de link **vóórdat de gebruiker een nieuw wachtwoord intypt** (al-gebruikte link → fout voor het invoeren van gegevens). |
+| GET | `/auth/password-reset/{token}/status` | (publiek, v0.1.5, v0.1.9) Read-only statuscheck: `204` als de token geldig is — de token is de link-token (deep link/QR) **óf de gemitte code-token** (v0.1.9: beide worden herkend, zelfde regels als `confirm`). Fouten identiek aan `confirm`: onbekend → `404` · verlopen → `410 GONE` · al gebruikt → `409 CONFLICT` (zelfde Nederlandse `message`). **Geen body, geen effect** — de token wordt niet opgebruikt. De app valideert ermee de machtiging **vóórdat de gebruiker een nieuw wachtwoord intypt**. |
 
 ### Huishouden & lidmaatschap
 
@@ -396,6 +396,16 @@ Client: bij `401` → sessie verlopen → login-scherm. Bij stream-herstel: eers
 
 ## Changelog
 
+- **0.1.9** (2026-12-12) — **Reset-status herkent de gemitte token + actievere 404-melding.**
+  `GET /auth/password-reset/{token}/status` herkent nu **zowel** de
+  link-token **als** de gemitte code-token (zelfde regels als `confirm`) —
+  eerder faalde de statuscheck op een gemitte code-token met 404 "Deze
+  link is niet (meer) geldig." terwijl de token voor `confirm` wél werkte
+  (tablet-bug). De `404`-melding van `verify-code` (onbekende code óf
+  code vervangen door een nieuw verzoek) is nu actieverbeterd:
+  "Deze code is niet (meer) geldig. Vul de meest recente code uit de
+  reset-e-mail in of vraag een nieuwe aan." — de app toont die tekst
+  direct in de "Wachtwoord vergeten"-dialoog.
 - **0.1.8** (2026-12-12) — **6-cijferige reset-code + e-mailbinding, server munt token.**
   De reset-e-mail bevat nu ook een **6-cijferige code**. De code heeft
   lage entropie en is daarom **nooit direct een machtiging**:

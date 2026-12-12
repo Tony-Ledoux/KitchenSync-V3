@@ -540,9 +540,11 @@ void main() {
     });
 
     test('verify-code 404 (code van ander adres) → ApiException', () async {
+      final message = 'Deze code is niet (meer) geldig. Vul de meest recente '
+          'code uit de reset-e-mail in of vraag een nieuwe aan.';
       final client = MockClient((request) async => _json(404, {
             'code': 'RESOURCE_NOT_FOUND',
-            'message': 'Deze code is niet (meer) geldig.',
+            'message': message,
           }));
       final auth = authFor(client);
 
@@ -550,7 +552,7 @@ void main() {
         auth.verifyPasswordResetCode('tonyl@voorbeeld.be', '000000'),
         throwsA((e) => e is ApiException &&
             e.code == 'RESOURCE_NOT_FOUND' &&
-            e.message == 'Deze code is niet (meer) geldig.'),
+            e.message == message),
       );
     });
   });

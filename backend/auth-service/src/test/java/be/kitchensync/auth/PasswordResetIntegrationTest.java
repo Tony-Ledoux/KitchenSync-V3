@@ -474,6 +474,26 @@ class PasswordResetIntegrationTest {
     }
 
     @Test
+    void statusOfMintedTokenIs204() {
+        // Regressie: het reset-scherm roept de statuscheck aan met de
+        // gemitte code-token — die moet dezelfde 204 opleveren als een
+        // link-token, niet "Deze link is niet (meer) geldig."
+        String email = uniqueEmail();
+        register(email, "wachtwoord123");
+        CreatedReset created = passwordReset.request(email);
+
+        ResponseEntity<Map> verified = rest.exchange(url("/auth/password-reset/verify-code"), HttpMethod.POST,
+                new HttpEntity<>(Map.of("email", email, "code", created.code()), json()), Map.class);
+        assertThat(verified.getStatusCode()).isEqualTo(HttpStatus.OK);
+        String token = (String) verified.getBody().get("token");
+
+        ResponseEntity<Void> status = rest.exchange(
+                url("/auth/password-reset/" + token + "/status"), HttpMethod.GET,
+                new HttpEntity<>(json()), Void.class);
+        assertThat(status.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+    }
+
+    @Test
     void confirmingViaMintedTokenAlsoKillsTheLink() {
         String email = uniqueEmail();
         register(email, "wachtwoord123");
