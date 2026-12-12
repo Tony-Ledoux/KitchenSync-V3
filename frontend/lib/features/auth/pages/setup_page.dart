@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
-import '../data/api_exception.dart';
+import 'package:frontend/core/data/api_exception.dart';
+import 'package:frontend/core/widgets/app_button.dart';
+import 'package:frontend/core/widgets/app_text_field.dart';
+import 'package:frontend/core/widgets/error_box.dart';
+
 import '../models/user.dart';
 import '../services/auth_service.dart';
-import '../widgets/app_button.dart';
-import '../widgets/app_text_field.dart';
 
 /// Setup-scherm (API.md §2.1 v0.1.3): de user is ingelogd maar heeft geen
 /// actief huishouden.
@@ -234,26 +236,7 @@ class _SetupPageState extends State<SetupPage> {
 
                 if (_error != null) ...[
                   const SizedBox(height: 16),
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.errorContainer,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(Icons.error_outline, color: theme.colorScheme.onErrorContainer),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            _error!,
-                            style: theme.textTheme.bodyMedium
-                                ?.copyWith(color: theme.colorScheme.onErrorContainer),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                  ErrorBox(message: _error!),
                 ],
               ],
             ),

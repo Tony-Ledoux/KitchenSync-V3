@@ -2,12 +2,15 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../data/api_exception.dart';
+import 'package:frontend/core/data/api_exception.dart';
+import 'package:frontend/core/widgets/app_button.dart';
+import 'package:frontend/core/widgets/app_logo.dart';
+import 'package:frontend/core/widgets/app_password_field.dart';
+import 'package:frontend/core/widgets/app_snackbar.dart';
+import 'package:frontend/core/widgets/app_text_field.dart';
+import 'package:frontend/core/widgets/error_box.dart';
+
 import '../services/auth_service.dart';
-import '../widgets/app_button.dart';
-import '../widgets/app_logo.dart';
-import '../widgets/app_snackbar.dart';
-import '../widgets/app_text_field.dart';
 
 /// Wachtwoord-reset-scherm (API.md §3, v0.1.4).
 ///
@@ -55,7 +58,6 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
   final _passwordController = TextEditingController();
   final _confirmController = TextEditingController();
 
-  bool _obscure = true;
   bool _submitting = false;
 
   String? _tokenError;
@@ -226,34 +228,6 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
     }
   }
 
-  /// Rode foutbalk met de Nederlandse API-melding (API.md §1.1): gebruikt
-  /// door zowel de token-statusfout (v0.1.5) als de confirm-fout.
-  Widget _errorBox(String message) {
-    final theme = Theme.of(context);
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.errorContainer,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.error_outline,
-              color: theme.colorScheme.onErrorContainer),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              message,
-              style: theme.textTheme.bodyMedium
-                  ?.copyWith(color: theme.colorScheme.onErrorContainer),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -299,7 +273,7 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
                   // **boven** het token-veld (v0.1.6: de gebruiker corrigeert
                   // de token direct daaronder).
                   if (_statusError != null) ...[
-                    _errorBox(_statusError!),
+                    ErrorBox(message: _statusError!),
                     const SizedBox(height: 16),
                   ],
 
@@ -337,15 +311,9 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
                       onPressed: widget.onDone,
                     ),
                   ] else ...[
-                    AppTextField(
+                    AppPasswordField(
                       controller: _passwordController,
                       label: 'Nieuw wachtwoord',
-                      icon: Icons.lock_outline,
-                      obscure: _obscure,
-                      suffixIcon: _obscure
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined,
-                      onSuffixIconTap: () => setState(() => _obscure = !_obscure),
                       textInputAction: TextInputAction.next,
                       autofillHints: const ['new-password'],
                       error: _passwordError,
@@ -353,11 +321,10 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
                           setState(() => _passwordError = _validatePassword(_passwordController.text)),
                     ),
                     const SizedBox(height: 16),
-                    AppTextField(
+                    AppPasswordField(
                       controller: _confirmController,
                       label: 'Herhaal nieuw wachtwoord',
                       icon: Icons.lock_reset,
-                      obscure: true,
                       textInputAction: TextInputAction.done,
                       autofillHints: const ['new-password'],
                       error: _confirmError,
@@ -367,7 +334,7 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
 
                     if (_formError != null) ...[
                       const SizedBox(height: 16),
-                      _errorBox(_formError!),
+                      ErrorBox(message: _formError!),
                     ],
                     const SizedBox(height: 24),
 

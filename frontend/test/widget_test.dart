@@ -7,17 +7,17 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
-import 'package:frontend/data/api_client.dart';
-import 'package:frontend/data/api_config.dart';
-import 'package:frontend/data/app_theme.dart';
-import 'package:frontend/data/reset_link.dart';
-import 'package:frontend/data/token_backend.dart';
-import 'package:frontend/data/token_store.dart';
-import 'package:frontend/main.dart';
-import 'package:frontend/pages/login_page.dart';
-import 'package:frontend/pages/reset_password_page.dart';
-import 'package:frontend/services/auth_service.dart';
-import 'package:frontend/widgets/app_text_field.dart';
+import 'package:frontend/core/data/api_client.dart';
+import 'package:frontend/core/data/api_config.dart';
+import 'package:frontend/core/data/app_theme.dart';
+import 'package:frontend/core/data/token_backend.dart';
+import 'package:frontend/core/data/token_store.dart';
+import 'package:frontend/core/widgets/app_text_field.dart';
+import 'package:frontend/features/auth/data/reset_link.dart';
+import 'package:frontend/features/auth/pages/login_page.dart';
+import 'package:frontend/features/auth/pages/reset_password_page.dart';
+import 'package:frontend/features/auth/services/auth_service.dart';
+import 'package:frontend/app.dart';
 
 /// Test-helpers: een [MockClient] als valse gateway + een in-memory
 /// [TokenStore], zodat de volledige flow (login → setup → app → logout)

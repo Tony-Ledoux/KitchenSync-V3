@@ -1,11 +1,15 @@
 ﻿import 'package:flutter/material.dart';
 
-import 'settings_page.dart';
-import '../data/api_exception.dart';
+import 'package:frontend/core/data/api_exception.dart';
+import 'package:frontend/core/widgets/app_button.dart';
+import 'package:frontend/core/widgets/app_logo.dart';
+import 'package:frontend/core/widgets/app_password_field.dart';
+import 'package:frontend/core/widgets/app_text_field.dart';
+import 'package:frontend/core/widgets/error_box.dart';
+import 'package:frontend/features/settings/pages/settings_page.dart';
+
 import '../services/auth_service.dart';
-import '../widgets/app_button.dart';
-import '../widgets/app_logo.dart';
-import '../widgets/app_text_field.dart';
+import '../widgets/forgot_password_dialog.dart';
 
 /// Login-scherm (API-koppeling: `docs/API.md` §3).
 ///
@@ -33,7 +37,6 @@ class _LoginPageState extends State<LoginPage> {
   final _passwordController = TextEditingController();
   final _confirmController = TextEditingController();
 
-  bool _obscurePassword = true;
   bool _submitting = false;
 
   String? _emailError;
@@ -158,7 +161,7 @@ class _LoginPageState extends State<LoginPage> {
     final currentEmail = _emailController.text.trim();
     showDialog<void>(
       context: context,
-      builder: (dialogContext) => _ForgotPasswordDialog(
+      builder: (dialogContext) => ForgotPasswordDialog(
         auth: widget.auth,
         initialEmail: _validEmail(currentEmail) ? currentEmail : null,
       ),
@@ -219,14 +222,9 @@ class _LoginPageState extends State<LoginPage> {
                       ),
                       const SizedBox(height: 16),
 
-                      AppTextField(
+                      AppPasswordField(
                         controller: _passwordController,
                         label: 'Wachtwoord',
-                        icon: Icons.lock_outline,
-                        obscure: _obscurePassword,
-                        suffixIcon:
-                            _obscurePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-                        onSuffixIconTap: () => setState(() => _obscurePassword = !_obscurePassword),
                         textInputAction: isRegister ? TextInputAction.next : TextInputAction.done,
                         autofillHints: isRegister ? ['new-password'] : ['password'],
                         error: _passwordError,
@@ -236,11 +234,9 @@ class _LoginPageState extends State<LoginPage> {
                       ),
                       if (isRegister) ...[
                         const SizedBox(height: 16),
-                        AppTextField(
+                        AppPasswordField(
                           controller: _confirmController,
                           label: 'Herhaal wachtwoord',
-                          icon: Icons.lock_reset,
-                          obscure: true,
                           textInputAction: TextInputAction.done,
                           autofillHints: const ['new-password'],
                           error: _confirmError,
@@ -249,27 +245,7 @@ class _LoginPageState extends State<LoginPage> {
                       ],
                       if (_formError != null) ...[
                         const SizedBox(height: 16),
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: theme.colorScheme.errorContainer,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(Icons.error_outline, color: theme.colorScheme.onErrorContainer),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  _formError!,
-                                  style: theme.textTheme.bodyMedium
-                                      ?.copyWith(color: theme.colorScheme.onErrorContainer),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                        ErrorBox(message: _formError!),
                       ],
                       const SizedBox(height: 24),
 
@@ -283,8 +259,8 @@ class _LoginPageState extends State<LoginPage> {
 
                       if (_mode == _LoginMode.login)
                         TextButton(
-                           onPressed: _submitting ? null : _openForgotPassword,
-                          child: const Text('Wachtwoord vergeten?'),
+                            onPressed: _submitting ? null : _openForgotPassword,
+                           child: const Text('Wachtwoord vergeten?'),
                         ),
                       Row(
                         children: [
@@ -319,168 +295,6 @@ class _LoginPageState extends State<LoginPage> {
           ],
         ),
       ),
-    );
-  }
-}
-
-/// Wachtwoord vergeten (API.md §3 v0.1.4): e-mailadres → `request`.
-///
-/// Het antwoord is per contract **altijd hetzelfde** (anti-lek), dus de
-/// dialoog toont na verzenden altijd "check je inbox" — of het adres bestond
-/// of niet. De reset-link in de e-mail opent de app op het reset-scherm.
-class _ForgotPasswordDialog extends StatefulWidget {
-  const _ForgotPasswordDialog({required this.auth, this.initialEmail});
-
-  final AuthService auth;
-  final String? initialEmail;
-
-  @override
-  State<_ForgotPasswordDialog> createState() => _ForgotPasswordDialogState();
-}
-
-class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
-  final _emailController = TextEditingController();
-  String? _error;
-  bool _sending = false;
-  bool _sent = false;
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.initialEmail != null) {
-      _emailController.text = widget.initialEmail!;
-    }
-  }
-
-  @override
-  void dispose() {
-    _emailController.dispose();
-    super.dispose();
-  }
-
-  bool _validEmail(String? email) {
-    final value = (email ?? '').trim();
-    return RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(value);
-  }
-
-  Future<void> _send() async {
-    final email = _emailController.text.trim();
-    if (!_validEmail(email)) {
-      setState(() => _error = 'Voer een geldig e-mailadres in.');
-      return;
-    }
-    setState(() {
-      _error = null;
-      _sending = true;
-    });
-    try {
-      // Altijd hetzelfde antwoord (anti-lek) → toon daarna "check je inbox".
-      await widget.auth.requestPasswordReset(email);
-      if (!mounted) return;
-      setState(() {
-        _sent = true;
-        _sending = false;
-      });
-    } on ApiException catch (e) {
-      if (mounted) {
-        setState(() {
-          _error = e.message;
-          _sending = false;
-        });
-      }
-    } on NetworkException {
-      if (mounted) {
-        setState(() {
-          _error = 'Gateway niet bereikbaar — check de server-URL in de instellingen (⚙).';
-          _sending = false;
-        });
-      }
-    } catch (_) {
-      if (mounted) {
-        setState(() {
-          _error = 'Iets ging mis. Probeer het opnieuw.';
-          _sending = false;
-        });
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return AlertDialog(
-      title: const Text('Wachtwoord vergeten?'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (!_sent) ...[
-            Text(
-              'Geef het e-mailadres van je account. Als het adres bekend '
-              'is, sturen we een link om je wachtwoord te resetten.',
-              style: theme.textTheme.bodySmall,
-            ),
-            const SizedBox(height: 16),
-            AppTextField(
-              controller: _emailController,
-              label: 'E-mail',
-              icon: Icons.email_outlined,
-              hint: 'jouw@voorbeeld.be',
-              keyboardType: TextInputType.emailAddress,
-              autofillHints: const ['email'],
-              error: _error,
-              textInputAction: TextInputAction.done,
-              onSubmitted: (_) => _send(),
-            ),
-          ] else
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.primaryContainer,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.mark_email_read,
-                      color: theme.colorScheme.onPrimaryContainer),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Check je inbox — als dit e-mailadres aan een account '
-                      'is gekoppeld, is er een e-mail met een resetlink '
-                      'gestuurd.',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                          color: theme.colorScheme.onPrimaryContainer),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-        ],
-      ),
-      actions: [
-        if (!_sent)
-          TextButton(
-            onPressed: _sending ? null : () => Navigator.of(context).pop(),
-            child: const Text('Annuleren'),
-          ),
-        if (!_sent)
-          FilledButton.icon(
-            onPressed: _sending ? null : _send,
-            icon: _sending
-                ? const SizedBox.square(
-                    dimension: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.send),
-            label: Text(_sending ? 'Versturen…' : 'Verstuur resetlink'),
-          ),
-        if (_sent)
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Sluiten'),
-          ),
-      ],
     );
   }
 }

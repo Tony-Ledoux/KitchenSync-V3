@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../models/user.dart';
+import 'package:frontend/features/auth/models/user.dart';
 
 /// Avatar met initialen-vallback; toont [User.avatarRef] later
 /// zodra die gekoppeld is aan de file-service.

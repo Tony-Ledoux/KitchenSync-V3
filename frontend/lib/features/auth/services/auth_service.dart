@@ -1,7 +1,8 @@
 import 'package:flutter/foundation.dart';
 
-import '../data/api_client.dart';
-import '../data/api_exception.dart';
+import 'package:frontend/core/data/api_client.dart';
+import 'package:frontend/core/data/api_exception.dart';
+
 import '../models/user.dart';
 
 /// Resultaat van een login-achtige call (`/auth/login`, `/auth/switch`,

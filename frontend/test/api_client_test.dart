@@ -5,13 +5,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
-import 'package:frontend/data/api_client.dart';
-import 'package:frontend/data/api_config.dart';
-import 'package:frontend/data/api_exception.dart';
-import 'package:frontend/data/token_backend.dart';
-import 'package:frontend/data/token_store.dart';
-import 'package:frontend/models/user.dart';
-import 'package:frontend/services/auth_service.dart';
+import 'package:frontend/core/data/api_client.dart';
+import 'package:frontend/core/data/api_config.dart';
+import 'package:frontend/core/data/api_exception.dart';
+import 'package:frontend/core/data/token_backend.dart';
+import 'package:frontend/core/data/token_store.dart';
+import 'package:frontend/features/auth/models/user.dart';
+import 'package:frontend/features/auth/services/auth_service.dart';
 
 http.Response _json(int status, Object body,
         [Map<String, String>? headers]) =>

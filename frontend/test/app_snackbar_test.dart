@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:frontend/widgets/app_snackbar.dart';
+import 'package:frontend/core/widgets/app_snackbar.dart';
 
 /// `AppSnackbar` is de enige plek voor app-brede meldingen:
 /// groen = succes, rood = fout (thema-kleur), één tegelijk.

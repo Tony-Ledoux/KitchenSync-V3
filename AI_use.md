@@ -819,3 +819,71 @@ e-mail** (via SQLite/WAL+zstd geëxtraheerd) decodeert met ZXing
 `/mail` → `401` (geen publieke route), host:8087 connection-refused,
 `docker port mail-service` leeg (intern-only); géén best-effort-fallback
 in de auth-logs (alle mails via de relay geslaagd).
+
+---
+
+## Feature 18 — Frontend-refactor: feature-mappen + herbruikbare widgets (2026-12-12)
+
+**AI (OpenCode/Qwen):**
+- Instructie: "de flutter app wordt spagetti code, refactor door widgets
+  te maken die herbruikt kunnen worden. behoud de data, models, pages,
+  services, widgets structuur maar gebruik feature mappen om deze te
+  sorteren. bijvoorbeeld alles van login, paswoordreset en dergelijke
+  hoort in de folder auth".
+- **Nieuwe structuur** (alle verplaatsingen via `git mv` — geschiedenis
+  behouden; géén functionele wijzigingen, alleen imports + widget-uitsplitsing):
+  ```
+  lib/
+  ├── main.dart                  (dun: alleen main() + bootstrap)
+  ├── app.dart                   (nieuw: MyApp + _RootPage uit main.dart)
+  ├── core/                      (gedeelde infra, alle features)
+  │   ├── data/                  api_client, api_config, api_exception,
+  │   │                          app_theme, token_backend, token_store
+  │   └── widgets/               app_button, app_logo, app_snackbar,
+  │                              app_text_field, app_password_field (nieuw),
+  │                              error_box (nieuw)
+  └── features/
+      ├── auth/                  (login-flow: inloggen, registreren,
+      │   ├── data/              wachtwoord-reset, setup)
+      │   │   └── reset_link     (+ deep-link init hierheen verhuisd:
+      │   │                      ResetLink.initDeepLinks/tokenFromUri)
+      │   ├── models/            user.dart (User, Household, Allergen,
+      │   │                      HouseholdRole — komen uit /auth, API.md §3)
+      │   ├── pages/             login, reset_password, setup
+      │   ├── services/          auth_service
+      │   └── widgets/           app_avatar, forgot_password_dialog
+      └── settings/
+          ├── pages/             settings
+          └── widgets/           settings_section, change_password_dialog,
+                                 url_dialog
+  ```
+- **Nieuwe herbruikbare widgets** (spaghetti-uitgehaald):
+  - `core/widgets/app_password_field.dart`: `AppPasswordField` =
+    `AppTextField` + show/hide-toggle. De toggle-state hoort bij het veld
+    zelf; 3 schermen (login, reset, wachtwoord-wijzigen-dialoog) hadden
+    elk hun eigen `_obscure`-state + suffix-icon-plumbing.
+  - `core/widgets/error_box.dart`: `ErrorBox` = de rode foutbalk die in
+    login, reset én setup elk een eigen kopie had.
+- **Dialogen uit de pages gesplitst** (publiek, in hun feature):
+  - `_ForgotPasswordDialog` (login_page) →
+    `features/auth/widgets/forgot_password_dialog.dart`
+  - `_ChangePasswordDialog` (settings_page) →
+    `features/settings/widgets/change_password_dialog.dart`
+    (gebruikt nu `AppPasswordField`)
+  - `_UrlDialog` (settings_page) →
+    `features/settings/widgets/url_dialog.dart`
+- **main.dart** is nu ~40 regels: `app.dart` draagt MyApp/_RootPage; de
+  deep-link-init (web `Uri.base` / `app_links` + token-parsing) zit bij het
+  domein in `ResetLink.initDeepLinks` (features/auth/data).
+- **Tests:** alleen imports bijgewerkt (test/widget_test.dart: MyApp nu via
+  `package:frontend/app.dart`; alle `data/…` → `core/data/…`,
+  `pages/…`/`services/…` → `features/auth/…`; test/app_snackbar_test.dart →
+  `core/widgets/…`). Testgedrag ongewijzigd.
+
+**Mens:**
+- Instructie (zie boven) + de keuze van de indeling (core vs.
+  features/auth vs. features/settings; setup-page in de auth-feature omdat
+  de setup-flow per API.md §2.1 onderdeel is van de login-flow).
+
+**Status:** `flutter analyze` **0 issues**; `flutter test` **64/64 groen**
+(zelfde 64 tests, alleen imports verplaatst). Gedrag ongewijzigd.
