@@ -105,6 +105,13 @@ class AuthService {
     return User.fromJson(json);
   }
 
+  /// `POST /auth/me/password` (API.md §3): wachtwoord wijzigen.
+  /// `204` bij succes; `401 UNAUTHENTICATED` bij onjuist oud wachtwoord.
+  Future<void> changePassword(String oldPassword, String newPassword) async {
+    await _api.call('POST', '/auth/me/password',
+        body: {'oldPassword': oldPassword, 'newPassword': newPassword});
+  }
+
   /// Sessie herstellen bij appstart: als er een token-pair opgeslagen is,
   /// haal dan de user + huishoudens op (API.md §3) en vul [session].
   /// De UI (MyApp) herbouwt via SessionState en toont het juiste scherm.

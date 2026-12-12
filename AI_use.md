@@ -412,3 +412,51 @@ end-to-end via de gateway (0/1/2+ huishoudens + logout).
 **Status:** `flutter analyze` geen issues; `flutter test` 33/33 groen; login →
 setup (0/2+) → app → logout en opstart-herstel gedekt door tests en
 end-to-end via de gateway.
+
+---
+
+## Feature 11 — Wachtwoord wijzigen vanaf instellingen (2026-12-12)
+
+**AI (OpenCode/Qwen):**
+- **Scope-check eerst:** contract (`docs/API.md` §3: `POST /auth/me/password`,
+  `{oldPassword, newPassword}`, 204) én backend (`AuthController.changePassword`
+  + `ChangePasswordRequest`, `AuthService.changePassword` met 401 bij onjuist
+  oud wachtwoord) bestonden al — dit feature = puur de frontend-flow.
+- **`AuthService.changePassword(old, new)`:** roept `POST /auth/me/password`
+  via de centrale `ApiClient` (tokens automatisch mee).
+- **`settings_page.dart`:** "Wachtwoord wijzigen"-tile (was
+  "nog niet geïmplementeerd") opent nu `_ChangePasswordDialog`:
+  huidig + nieuw + bevestiging, locale validatie (verplichte velden, min. 8
+  tekens, overeenkomst bevestiging; fouten verdwijnen bij intypen),
+  `ApiException`-message (bv. 401 "Het oude wachtwoord is onjuist.") en
+  `NetworkException` direct in de dialoog, laadstatus op de knop;
+  na succes (204) sluit de dialoog en toont de pagina "Wachtwoord gewijzigd."
+- **Tests:** 5 widget-tests (succes → dialoog sluit + snackbar + juiste body;
+  lege submit → 3 validatiefouten en géén API-call; niet-overeenkomstige
+  bevestiging → fout, géén call; **nieuw = oud → validatiefout, géén call**;
+  401 → API-fout in dialoog, dialoog blijft open) + 2 unit-tests op
+  `changePassword` (body-vorm; 401 → `ApiException`). Bijpassende testfixes:
+  lazy-ListView-namen via `scrollUntilVisible`; dialoog-open-assertie op
+  uniek dialoog-text.
+- **Gelijke-wachtwoord-check (op bothe niveaus, per instructie):**
+  - Backend: `AuthService.changePassword` keert `400 VALIDATION_ERROR`
+    ("Het nieuwe wachtwoord is identiek aan het oude — kies een ander
+    wachtwoord.") wanneer nieuw = oud; contractregel in `docs/API.md` §3
+    aangevuld; integratietest `changePasswordRejectsIdenticalNewPassword`
+    (400 + oorspronkelijk wachtwoord nog altijd actief).
+  - Frontend: `_validateNew` in de dialoog weigert nieuw = oud vóórdat er
+    iets wordt verstuurd ("Moet verschillen van het huidige wachtwoord.");
+    widgettest dekt het pad.
+- Verificatie: `flutter analyze` 0 issues; `flutter test` **39/39 groen**;
+  end-to-end via de gateway: 401 bij fout oud wachtwoord → 204 bij correct →
+  login met nieuw OK, oud wordt 401.
+
+**Mens:**
+- Instructie: "laat ons eerst de flow maken om het wachtwoord te wijzigen
+  vanaf settings" — bestaand contract-endpoint, alleen de UI-flow miste.
+- Instructie: "je wachtwoord wijzigen in hetzelfde wachtwoord is nutteloos"
+  → gelijkheid nieuw=oud expliciet geweigerd (frontend + backend + contract).
+
+**Status:** `flutter analyze` geen issues; `flutter test` 40/40 groen;
+auth-service `mvn verify` 28/28 groen; wachtwoordwijziging werkt end-to-end
+(frontend → gateway → auth-service), inclusief de gelijkheidscheck.

@@ -428,6 +428,43 @@ void main() {
     });
   });
 
+  group('AuthService.changePassword (API.md §3)', () {
+    AuthService authFor(http.Client client) =>
+        AuthService(ApiClient(client: client, store: _store()),
+            session: SessionState());
+
+    test('204 → succes, body = {oldPassword, newPassword}', () async {
+      Map<String, dynamic>? seenBody;
+      final client = MockClient((request) async {
+        seenBody = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response('', 204);
+      });
+      final auth = authFor(client);
+
+      await auth.changePassword('oud123456', 'nieuw123456');
+
+      expect(seenBody, {
+        'oldPassword': 'oud123456',
+        'newPassword': 'nieuw123456',
+      });
+    });
+
+    test('401 → ApiException met de Nederlandse foutmelding', () async {
+      final client = MockClient((request) async => _json(401, {
+            'code': 'UNAUTHENTICATED',
+            'message': 'Het oude wachtwoord is onjuist.',
+          }));
+      final auth = authFor(client);
+
+      await expectLater(
+        auth.changePassword('verkeerd', 'nieuw123456'),
+        throwsA((e) => e is ApiException &&
+            e.code == 'UNAUTHENTICATED' &&
+            e.message == 'Het oude wachtwoord is onjuist.'),
+      );
+    });
+  });
+
   group('LoginResult / SessionState', () {
     test('isSetup = true zonder isCurrent-entry', () {
       final result = LoginResult(

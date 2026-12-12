@@ -356,6 +356,24 @@ class AuthFlowIntegrationTest {
     }
 
     @Test
+    void changePasswordRejectsIdenticalNewPassword() {
+        SeededUser user = seedUser();
+
+        HttpHeaders headers = json();
+        headers.set("X-User-Id", user.userId());
+        // API.md §3: nieuw = oud (zinloze wijziging) → 400 VALIDATION_ERROR.
+        ResponseEntity<Map> rejected = rest.exchange(url("/auth/me/password"), HttpMethod.POST,
+                new HttpEntity<>(Map.of("oldPassword", "wachtwoord123", "newPassword", "wachtwoord123"), headers), Map.class);
+        assertThat(rejected.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(rejected.getBody().get("code")).isEqualTo("VALIDATION_ERROR");
+
+        // Oorspronkelijk wachtwoord is nog altijd actief → 200.
+        ResponseEntity<Map> login = rest.postForEntity(url("/auth/login"),
+                Map.of("email", user.email(), "password", "wachtwoord123"), Map.class);
+        assertThat(login.getStatusCode()).isEqualTo(HttpStatus.OK);
+    }
+
+    @Test
     void switchHouseholdIssuesNewTokensForThatHousehold() {
         SeededUser user = seedUser();
 

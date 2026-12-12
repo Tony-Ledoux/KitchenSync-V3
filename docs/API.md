@@ -117,7 +117,7 @@ Gateway-gedrag (per request, in deze volgorde):
 | POST | `/auth/logout` | (auth) Invalideert de refresh-sessie van het actieve huishouden — of de **setup-sessie** als de user geen actief huishouden heeft. |
 | GET | `/auth/me` | (auth) Profiel incl. e-mail, `avatarRef`, eigen allergenen. |
 | PATCH | `/auth/me` | (auth) Eigen e-mail-wijziging / avatarRef / allergenen (`allergens: [{allergenId?, customText?}]`). |
-| POST | `/auth/me/password` | (auth) `{oldPassword, newPassword}` wachtwoord wijzigen. |
+| POST | `/auth/me/password` | (auth) `{oldPassword, newPassword}` wachtwoord wijzigen. `400` `VALIDATION_ERROR` als nieuw = oud (zinloze wijziging). |
 | GET | `/auth/households` | (auth) Huishoudens waarin de user lid is: `[{householdId, name, role, isCurrent}]` (lijst kan **leeg** zijn in de setup-fase; `isCurrent` is `false` als er geen actief huishouden is). |
 | POST | `/auth/switch` | (auth) `{householdId}` → **nieuwe** token-pair voor dat huishouden (lidmaatschap vereist). Werk zowel vanuit een setup-sessie (kiezen uit meerdere) als vanuit een huishoudensgebonden sessie (terugschakelen). |
 

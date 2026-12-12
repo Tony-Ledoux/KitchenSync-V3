@@ -152,6 +152,11 @@ public class AuthService {
         if (!passwordEncoder.matches(req.oldPassword(), user.getPasswordHash())) {
             throw new ApiException(401, "UNAUTHENTICATED", "Het oude wachtwoord is onjuist.");
         }
+        // Zinloze wijziging blokkeren (API.md §3): nieuw = oud mag niet.
+        if (req.newPassword().equals(req.oldPassword())) {
+            throw new ApiException(400, "VALIDATION_ERROR",
+                    "Het nieuwe wachtwoord is identiek aan het oude — kies een ander wachtwoord.");
+        }
         user.changePasswordHash(passwordEncoder.encode(req.newPassword()));
         users.save(user);
     }

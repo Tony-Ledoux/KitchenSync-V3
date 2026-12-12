@@ -15,6 +15,7 @@ import 'package:frontend/data/token_store.dart';
 import 'package:frontend/main.dart';
 import 'package:frontend/pages/login_page.dart';
 import 'package:frontend/services/auth_service.dart';
+import 'package:frontend/widgets/app_text_field.dart';
 
 /// Test-helpers: een [MockClient] als valse gateway + een in-memory
 /// [TokenStore], zodat de volledige flow (login → setup → app → logout)
@@ -140,6 +141,7 @@ void main() {
     // App-scherm (instellingen) met de echte user + huishouden uit de API.
     expect(find.text('Instellingen'), findsOneWidget);
     expect(find.text('Tony Lievens'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Het huishouden van Tony'), 200);
     expect(find.text('Het huishouden van Tony'), findsOneWidget);
     expect(calls.last, 'POST /auth/login');
 
@@ -189,6 +191,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Instellingen'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Testhuis'), 200);
     expect(find.text('Testhuis'), findsOneWidget);
   });
 
@@ -235,8 +238,239 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Instellingen'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Huis B'), 200);
     expect(find.text('Huis B'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('actief'), 200);
     expect(find.text('actief'), findsOneWidget);
+  });
+
+  testWidgets('Wachtwoord wijzigen: succes (204) → dialoog sluit + bevestiging',
+          (tester) async {
+    var passwordCall = 0;
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (request.method == 'POST' && path == '/auth/login') {
+        return _json(200, _loginPayload([
+          _householdEntry('h1', 'Huis', current: true),
+        ]));
+      }
+      if (request.method == 'POST' && path == '/auth/me/password') {
+        passwordCall++;
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        // Beide velden moeten meegaan (niet leeg).
+        expect(body['oldPassword'], 'oudWachtwoord1');
+        expect(body['newPassword'], 'nieuwWachtwoord1');
+        return http.Response('', 204);
+      }
+      return _json(404, {'code': 'NOT_FOUND', 'message': 'Niet gevonden.'});
+    });
+    final auth = _buildAuth(client, _freshStore());
+    await tester.pumpWidget(MyApp(auth: auth));
+
+    // Inloggen.
+    await tester.enterText(find.byType(TextField).at(0), 'tonyl@voorbeeld.be');
+    await tester.enterText(find.byType(TextField).at(1), 'wachtwoord123');
+    await tester.tap(find.widgetWithText(FilledButton, 'Inloggen'));
+    await tester.pumpAndSettle();
+
+    // Dialoog openen + invullen.
+    await tester.scrollUntilVisible(find.text('Wachtwoord wijzigen'), 300);
+    await tester.tap(find.widgetWithText(InkWell, 'Wachtwoord wijzigen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Huidig wachtwoord'), findsOneWidget);
+
+    await tester.enterText(
+        find.widgetWithText(AppTextField, 'Huidig wachtwoord'), 'oudWachtwoord1');
+    await tester.enterText(
+        find.widgetWithText(AppTextField, 'Nieuw wachtwoord'), 'nieuwWachtwoord1');
+    await tester.enterText(find.widgetWithText(
+        AppTextField, 'Nieuw wachtwoord (bevestiging)'), 'nieuwWachtwoord1');
+    await tester.pump();
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Wijzigen'));
+    await tester.pumpAndSettle();
+
+    // Dialoog gesloten, snackbar getoond, call verstuurd.
+    expect(passwordCall, 1);
+    expect(find.text('Huidig wachtwoord'), findsNothing);
+    expect(find.text('Wachtwoord gewijzigd.'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Wachtwoord wijzigen: lege submit → validatiefouten, géén API-call',
+          (tester) async {
+    var passwordCalls = 0;
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (request.method == 'POST' && path == '/auth/login') {
+        return _json(200, _loginPayload([
+          _householdEntry('h1', 'Huis', current: true),
+        ]));
+      }
+      if (request.method == 'POST' && path == '/auth/me/password') {
+        passwordCalls++;
+        return http.Response('', 204);
+      }
+      return _json(404, {'code': 'NOT_FOUND', 'message': 'Niet gevonden.'});
+    });
+    final auth = _buildAuth(client, _freshStore());
+    await tester.pumpWidget(MyApp(auth: auth));
+
+    await tester.enterText(find.byType(TextField).at(0), 'tonyl@voorbeeld.be');
+    await tester.enterText(find.byType(TextField).at(1), 'wachtwoord123');
+    await tester.tap(find.widgetWithText(FilledButton, 'Inloggen'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(find.text('Wachtwoord wijzigen'), 300);
+    await tester.tap(find.widgetWithText(InkWell, 'Wachtwoord wijzigen'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Wijzigen'));
+    await tester.pump();
+
+    expect(find.text('Het oude wachtwoord is verplicht.'), findsOneWidget);
+    expect(find.text('Het nieuwe wachtwoord is verplicht.'), findsOneWidget);
+    expect(find.text('Bevestig het nieuwe wachtwoord.'), findsOneWidget);
+    expect(passwordCalls, 0);
+    // Dialoog blijft open ("Huidig wachtwoord" is uniek voor de dialoog;
+    // "Wachtwoord wijzigen" staat ook in de instellingstile).
+    expect(find.text('Huidig wachtwoord'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Wachtwoord wijzigen: niet-overeenkomstige bevestiging → fout',
+          (tester) async {
+    var passwordCalls = 0;
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (request.method == 'POST' && path == '/auth/login') {
+        return _json(200, _loginPayload([
+          _householdEntry('h1', 'Huis', current: true),
+        ]));
+      }
+      if (request.method == 'POST' && path == '/auth/me/password') {
+        passwordCalls++;
+        return http.Response('', 204);
+      }
+      return _json(404, {'code': 'NOT_FOUND', 'message': 'Niet gevonden.'});
+    });
+    final auth = _buildAuth(client, _freshStore());
+    await tester.pumpWidget(MyApp(auth: auth));
+
+    await tester.enterText(find.byType(TextField).at(0), 'tonyl@voorbeeld.be');
+    await tester.enterText(find.byType(TextField).at(1), 'wachtwoord123');
+    await tester.tap(find.widgetWithText(FilledButton, 'Inloggen'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(find.text('Wachtwoord wijzigen'), 300);
+    await tester.tap(find.widgetWithText(InkWell, 'Wachtwoord wijzigen'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+        find.widgetWithText(AppTextField, 'Huidig wachtwoord'), 'oudWachtwoord1');
+    await tester.enterText(
+        find.widgetWithText(AppTextField, 'Nieuw wachtwoord'), 'nieuwWachtwoord1');
+    await tester.enterText(find.widgetWithText(
+            AppTextField, 'Nieuw wachtwoord (bevestiging)'),
+        'anderWachtwoord1');
+    await tester.pump();
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Wijzigen'));
+    await tester.pump();
+
+    expect(find.text('Wachtwoorden komen niet overeen.'), findsOneWidget);
+    expect(passwordCalls, 0);
+  });
+
+  testWidgets(
+      'Wachtwoord wijzigen: nieuw = oud → validatiefout, géén API-call',
+          (tester) async {
+    var passwordCalls = 0;
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (request.method == 'POST' && path == '/auth/login') {
+        return _json(200, _loginPayload([
+          _householdEntry('h1', 'Huis', current: true),
+        ]));
+      }
+      if (request.method == 'POST' && path == '/auth/me/password') {
+        passwordCalls++;
+        return http.Response('', 204);
+      }
+      return _json(404, {'code': 'NOT_FOUND', 'message': 'Niet gevonden.'});
+    });
+    final auth = _buildAuth(client, _freshStore());
+    await tester.pumpWidget(MyApp(auth: auth));
+
+    await tester.enterText(find.byType(TextField).at(0), 'tonyl@voorbeeld.be');
+    await tester.enterText(find.byType(TextField).at(1), 'wachtwoord123');
+    await tester.tap(find.widgetWithText(FilledButton, 'Inloggen'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(find.text('Wachtwoord wijzigen'), 300);
+    await tester.tap(find.widgetWithText(InkWell, 'Wachtwoord wijzigen'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+        find.widgetWithText(AppTextField, 'Huidig wachtwoord'), 'zelfdeWachtwoord1');
+    await tester.enterText(
+        find.widgetWithText(AppTextField, 'Nieuw wachtwoord'), 'zelfdeWachtwoord1');
+    await tester.enterText(find.widgetWithText(
+            AppTextField, 'Nieuw wachtwoord (bevestiging)'),
+        'zelfdeWachtwoord1');
+    await tester.pump();
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Wijzigen'));
+    await tester.pump();
+
+    expect(find.text('Moet verschillen van het huidige wachtwoord.'), findsOneWidget);
+    expect(passwordCalls, 0);
+  });
+
+  testWidgets(
+      'Wachtwoord wijzigen: 401 onjuist oud wachtwoord → fout in dialoog',
+          (tester) async {
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (request.method == 'POST' && path == '/auth/login') {
+        return _json(200, _loginPayload([
+          _householdEntry('h1', 'Huis', current: true),
+        ]));
+      }
+      if (request.method == 'POST' && path == '/auth/me/password') {
+        return _json(401, {
+          'code': 'UNAUTHENTICATED',
+          'message': 'Het oude wachtwoord is onjuist.',
+        });
+      }
+      return _json(404, {'code': 'NOT_FOUND', 'message': 'Niet gevonden.'});
+    });
+    final auth = _buildAuth(client, _freshStore());
+    await tester.pumpWidget(MyApp(auth: auth));
+
+    await tester.enterText(find.byType(TextField).at(0), 'tonyl@voorbeeld.be');
+    await tester.enterText(find.byType(TextField).at(1), 'wachtwoord123');
+    await tester.tap(find.widgetWithText(FilledButton, 'Inloggen'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(find.text('Wachtwoord wijzigen'), 300);
+    await tester.tap(find.widgetWithText(InkWell, 'Wachtwoord wijzigen'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+        find.widgetWithText(AppTextField, 'Huidig wachtwoord'), 'verkeerd');
+    await tester.enterText(
+        find.widgetWithText(AppTextField, 'Nieuw wachtwoord'), 'nieuwWachtwoord1');
+    await tester.enterText(find.widgetWithText(
+            AppTextField, 'Nieuw wachtwoord (bevestiging)'), 'nieuwWachtwoord1');
+    await tester.pump();
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Wijzigen'));
+    await tester.pumpAndSettle();
+
+    // Nederlandse API-fout in de dialoog, dialoog blijft open.
+    expect(find.text('Het oude wachtwoord is onjuist.'), findsOneWidget);
+    expect(find.text('Huidig wachtwoord'), findsOneWidget);
   });
 
   testWidgets('Wachtwoord-toggle werkt', (tester) async {
