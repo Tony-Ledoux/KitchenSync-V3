@@ -26,8 +26,10 @@ Eén user kan lid zijn van meerdere huishoudens; elk huishouden heeft gezamenlij
   ├─ stock-service    (Postgres)  globale productcatalogus · opslaglocaties ·
   │                               inventaris (catalogus óf custom) · restjes · consume-boeking
   ├─ file-service     (RustFS)    media-upload/download (JPG/PNG ≤8MB) · tenant-check op pad
-  └─ ai-service                   LLM-proxy: /models · /suggest-menu · /generate-recipe
-                                  (OpenAI-compatibel, BYO-key, JSON-validatie)
+  ├─ ai-service                   LLM-proxy: /models · /suggest-menu · /generate-recipe
+  │                               (OpenAI-compatibel, BYO-key, JSON-validatie)
+  └─ mail-service                 dunne SMTP-relay: POST /mail/send — intern-only,
+                                  géén gateway-route; auth-service mailt hier via
 
   infra: 3× postgres:16 · mongo:8 · rustfs:1.0.7 · mailpit (SMTP :1025, inbox :8025)
 ```
@@ -43,7 +45,7 @@ server-side gecontroleerd door de services.
 | Pad | Inhoud |
 |---|---|
 | `docs/API.md` | **API-contract — bron van waarheid** voor frontend én backend |
-| `backend/` | 7 onafhankelijke Spring Boot-services — elk met eigen `pom.xml`, `Dockerfile`, `docker-compose.yml` en `README.md` |
+| `backend/` | 8 onafhankelijke Spring Boot-services — elk met eigen `pom.xml`, `Dockerfile`, `docker-compose.yml` en `README.md` |
 | `frontend/` | Flutter-app |
 | `infra/` | `docker-compose.yml`, `.env.example` |
 | `scripts/` | `GenerateKeys.java` (RS256 dev-keypair, OS-agnostic: `java scripts/GenerateKeys.java`) |
@@ -59,7 +61,7 @@ Vereist: JDK 21, Maven 3.9, Docker.
 java scripts/GenerateKeys.java
 cp infra/.env.example infra/.env
 
-# 2. Stack (bouwt images + start 11 containers)
+# 2. Stack (bouwt images + start 14 containers)
 cd infra
 docker compose up --build -d
 
@@ -68,7 +70,7 @@ cd backend/auth-service
 mvn spring-boot:run                          # DB via Testcontainers of lokaal
 
 # 4. Tests (unit + integration via Testcontainers) — per service
-cd backend/auth-service && mvn verify        # (idem voor de andere 6 modules)
+cd backend/auth-service && mvn verify        # (idem voor de andere 7 modules)
 ```
 
 ## Poorten (dev)
@@ -82,6 +84,7 @@ cd backend/auth-service && mvn verify        # (idem voor de andere 6 modules)
 | stock-service | 8084 |
 | file-service | 8085 |
 | ai-service | 8086 |
+| mail-service (intern, géén gateway-route) | 8087 |
 | rustfs (S3 / console) | 9000 / 9001 |
 | mailpit (SMTP / inbox) | 1025 / 8025 |
 | postgres ×3 | 15432–15434 (host) |

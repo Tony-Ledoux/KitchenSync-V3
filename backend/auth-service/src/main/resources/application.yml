@@ -12,12 +12,13 @@ spring:
     hibernate:
       ddl-auto: ${JPA_DDL_AUTO:update}
     open-in-view: false
-  mail:
-    host: ${MAIL_HOST:localhost}
-    port: ${MAIL_PORT:1025}
-    protocol: smtp
 
 kitchensync:
+  # E-mail gaat via de mail-service (API.md §9, dunne SMTP-relay). auth-service
+  # doet zelf géén SMTP meer — de relay kent de SMTP-server (dev: Mailpit).
+  # In de stack: http://mail-service:8087 (kitchensync-netwerk, alleen intern).
+  mail:
+    base-url: ${MAIL_BASE_URL:http://localhost:8087}
   cascade:
     # Base-URL's van zusterservices voor `DELETE {base}/internal/households/{id}`
     # (cascade-delete bij `DELETE /auth/households/{id}`). Leeg = alleen auth-data.

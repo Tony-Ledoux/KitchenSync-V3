@@ -61,7 +61,7 @@ Lees dit bestand vóórdat je code wijzigt.
 ## Bouw & draaien
 
 ```bash
-cd backend/<service> && mvn verify             # per service (7 onafhankelijke modules, géén root pom)
+cd backend/<service> && mvn verify             # per service (8 onafhankelijke modules, géén root pom)
 cd infra   && docker compose up --build -d     # volledige stack (netwerken: kitchensync-internal / kitchensync-edge)
 java scripts/GenerateKeys.java                 # RS256 dev-keys (infra/keys/) — OS-agnostic (pure JDK)
 ```

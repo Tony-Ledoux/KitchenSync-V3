@@ -728,3 +728,94 @@ altijd onder de status-balk zodat een foutieve/afgekapte token corrigeerbaar
 is; wachtwoordvelden blijven afgezet tot de token geldig is; `flutter`
 64/64 + auth-service `mvn verify` 43/43 groen; end-to-end QR=link bevestigd.
 
+---
+
+## Feature 17 — mail-service: dunne SMTP-relay; auth-service mailt via de relay (API v0.1.7) (2026-12-12)
+
+**AI (OpenCode/Qwen):**
+- **Nieuwe service `backend/mail-service` (8e, port 8087, package
+  `be.kitchensync.mail`):** dunne SMTP-relay. `MailController`
+  (`POST /mail/send`) + `SendMailRequest` record
+  (`@NotBlank @Email to`, `@NotBlank subject`, `@NotBlank text`,
+  optioneel `html`) + `MailRelayService` (bouwt het MIME-bericht en
+  verstuurt synchroon via `JavaMailSender`) + `MailApiExceptionHandler`
+  (200 · 400 `VALIDATION_ERROR` + details · 502 `SMTP_ERROR` · 500
+  `INTERNAL`, allemaal `{code, message, details}` conform API.md §1.1,
+  Nederlandse messages). `application.yml` (SMTP via
+  `MAIL_HOST`/`MAIL_PORT`, dev-default localhost:1025), `Dockerfile`,
+  `docker-compose.yml` (+ standalone Mailpit), `README.md`.
+  **Alleen intern** bereikbaar: géén poort naar de host, géén edge-netwerk,
+  géén gateway-route op `/mail`.
+- **MIME-opbouw (bewuste keuze):** `MailRelayService` bouwt het bericht
+  rechtstreeks met `jakarta.mail` (`MimeMessage` + `MimeMultipart` +
+  `MimeBodyPart`), níét met `MimeMessageHelper`. Reden: het gedrag van
+  `MimeMessageHelper` is in Spring Framework 7.1 veranderd (de
+  `setText(plain)` + `setText(html)`-combinatie levert een geneste
+  multipart op die in de unit-tests als `text/plain` lees — `isMimeType`
+  onbetrouwbaar op een lege test-`Session`). Met de ruwe opbouw is de
+  structuur deterministisch; de unit-tests asserten daarom op de
+  **geserialiseerde wire format** (`MimeMessage.writeTo`): plain →
+  `text/plain`; html-mee → `multipart/alternative` met plain + html.
+  De wire format is gecontroleerd: `Content-Type: multipart/alternative`,
+  `text/plain; charset=UTF-8`, `text/html;charset=UTF-8`, juiste boundary.
+- **Boot-4-fallback in de tests:** `TestRestTemplate` bestaat níét in
+  Spring Boot 4 → `MailControllerTest` gebruikt `@LocalServerPort` +
+  `RestTemplate` + `HttpComponentsClientHttpRequestFactory` met een
+  niet-gooiende `ResponseErrorHandler` (zelfde patroon als
+  `PasswordResetIntegrationTest` in auth-service). De
+  actuator-mail-healthcontributor
+  (`MailHealthContributorAutoConfiguration`) breekt met een gemockte
+  sender ('beans' must not be empty) → in die test uitgesloten via
+  `spring.autoconfigure.exclude`.
+- **auth-service op de relay:** `MailProperties`
+  (`kitchensync.mail.base-url`, dev-default `http://localhost:8087`),
+  `MailClient` (RestClient, best-effort: vangt + logt falen, gooit níet —
+  zelfde regel als `HouseholdCascadeClient`), `MailSendRequest` record.
+  `PasswordResetService.sendEmailBestEffort` +
+  `InvitationService.sendEmailBestEffort` roepen nu
+  `mailClient.send(to, subject, text, html?)` i.p.v. direct SMTP.
+  QR-generatie (`QrPng`, ZXing) blijft in auth-service; de QR gaat als
+  `html`-deel mee de relay door. **`spring-boot-starter-mail` +
+  `spring.mail.*`** uit auth-service (pom + `application.yml`) — auth
+  doet zelf géén SMTP meer.
+- **Contract (`docs/API.md`):** nieuw §9 mail-service (endpont, body,
+  200/400/502/500, best-effort-noot, intern-only). Nummering: gateway
+  → §10, SSE → §11 (cross-refs aangepast: "zie §10"→"§11"). §3 reset- én
+  uitnodigingsrij: "e-mail via Mailpit" → "via de mail-service (intern, §9)".
+  Gateway §10: "Routes: … `/mail/**` wordt géén gerouteerd". Changelog 0.1.7.
+- **Infra:** `infra/docker-compose.yml`: nieuwe `mail-service`
+  (image `kitchensync/mail:local`, build `../backend/mail-service`,
+  netwerk `kitchensync` alleen, `MAIL_HOST: mailpit`,
+  `MAIL_PORT: 1025`, `depends_on mailpit`). `auth-service`:
+  `MAIL_HOST`/`MAIL_PORT` → `MAIL_BASE_URL: http://mail-service:8087` +
+  `depends_on mail-service`. mailpit-comment bijgewerkt (nu de
+  mail-service verbindt, níét auth-service). `README.md`: architectuurboom
+  + service-aantal (7→8) + poortentabel (8087) + container-telling
+  (11→14). `AGENTS.md`: "7 modules" → "8 modules".
+- **Tests:** mail-service `mvn verify` **7/7 groen** (3 unit
+  `MailRelayServiceTest` op wire format + 4 integratie `MailControllerTest`
+  200/400/400/502). auth-service `mvn verify` **43/43 groen** (geen
+  tests gebroken: de best-effort-regel houdt, een niet-reikbare relay
+  faalt het request níet; `MailClient` vangt de HTTP-fout).
+  `docker compose config` valideert (mail-service erbij, 14 services).
+
+**Mens:**
+- Instructie: "is it better if we have a service for sending mails so other
+  services can also send them" — het ontwerp (dunne relay, synchrones
+  verzenden, intern-only, géén templates) en de keuze auth-service via
+  de relay te mailen zijn een interpretatie van de AI conform dat
+  verzoek; de best-effort-regel (caller beslist) komt uit het
+  bestaande contract.
+
+**Status:** mail-service gebouwd + getest (7/7); auth-service mailt via
+de relay (43/43); contract v0.1.7 (nieuw §9, renumbering §10/§11);
+infra + README + AGENTS.md aangepast. **End-to-end geverifieerd op de
+levende stack:** images herbouwd + `up -d` (14 containers up, gateway
+`200`); account geregistreerd → `POST /auth/password-reset/request`
+`202` → reset-e-mail in de Mailpit-inbox als `multipart/alternative`
+(plain + html), juiste ontvanger/onderwerp/link; de **QR-PNG uit de
+e-mail** (via SQLite/WAL+zstd geëxtraheerd) decodeert met ZXing
+**exact naar de reset-link** in dezelfde mail; veiligheid: gateway
+`/mail` → `401` (geen publieke route), host:8087 connection-refused,
+`docker port mail-service` leeg (intern-only); géén best-effort-fallback
+in de auth-logs (alle mails via de relay geslaagd).

@@ -16,11 +16,8 @@ import be.kitchensync.auth.web.dto.CreateInvitationRequest;
 import be.kitchensync.auth.web.dto.InvitationDto;
 import be.kitchensync.auth.web.dto.InvitationResponse;
 import be.kitchensync.auth.web.dto.LoginResponse;
-import jakarta.mail.internet.MimeMessage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.mail.javamail.JavaMailSender;
-import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -50,7 +47,7 @@ public class InvitationService {
     private final MembershipRepository memberships;
     private final TenancyGuard tenancy;
     private final InvitationProperties invitationProperties;
-    private final JavaMailSender mailSender;
+    private final MailClient mailClient;
     private final AuthService authService;
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
     private final SecureRandom random = new SecureRandom();
@@ -60,14 +57,14 @@ public class InvitationService {
                              MembershipRepository memberships,
                              TenancyGuard tenancy,
                              InvitationProperties invitationProperties,
-                             JavaMailSender mailSender,
+                             MailClient mailClient,
                              AuthService authService) {
         this.invitations = invitations;
         this.users = users;
         this.memberships = memberships;
         this.tenancy = tenancy;
         this.invitationProperties = invitationProperties;
-        this.mailSender = mailSender;
+        this.mailClient = mailClient;
         this.authService = authService;
     }
 
@@ -191,31 +188,23 @@ public class InvitationService {
     }
 
     /**
-     * E-mail via de SMTP-server (dev: Mailpit). Best-effort: de uitnodiging is
-     * al vastgelegd — een SMTP-storing mag de aanmaak niet laten mislukken.
+     * E-mail via de mail-service (API.md §9, dunne SMTP-relay). Best-effort:
+     * de uitnodiging is al vastgelegd — een storing in de relay mag de aanmaak
+     * niet laten mislukken. Alleen plain text (geen QR in deze e-mail).
      */
     private void sendEmailBestEffort(Invitation invitation) {
         String link = invitationProperties.baseUrl() + "/invite/" + invitation.getToken();
         DateTimeFormatter when = DateTimeFormatter.ISO_LOCAL_DATE_TIME
                 .withZone(ZoneOffset.systemDefault());
-        String body = "Je bent uitgenodigd om samen te koken in dit huishouden.\n\n"
+        String subject = "Uitnodiging — KitchenSync";
+        String text = "Je bent uitgenodigd om samen te koken in dit huishouden.\n\n"
                 + "Accepteer je uitnodiging hier (geldig tot "
                 + when.format(invitation.getExpiresAt()) + "):\n"
                 + link + "\n\n"
                 + (invitation.getNote() == null
                         ? "" : "Persoonlijke notitie: " + invitation.getNote() + "\n\n")
                 + "— KitchenSync";
-        try {
-            MimeMessage message = mailSender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(message, false, "UTF-8");
-            helper.setTo(invitation.getEmail());
-            helper.setSubject("Uitnodiging — KitchenSync");
-            helper.setText(body, false);
-            mailSender.send(message);
-        } catch (Exception e) {
-            log.warn("Uitnodigings-e-mail naar {} kon niet verzonden worden (SMTP): {}",
-                    invitation.getEmail(), e.getMessage());
-        }
+        mailClient.send(invitation.getEmail(), subject, text, null);
     }
 
     /** Nieuwe uitnodigingstoken: 256 bit, base64url (URL- en JSON-veilig). */

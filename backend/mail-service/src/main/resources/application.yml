@@ -1,0 +1,18 @@
+server:
+  port: ${SERVER_PORT:8087}
+
+spring:
+  application:
+    name: mail-service
+  mail:
+    # SMTP-server (dev: Mailpit op het interne netwerk). De enige SMTP-kennis
+    # in de stack — de overige services mailen via POST /mail/send.
+    host: ${MAIL_HOST:localhost}
+    port: ${MAIL_PORT:1025}
+    protocol: smtp
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

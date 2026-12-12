@@ -1,6 +1,6 @@
 # KitchenSync API-contract
 
-Versie: **0.1.6** · Datum: 2026-12-12
+Versie: **0.1.7** · Datum: 2026-12-12
 Dit document is het **enkele bron van waarheid** voor de API. Frontend (Flutter) en backend
 bouwen beide hierop; wijzigingen alleen via dit bestand + changelog onderaan.
 
@@ -130,7 +130,7 @@ Gateway-gedrag (per request, in deze volgorde):
 
 | Methode | Path | Omschrijving |
 |---|---|---|
-| POST | `/auth/password-reset/request` | (publiek) `{email}` → altijd `202` met dezelfde `message` (anti-lek). Alleen **als het adres bekend is**: reset-token (256-bit, TTL 1 uur, alleen de SHA-256-hash wordt opgeslagen; een nieuw request vervangt het vorige) + e-mail via Mailpit met de link `{BASE_URL}/reset-password/{token}` **en een QR-code van dezelfde link** (v0.1.6: scannen met de telefooncamera opent die link → reset-scherm). SMTP-falen laat het request niet mislukken (best-effort, zoals uitnodigingen). |
+| POST | `/auth/password-reset/request` | (publiek) `{email}` → altijd `202` met dezelfde `message` (anti-lek). Alleen **als het adres bekend is**: reset-token (256-bit, TTL 1 uur, alleen de SHA-256-hash wordt opgeslagen; een nieuw request vervangt het vorige) + e-mail via de **mail-service** (intern, §9) met de link `{BASE_URL}/reset-password/{token}` **en een QR-code van dezelfde link** (v0.1.6: scannen met de telefooncamera opent die link → reset-scherm). E-mail-falen laat het request niet mislukken (best-effort, zoals uitnodigingen). |
 | POST | `/auth/password-reset/confirm` | (publiek) `{token, newPassword}` → `204`. Regels: onbekend token → `404` · verlopen → `410 GONE` · al gebruikt → `409 CONFLICT` · wachtwoord <8 tekens → `400 VALIDATION_ERROR`. Succes = nieuw wachtwoord actief, token gebruikt, **alle refresh-sessies van de user ingetrokken**. De app logt daarna in met het nieuwe wachtwoord. |
 | GET | `/auth/password-reset/{token}/status` | (publiek, v0.1.5) Read-only statuscheck: `204` als de link geldig is. Fouten identiek aan `confirm`: onbekend → `404` · verlopen → `410 GONE` · al gebruikt → `409 CONFLICT` (zelfde Nederlandse `message`). **Geen body, geen effect** — de link wordt niet opgebruikt. De app valideert ermee de link **vóórdat de gebruiker een nieuw wachtwoord intypt** (al-gebruikte link → fout voor het invoeren van gegevens). |
 
@@ -140,7 +140,7 @@ Gateway-gedrag (per request, in deze volgorde):
 |---|---|---|
 | POST | `/auth/households` | `{name}` → nieuw huishouden; aanmaker = `OWNER`. Retour = **login-payload** (zelfde vorm als `POST /auth/login`): tokens **voor het nieuwe huishouden**, `households[]` met `isCurrent=true` op het nieuwe — de app is na deze call klaar, geen aparte switch nodig. |
 | GET | `/auth/households/{id}/members` | (lid) Leden: `[{userId, email, name, role, allergens, addedAt}]` + `children: [{childId, name, allergens, scheduleRef}]`. |
-| POST | `/auth/households/{id}/invitations` | (OWNER of MEMBER) `{email, note?}` → uitnodiging (token, TTL 72h) + e-mail via Mailpit. Retour `{invitationId, email, expiresAt}`. |
+| POST | `/auth/households/{id}/invitations` | (OWNER of MEMBER) `{email, note?}` → uitnodiging (token, TTL 72h) + e-mail via de **mail-service** (intern, §9). Retour `{invitationId, email, expiresAt}`. |
 | GET | `/auth/households/{id}/invitations` | (lid) Openstaande uitnodigingen. |
 | DELETE | `/auth/households/{id}/invitations/{invId}` | (lid) Intrekken openstaande uitnodiging. |
 | DELETE | `/auth/households/{id}/members/{userId}` | (OWNER, of zelf=uitloggen) Lid verwijderen. |
@@ -240,7 +240,7 @@ ShoppingItem {
 | PATCH | `/planning/shoppinglist/items/{id}` | (lid) `{checked, name?, quantity?}` afvinken/wijzigen. |
 | DELETE | `/planning/shoppinglist/items/{id}` | (lid) Verwijderen. |
 | DELETE | `/planning/shoppinglist` | (lid) Hele (afgevinkte) lijst legen. |
-| **GET** | **`/planning/shoppinglist/events`** | (lid) **SSE-stream** (zie §10). |
+| **GET** | **`/planning/shoppinglist/events`** | (lid) **SSE-stream** (zie §11). |
 | GET | `/planning/schedules` | (lid) Roosters van alle profielen. |
 | PUT | `/planning/schedules/{profileId}` | (lid) `{weekdays[], exceptions[]}` upsert rooster. |
 | POST | `/planning/leftovers` | (lid) `{name, quantityText, locationId, expiresAt?, sourceMealId?, recipeId?}` → roept stock-service aan om het voorraaditem te maken. |
@@ -315,10 +315,38 @@ De service slaat key/URL **nooit** op en logt ze **nooit**. Geen header → `400
 Validatie-regel: elk veld dat niet aan het schema voldoet wordt weggegooid of `null` gemaakt;
 een recept zonder naam/ingredienten → `422 LLM_OUTPUT_INVALID` ("Het model leverde onvolledig resultaat — probeer opnieuw").
 
-## 9. Gateway-gedrag
+## 9. mail-service (`/mail`) — dunne SMTP-relay (alleen intern)
+
+Zin van bestaan: **één plek voor e-mail** (SMTP, MIME, afzender), zodat elke
+service alleen de inhoud hoeft te componeren — geen eigen SMTP-config, geen
+templates. De relay kent géén domein- of gebruikerskennis: de caller stuurt
+afgemaakte inhoud aan. **Alleen bereikbaar op het interne netwerk**
+(`kitchensync`) — **de gateway routeert `/mail` géén**, dus er is géén publiek
+endpoint en géén tenancy/auth. **Synchrones verzenden**: de call retourneert
+pas nadat de relay het bericht naar de SMTP-server (dev: Mailpit) heeft
+afgegeven.
+
+| Methode | Path | Body | Gedrag |
+|---|---|---|---|
+| POST | `/mail/send` | `{to, subject, text, html?}` | Verstuur éér e-mail. `to` = geldig adres, `subject`/`text` verplicht, `text` = plain-text. `html` optioneel → dan `multipart/alternative` (plain + html, bijv. de reset-e-mail met QR). Retour `200` (geen body). Foutformaat conform §1.1. |
+
+| HTTP | `code` | `message` (Nederlands) |
+|---|---|---|
+| 200 | — | door de relay naar de SMTP-server afgegeven (geen body) |
+| 400 | `VALIDATION_ERROR` | "De invoer is onvolledig of ongeldig." + `details` (veld → foutenlijst) |
+| 502 | `SMTP_ERROR` | "Het e-mailbericht kon niet verzonden worden. Probeer het later opnieuw." |
+| 500 | `INTERNAL` | "Er ging iets onverwachts mis. Probeer het later opnieuw." (géén stacktrace) |
+
+> **Best-effort bij de caller:** een storing in de relay mag het oorspronkelijke
+> request níet laten mislukken — auth-service vangt de fout, logt hem, en laat
+> b.v. "wachtwoord vergeten" toch `202` retour gaan (de gebruiker kan immers
+> "opnieuw aanvragen"). De caller beslist dus zelf wat een `502` betekent.
+
+## 10. Gateway-gedrag
 
 - Routes: `/auth/** → auth:8081`, `/recipes/** → recipe:8082`, `/planning/** → planning:8083`,
   `/stock/** → stock:8084`, `/files/** → file:8085`, `/ai/** → ai:8086`.
+  **`/mail/**` wordt géén gerouteerd** (mail-service is alleen intern bereikbaar, §9).
 - Unsecure routes (zonder token): `POST /auth/register`, `POST /auth/login`,
   `POST /auth/invitations/accept`, `POST /auth/password-reset/request`,
   `POST /auth/password-reset/confirm`, `GET /auth/password-reset/{token}/status`
@@ -343,7 +371,7 @@ een recept zonder naam/ingredienten → `422 LLM_OUTPUT_INVALID` ("Het model lev
     preflights worden beantwoord door de gateway, downstream services blijven onberoerd.
   - Native (mobile) clients sturen geen `Origin` en zijn niet afhankelijk van CORS.
 
-## 10. SSE-events (boodschappenlijst)
+## 11. SSE-events (boodschappenlijst)
 
 `GET /planning/shoppinglist/events` · `Content-Type: text/event-stream`
 
@@ -360,6 +388,16 @@ Client: bij `401` → sessie verlopen → login-scherm. Bij stream-herstel: eers
 
 ## Changelog
 
+- **0.1.7** (2026-12-12) — **Nieuwe mail-service (dunne SMTP-relay) + e-mail via de relay.**
+  Nieuw 8e service `backend/mail-service` (port **8087**, intern-only) met
+  `POST /mail/send {to, subject, text, html?}` — synchrones verzenden:
+  `200` afgegeven · `400 VALIDATION_ERROR` · `502 SMTP_ERROR` · `500 INTERNAL`
+  (zelfde foutformaat §1.1). De gateway **routeert `/mail` géén**; de relay
+  is alleen op het interne netwerk bereikbaar. `auth-service` stuurt al zijn
+  e-mail (reset + uitnodigingen) nu via de relay — `spring-boot-starter-mail`
+  en `spring.mail.*` uit auth-service; QR-generatie blijft in auth-service.
+  De caller blijft best-effort (een relay-storing faalt het request níet).
+  Nummering: mail-service = §9; gateway → §10; SSE → §11.
 - **0.1.6** (2026-12-12) — **Reset-e-mail met QR-code + token handmatig invoerbaar.**
   De reset-e-mail bevat nu naast de link ook een **QR-code** (PNG in de
   e-mail, content = dezelfde link `{BASE_URL}/reset-password/{token}`) —

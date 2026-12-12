@@ -1,0 +1,36 @@
+# mail-service — standalone dev-stack (relay + Mailpit als SMTP-inbox)
+# Draaien:  docker compose up --build
+# Testen:  curl -X POST http://localhost:8087/mail/send \
+#            -H 'Content-Type: application/json' \
+#            -d '{"to":"test@voorbeeld.be","subject":"hallo","text":"dit werkt"}'
+#   → mail verschijnt in de Mailpit-inbox op http://localhost:8025
+
+name: mail-service
+
+services:
+  mail-service:
+    image: kitchensync/mail:local
+    build: .
+    ports:
+      - "8087:8087"
+    environment:
+      MAIL_HOST: mailpit
+      MAIL_PORT: 1025
+    depends_on:
+      mailpit:
+        condition: service_started
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "1025:1025"   # SMTP
+      - "8025:8025"   # web inbox (dev)
+    volumes:
+      - mailpit-data:/data
+
+volumes:
+  mailpit-data:
+
+networks:
+  default:
+    name: mail-service-net
