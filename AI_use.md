@@ -466,28 +466,34 @@ auth-service `mvn verify` 28/28 groen; wachtwoordwijziging werkt end-to-end
 
 ---
 
-## Feature 12 — AppSnackbar: centrale snackbar-helper (groen/rood) (2026-12-12)
+## Feature 12 — AppSnackbar: centrale snackbar-helper (4 types) (2026-12-12)
 
 **AI (OpenCode/Qwen):**
-- **`lib/widgets/app_snackbar.dart`** (nieuw): `AppSnackbar.showSuccess(...)`
-  en `AppSnackbar.showError(...)` — de enige plek voor app-brede meldingen.
-  Groen = succes (vaste tint `#2E7D32`, bewust thema-onafhankelijk), rood =
-  fout (themakleur `errorContainer` + `onErrorContainer`-tekst); icoon
-  (check/fout), afgeronde floating-stijl, duur per type (3 s / 5 s,
-  customiseerbaar via `duration`), één tegelijk (nieuwe verdringt de oude).
+- **`lib/widgets/app_snackbar.dart`** (nieuw): `AppSnackbar.showSuccess/
+  showError/showWarning/showInfo` — de enige plek voor app-brede meldingen.
+  Styling per type via één `_SnackbarStyle` (kleur, icoon, standaard-duur):
+  **groen = succes** (3 s), **rood = fout** (thema `errorContainer`, 5 s),
+  **amber = warning** (5 s, donkere tekst), **blauw = info** (4 s). Kleuren
+  bewust grotendeels vast (thema-onafhankelijk), zodat de betekenis in licht
+  én donker thema hetzelfde is; icoon per type (check / fout /
+  waarschuwing / info), afgeronde floating-stijl, duur customiseerbaar via
+  `duration`, één tegelijk (nieuwe verdringt de oude).
 - **`settings_page.dart`:** alle vijf de inline `ScaffoldMessenger`-blokken
   vervangen door helper-calls. Nieuw gedrag: **succesvol afmelden toont nu
   een groene "Succesvol afgemeld."** (de messenger zit op MaterialApp-niveau,
   dus de melding blijft zichtbaar na de navigatie terug naar login);
   foutpaden (uitloggen/wisselen mislukt) gebruiken `showError`.
-- **Tests:** `test/app_snackbar_test.dart` (nieuw: groene kleur + check-icoon,
-  themerrood + fout-icoon, verdringing van een eerdere snackbar);
-  logout-widgettest extended met `Succesvol afgemeld.`-assertie.
-- Verificatie: `flutter analyze` 0 issues; `flutter test` **43/43 groen**.
+- **Uitbreiding warning + info** (op instructie): `showWarning` (amber) en
+  `showInfo` (blauw) met eigen icoon/duur; test-per-type uitgebreid
+  (`test/app_snackbar_test.dart`: kleur + icoon voor al de 4 types,
+  verdringing van een eerdere snackbar); logout-widgettest extended met
+  `Succesvol afgemeld.`-assertie.
+- Verificatie: `flutter analyze` 0 issues; `flutter test` **45/45 groen**.
 
 **Mens:**
 - Instructie: snackbar naar één functie, rood = fout / groen = succes,
-  met "successvol afgemeld" als voorbeeldmelding bij succesvolle logout.
+  met "successvol afgemeld" als voorbeeldmelding bij succesvolle logout;
+  daarna: "pas deze aan zodat er ook een info en warning snackbar is".
 
-**Status:** `flutter analyze` geen issues; `flutter test` 43/43 groen;
-alle pagina's melden via `AppSnackbar.showSuccess/showError`.
+**Status:** `flutter analyze` geen issues; `flutter test` 45/45 groen;
+alle meldingen via `AppSnackbar.show{Success,Error,Warning,Info}`.

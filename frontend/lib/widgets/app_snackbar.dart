@@ -1,7 +1,22 @@
 import 'package:flutter/material.dart';
 
 /// Type van een app-brede melding.
-enum SnackbarType { success, error }
+enum SnackbarType { success, error, warning, info }
+
+/// Styling per type: kleur, icoon, standaard-duur.
+class _SnackbarStyle {
+  const _SnackbarStyle({
+    required this.background,
+    required this.foreground,
+    required this.icon,
+    required this.defaultDuration,
+  });
+
+  final Color background;
+  final Color foreground;
+  final IconData icon;
+  final Duration defaultDuration;
+}
 
 /// Eén centrale plek voor alle snackbars (in plaats van verspreide
 /// `ScaffoldMessenger`-blokken):
@@ -9,11 +24,13 @@ enum SnackbarType { success, error }
 /// ```dart
 /// AppSnackbar.showSuccess(context, 'Succesvol afgemeld.');
 /// AppSnackbar.showError(context, 'Wisselen mislukte: ${e.message}');
+/// AppSnackbar.showWarning(context, 'Sessie verloopt binnenkort.');
+/// AppSnackbar.showInfo(context, 'Je bent nu lid van "Huis van Tony".');
 /// ```
 ///
-/// Kleurconventie: **groen = succes**, **rood = fout**. Het rood volgt de
-/// themekleuren (`errorContainer`), het groen is vast (thema-onafhankelijk,
-/// zodat "groen = ok" overal hetzelfde is).
+/// Kleurconventie: **groen = succes**, **rood = fout**, **amber = warning**,
+/// **blauw = info**. De kleuren zijn vast (thema-onafhankelijk), zodat de
+/// betekenis in licht én donker thema hetzelfde is.
 class AppSnackbar {
   AppSnackbar._();
 
@@ -34,6 +51,24 @@ class AppSnackbar {
   }) =>
       show(context, message, SnackbarType.error, duration: duration);
 
+  /// Amber warning-melding (standaard 5 s zichtbaar): iets is wel gebeurd
+  /// maar verdient aandacht (bv. sessie bijna verlopen, data niet gesynchroniseerd).
+  static void showWarning(
+    BuildContext context,
+    String message, {
+    Duration? duration,
+  }) =>
+      show(context, message, SnackbarType.warning, duration: duration);
+
+  /// Blauwe info-melding (standaard 4 s zichtbaar): neutrale context die
+  /// de user goed om te weten is, zonder dat het succes of fout is.
+  static void showInfo(
+    BuildContext context,
+    String message, {
+    Duration? duration,
+  }) =>
+      show(context, message, SnackbarType.info, duration: duration);
+
   static void show(
     BuildContext context,
     String message,
@@ -41,11 +76,7 @@ class AppSnackbar {
     Duration? duration,
   }) {
     final theme = Theme.of(context);
-    final isError = type == SnackbarType.error;
-    final background =
-        isError ? theme.colorScheme.errorContainer : _successBackground;
-    final foreground =
-        isError ? theme.colorScheme.onErrorContainer : Colors.white;
+    final style = _style(type, theme);
 
     // Eén actieve snackbar per keer: vóór we tonen, verdwijnt de oude.
     final messenger = ScaffoldMessenger.of(context)
@@ -55,32 +86,62 @@ class AppSnackbar {
       content: Row(
         children: [
           Icon(
-            isError ? Icons.error_outline : Icons.check_circle,
+            style.icon,
             size: 20,
-            color: foreground,
+            color: style.foreground,
           ),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
               message,
               style: theme.textTheme.bodyMedium?.copyWith(
-                color: foreground,
+                color: style.foreground,
                 fontWeight: FontWeight.w500,
               ),
             ),
           ),
         ],
       ),
-      backgroundColor: background,
+      backgroundColor: style.background,
       behavior: SnackBarBehavior.floating,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      duration:
-          duration ?? (isError ? const Duration(seconds: 5) : const Duration(seconds: 3)),
+      duration: duration ?? style.defaultDuration,
     ));
   }
 
-  /// Vast groen voor succes — bewust géén themakleuren, zodat "groen = ok"
-  /// in licht én donker thema dezelfde herkenbare tint is.
-  static const Color _successBackground = Color(0xFF2E7D32);
+  static _SnackbarStyle _style(SnackbarType type, ThemeData theme) {
+    return switch (type) {
+      // Groen = ok — bewust géén themakleuren, zodat "groen = ok"
+      // in licht én donker thema dezelfde herkenbare tint is.
+      SnackbarType.success => const _SnackbarStyle(
+          background: Color(0xFF2E7D32),
+          foreground: Colors.white,
+          icon: Icons.check_circle,
+          defaultDuration: Duration(seconds: 3),
+        ),
+      // Rood = fout — volgt wél de themakleuren, zodat het rood
+      // in harmonie is met de rest van de UI.
+      SnackbarType.error => _SnackbarStyle(
+          background: theme.colorScheme.errorContainer,
+          foreground: theme.colorScheme.onErrorContainer,
+          icon: Icons.error_outline,
+          defaultDuration: Duration(seconds: 5),
+        ),
+      // Amber = "let op" — lichte achtergrond, donkere tekst.
+      SnackbarType.warning => const _SnackbarStyle(
+          background: Color(0xFFF9A825),
+          foreground: Color(0xFF26221A),
+          icon: Icons.warning_amber_rounded,
+          defaultDuration: Duration(seconds: 5),
+        ),
+      // Blauw = neutrale context.
+      SnackbarType.info => const _SnackbarStyle(
+          background: Color(0xFF1565C0),
+          foreground: Colors.white,
+          icon: Icons.info_outline,
+          defaultDuration: Duration(seconds: 4),
+        ),
+    };
+  }
 }

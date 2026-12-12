@@ -49,6 +49,32 @@ void main() {
     expect(find.byIcon(Icons.error_outline), findsOneWidget);
   });
 
+  testWidgets('showWarning = amber + waarschuwing-icoon', (tester) async {
+    await tester.pumpWidget(host());
+
+    final context = tester.element(find.text('anker'));
+    AppSnackbar.showWarning(context, 'Je sessie verloopt binnen 1 minuut.');
+    await tester.pumpAndSettle();
+
+    final bar = tester.widget<SnackBar>(find.byType(SnackBar));
+    expect(bar.backgroundColor, const Color(0xFFF9A825));
+    expect(find.text('Je sessie verloopt binnen 1 minuut.'), findsOneWidget);
+    expect(find.byIcon(Icons.warning_amber_rounded), findsOneWidget);
+  });
+
+  testWidgets('showInfo = blauw + info-icoon', (tester) async {
+    await tester.pumpWidget(host());
+
+    final context = tester.element(find.text('anker'));
+    AppSnackbar.showInfo(context, 'Je bent nu lid van "Huis van Tony".');
+    await tester.pumpAndSettle();
+
+    final bar = tester.widget<SnackBar>(find.byType(SnackBar));
+    expect(bar.backgroundColor, const Color(0xFF1565C0));
+    expect(find.text('Je bent nu lid van "Huis van Tony".'), findsOneWidget);
+    expect(find.byIcon(Icons.info_outline), findsOneWidget);
+  });
+
   testWidgets('nieuwe snackbar verdringt de vorige (één tegelijk)', (tester) async {
     await tester.pumpWidget(host());
 
