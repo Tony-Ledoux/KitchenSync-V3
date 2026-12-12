@@ -4,9 +4,10 @@ server:
 spring:
   application:
     name: recipe-service
-  data:
-    mongodb:
-      uri: ${MONGO_URI:mongodb://kitchensync:kitchensync@localhost:127017/recipes?authSource=admin}
+  # Boot 4: mongodb-properties leven onder `spring.mongodb.*`
+  # (`spring.data.mongodb.*` is deprecated en wordt genegeerd).
+  mongodb:
+    uri: ${MONGO_URI:mongodb://kitchensync:kitchensync@localhost:127017/recipes?authSource=admin}
 
 recipe:
   # Default portion size shown when a recipe does not specify one

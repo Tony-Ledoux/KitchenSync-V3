@@ -1,6 +1,6 @@
 # KitchenSync API-contract
 
-Versie: **0.1.7** · Datum: 2026-12-12
+Versie: **0.1.11** · Datum: 2026-12-12
 Dit document is het **enkele bron van waarheid** voor de API. Frontend (Flutter) en backend
 bouwen beide hierop; wijzigingen alleen via dit bestand + changelog onderaan.
 
@@ -186,12 +186,18 @@ Recipe {
   originRecipeId?,             // herkomstlink bij fork van globaal recept
   createdAt, updatedAt
 }
-Allergen { id, name }          // globale masterlist (ge-seed: EU-14)
+Allergen { id, name, examples: [string] }   // globale masterlist (ge-seed: EU-14)
 ```
+
+> **Allergen-ids zijn leesbare slugs** (bv. `gluten`, `sesam`, `melk`),
+> géén UUIDs — bewuste uitzondering op §1: de masterlist is vast en
+> ge-seed, en leesbare ids zijn deterministisch over omgevingen en
+> mensleesbaar in profiel- en receptdata. `examples` = voorbeelden die de
+> app als **tooltip** toont (bv. bij `noten`: "Amandel, Hazelnoot, …").
 
 | Methode | Path | Omschrijving |
 |---|---|---|
-| GET | `/recipes/allergens` | (auth) Masterlist voor UI-dropdowns. `[{id, name}]` |
+| GET | `/recipes/allergens` | (auth) Allergen-masterlist voor UI-dropdowns, ge-seed EU-14 in de catalogusvolgorde. `[{id, name, examples[]}]` |
 | GET | `/recipes/catalog` | (auth) Globale (gezeede) receptencatalogus; `?search=&page=&size=` |
 | GET | `/recipes` | (lid) Huishoudrecepten; `?search=&page=&size=&sort=createdAt,name` |
 | GET | `/recipes/{id}` | (lid; globaal ook via catalog) Recept inclusief ingredienten. |
@@ -399,6 +405,18 @@ Client: bij `401` → sessie verlopen → login-scherm. Bij stream-herstel: eers
 
 ## Changelog
 
+- **0.1.11** (2026-12-12) — **Allergen-masterlist operationeel (recipe-service §4).**
+  `GET /recipes/allergens` is nu implementeerbaar: recipe-service seedt bij
+  opstart de **EU-14** allergenen in MongoDB (idempotent; bestaande items
+  blijven onaangetast) en levert de lijst op in de catalogusvolgorde.
+  Model `Allergen { id, name, examples[] }` — **ids zijn leesbare slugs**
+  (bv. `gluten`, `sesam`), bewuste uitzondering op de UUID-conventie van §1
+  (stabiele, ge-seede masterlist; leesbaar in profiel- en receptdata).
+  `examples` = voorbeelden voor de app-tooltip (bv. `noten` →
+  "Amandel, Hazelnoot, …"). Endpoint vereist een geldige sessie
+  (`X-User-Id` uit de gateway; ontbrekend → `401 UNAUTHENTICATED`).
+  Dit is de bron voor de allergen-dropdowns van gebruikers- en
+  kindprofielen (§3).
 - **0.1.10** (2026-12-12) — **E-mailberichten op template-basis + bijlagen in de relay.**
   De mailinhoud wordt niet meer als Java-string-geconcateneer in de
   genererende service, maar komt uit **templates** in de callende

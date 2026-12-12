@@ -1072,3 +1072,86 @@ bijlagen (inline + attachment). E2E op de levende stack: reset-e-mail in
 Mailpit met template + inline logo (cid=logo) + **qr.png als bijlage** +
 QR-data-uri in html; uitnodigingsmail plain-only + notitie.
 Contract v0.1.10 (API.md §9 + changelog) + `AI_use.md`.
+
+---
+
+## Feature 21 — Allergen-masterlist (recipe-service, EU-14 + tooltip-voorbeelden) (API v0.1.11) (2026-12-12)
+
+**AI (OpenCode/Qwen):**
+- **Verkenning:** `backend/recipe-service` was een leeg scaffold
+  (alleen `RecipeServiceApplication` + smoke-test); `docs/API.md` §4 had
+  al het contract: `GET /recipes/allergens` → `[{id, name}]` +
+  `Allergen { id, name }` (globale masterlist, "ge-seed: EU-14").
+  De gateway routet `/recipes/**` al naar :8082.
+- **Ontwerp (besproken met de mens, zie onder):**
+  - `id` = **leesbare slug** (bv. `gluten`, `sesam`, `noten`), géén UUID —
+    bewuste uitzondering op API.md §1, gedocumenteerd in het contract
+    en in `Allergen` (stabiele masterlist, mensleesbaar in
+    profiel-/receptdata, deterministisch in tests).
+  - Model **`Allergen { id, name, examples: [string], order }`**:
+    `examples` = voorbeelden die de app als **tooltip** toont
+    (mensen-keuze); `order` = vaste EU-14 volgorde voor de UI-dropdown.
+  - `AllergenCatalog.EU14` (Verordening (EU) nr. 1169/2012 bijlage II,
+    NL-namen) = **enige** seed-bron; `AllergenSeed` (ApplicationRunner)
+    is idempotent (alleen ontbrekende aanmaken; bestaande onaangetast).
+- **Implementatie (be.kitchensync.recipe):**
+  - `domain/Allergen.java` (@Document "allergens"),
+    `repository/AllergenRepository.java`,
+    `service/AllergenCatalog.java` (EU-14 + examples),
+    `service/AllergenSeed.java`, `service/AllergenService.java`,
+    `web/AllergensController.java` (`GET /recipes/allergens`,
+    `@RequestHeader("X-User-Id")` = auth-vereiste),
+    `web/ApiException.java` + `web/ApiExceptionHandler.java`
+    (API.md §1.1-formaat; `MissingRequestHeaderException` → `401
+    UNAUTHENTICATED`, want de gateway stuurt de header alleen bij een
+    geldige sessie).
+  - `application.yml`: Mongo-property **`spring.mongodb.uri`** (niet
+    `spring.data.mongodb.uri` — zie bug onder).
+  - `pom.xml`: `httpclient5` (test) voor de RestTemplate met
+    HttpComponents-factory (zelfde reden als auth/mail-service).
+- **Tests:** `AllergenServiceTest` (unit, 2: mapping+volgorde, leeg) +
+  `AllergensIntegrationTest` (Testcontainers mongo:8, 2: 14 items in
+  seedvolgorde + examples per allergene + spot-checks; 401 zonder
+  header). `mvn verify` **5/5 groen**.
+- **Bug (Boot 4) gevonden + gefixed:** `spring.data.mongodb.*` is in
+  Spring Boot 4 **deprecated én niet langer gebonden** — de recipe-service
+  (en elke service die die prefix gebruikt) viel stilzwijgend terug op het
+  default `mongodb://localhost:27017`. Nieuwe property = `spring.mongodb.uri`
+  (bevestigd via `spring-configuration-metadata.json` + empirisch: test
+  faalde op het default totdat de property werd overgezet).
+  `application.yml` + test-overrides aangepast; README gewaarschuwd.
+  **Tweede live-stack-bug:** de Mongo-URI's in `infra/docker-compose.yml`
+  en `backend/recipe-service/docker-compose.yml` misten
+  `?authSource=admin` — de driver default de authSource op de db in de
+  URI (`recipes`), maar de user zit in `admin` → `AuthenticationFailed`.
+  Beide URI's aangevuld (zelfde reden als de al-correcte default in
+  `application.yml`).
+- **Docs:** API.md §4 (model + endpoint + slug-uitzondering +
+  changelog 0.1.11); recipe-service README (endpoint + Boot 4-aantekening).
+  Dit bestand.
+
+**Mens:**
+- Instructie: "laat ons aan de recepten-service beginnen, ik heb de
+  allergenenlijst nodig om het gebruikersprofiel te kunnen maken" +
+  "ik wil in de seedlijst van de allergenen ook voorbeelden om te
+  displayen met een tooltip in de app".
+- Keuze allergen-ids: **leesbare slugs** (in plaats van UUIDv4).
+- Keuze scope: **alleen de allergen-masterlist** nu; recepten-CRUD /
+  catalogus / fork / foto's komen later als eigen feature.
+- Keuze toevoeging: `examples[]` per allergene (tooltip-voorbeelden in
+  de app) — daardoor breidde het `Allergen`-model uit t.o.v. het
+  oorspronkelijke `Allergen { id, name }` in API.md §4.
+
+**Status:** recipe-service `mvn verify` **5/5 groen** (2 unit + 2
+integratie met Testcontainers-Mongo + 1 scaffold-smoke). E2E op de
+levende stack: nieuwe image gebouwd + container opgestart, seed-log
+"14 allergen(en) aangemaakt", `GET /recipes/allergens` via het interne
+netwerk → **200** met de EU-14 in seedvolgorde incl. `examples`
+(geen header → **401 UNAUTHENTICATED**, contract-vorm). Boon-aan-vrij:
+de Boot-4 Mongo-property-bug (`spring.data.mongodb.*` genegeerd) én de
+`authSource`-bug in de compose-URI's zijn opgespoord én gefixt, zodat
+de service eindelijk zijn `MONGO_URI` leest én auth slagt.
+Contract v0.1.11 (API.md §4 + changelog) + `AI_use.md`.
+Nog te doen (aparte features): recepten-CRUD, globale catalogus (seed),
+fork, foto-galerij, en de app-side: allergen-pictogrammen/emoji +
+tooltip-UI die `examples` consumeert (gebruikersprofiel).

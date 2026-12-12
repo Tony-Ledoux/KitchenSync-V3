@@ -8,7 +8,9 @@ Woont op **MongoDB** (document-vormig recept-model).
 
 ## Endpoints (zie `docs/API.md` §4)
 
-- `GET /recipes/allergens` — masterlist voor de UI-dropdown
+- `GET /recipes/allergens` — allergen-masterlist (EU-14, ge-seed bij opstart)
+  met `[{id, name, examples[]}]` — `id` = leesbare slug (bv. `gluten`),
+  `examples` = voorbeelden voor de app-tooltip
 - `GET /recipes/catalog` — globale catalogus (`?search=&page=&size=`)
 - `GET/POST /recipes` · `GET/PATCH/DELETE /recipes/{id}`
 - `POST /recipes/{id}/fork` — globaal recept kopiëren naar het huishouden
@@ -31,6 +33,10 @@ docker compose up --build  # standalone met MongoDB
 | Env | Default | Omschrijving |
 |---|---|---|
 | `MONGO_URI` | `mongodb://kitchensync:kitchensync@localhost:127017/recipes` | Mongo-connectie |
+
+> **Boot 4-aandachtspunt:** de Mongo-property heet nu `spring.mongodb.uri`
+> (niet `spring.data.mongodb.uri` — deprecated en wordt genegeerd in
+> Spring Boot 4). Zie `application.yml`.
 
 ## Secrets
 

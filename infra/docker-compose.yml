@@ -72,7 +72,7 @@ services:
     networks:
       - kitchensync
     environment:
-      MONGO_URI: mongodb://kitchensync:${MONGO_PASSWORD:-kitchensync}@mongodb:27017/recipes
+      MONGO_URI: mongodb://kitchensync:${MONGO_PASSWORD:-kitchensync}@mongodb:27017/recipes?authSource=admin
     depends_on:
       mongodb:
         condition: service_healthy
