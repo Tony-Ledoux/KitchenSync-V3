@@ -1,0 +1,8 @@
+Je bent uitgenodigd om samen te koken in dit huishouden.
+
+Accepteer je uitnodiging hier (geldig tot [[${expiresAt}]]):
+[[${link}]]
+
+<th:block th:if="${note != null and note != ''}">Persoonlijke notitie: [[${note}]]
+
+</th:block>— KitchenSync

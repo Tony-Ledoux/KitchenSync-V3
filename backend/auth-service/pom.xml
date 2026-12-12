@@ -110,6 +110,14 @@
       <artifactId>core</artifactId>
     </dependency>
 
+    <!-- E-mailtemplates (v0.1.10): standalone Thymeleaf (géén web-context
+         nodig) rendert templates/mail/*.text + *.html; versie uit de
+         spring-boot-starter-parent BOM. -->
+    <dependency>
+      <groupId>org.thymeleaf</groupId>
+      <artifactId>thymeleaf</artifactId>
+    </dependency>
+
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-test</artifactId>

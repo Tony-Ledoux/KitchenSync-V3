@@ -1,4 +1,4 @@
-# auth-service — standalone dev-stack (service + zijn directe afhankelijkheden)
+# auth-service — standalone dev-stack (service + directe afhankelijkheden)
 # Draaien:  docker compose up --build
 # Keys:     `java scripts/GenerateKeys.java` moet eerst infra/keys/ gevuld hebben.
 
@@ -15,8 +15,8 @@ services:
       DB_USER: ${DB_USER:-kitchensync}
       DB_PASSWORD: ${DB_PASSWORD:-kitchensync}
       JWT_PRIVATE_KEY_FILE: /keys/private.pem
-      MAIL_HOST: mailpit
-      MAIL_PORT: 1025
+      # E-mail via de mail-service (API.md §9) — auth-service doet zelf géén SMTP.
+      MAIL_BASE_URL: http://mail-service:8087
       BASE_URL: ${BASE_URL:-http://localhost:3000}
     volumes:
       # gedeelde dev-keys uit infra/keys (java scripts/GenerateKeys.java)
@@ -24,6 +24,18 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      mail-service:
+        condition: service_started
+
+  # Dunne SMTP-relay (API.md §9): auth-service stuurt alle e-mail hier naartoe.
+  mail-service:
+    image: kitchensync/mail:local
+    build:
+      context: ../mail-service
+    environment:
+      MAIL_HOST: mailpit
+      MAIL_PORT: 1025
+    depends_on:
       mailpit:
         condition: service_started
 
@@ -42,7 +54,7 @@ services:
       retries: 12
 
   mailpit:
-    image: mailpit/mailpit:latest
+    image: axllent/mailpit:latest
     ports:
       - "1025:1025"   # SMTP
       - "8025:8025"   # web inbox

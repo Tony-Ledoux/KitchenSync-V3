@@ -323,9 +323,12 @@ een recept zonder naam/ingredienten → `422 LLM_OUTPUT_INVALID` ("Het model lev
 ## 9. mail-service (`/mail`) — dunne SMTP-relay (alleen intern)
 
 Zin van bestaan: **één plek voor e-mail** (SMTP, MIME, afzender), zodat elke
-service alleen de inhoud hoeft te componeren — geen eigen SMTP-config, geen
-templates. De relay kent géén domein- of gebruikerskennis: de caller stuurt
-afgemaakte inhoud aan. **Alleen bereikbaar op het interne netwerk**
+service alleen de inhoud hoeft te componeren — geen eigen SMTP-config. De
+relay kent géén domein- of gebruikerskennis en **blijft template-vrij**: de
+callende service rendert zelf (auth-service doet dat v0.1.10 af uit
+`templates/mail/*.text`/`.html` + `mail-templates.properties`) en stuurt de
+afgemaakte inhoud — plus optionele bijlagen (v0.1.10) — door. **Alleen
+bereikbaar op het interne netwerk**
 (`kitchensync`) — **de gateway routeert `/mail` géén**, dus er is géén publiek
 endpoint en géén tenancy/auth. **Synchrones verzenden**: de call retourneert
 pas nadat de relay het bericht naar de SMTP-server (dev: Mailpit) heeft
@@ -333,7 +336,7 @@ afgegeven.
 
 | Methode | Path | Body | Gedrag |
 |---|---|---|---|
-| POST | `/mail/send` | `{to, subject, text, html?}` | Verstuur éér e-mail. `to` = geldig adres, `subject`/`text` verplicht, `text` = plain-text. `html` optioneel → dan `multipart/alternative` (plain + html, bijv. de reset-e-mail met QR). Retour `200` (geen body). Foutformaat conform §1.1. |
+| POST | `/mail/send` | `{to, subject, text, html?, attachments?}` | Verstuur éér e-mail. `to` = geldig adres, `subject`/`text` verplicht, `text` = plain-text. `html` optioneel → dan `multipart/alternative` (plain + html, bijv. de reset-e-mail met QR). `attachments` (v0.1.10) = optionele lijst `{fileName, contentType?, contentId?, base64}`: met `contentId` → **inline**-bijlage (te refereren als `cid:{contentId}` in html, bijv. het mail-logo); anders gewone bijlage. Met bijlagen → `multipart/mixed` (lichaam als eerste part). `base64` moet geldige base64 zijn → anders `400`. Retour `200` (geen body). Foutformaat conform §1.1. |
 
 | HTTP | `code` | `message` (Nederlands) |
 |---|---|---|
@@ -396,6 +399,24 @@ Client: bij `401` → sessie verlopen → login-scherm. Bij stream-herstel: eers
 
 ## Changelog
 
+- **0.1.10** (2026-12-12) — **E-mailberichten op template-basis + bijlagen in de relay.**
+  De mailinhoud wordt niet meer als Java-string-geconcateneer in de
+  genererende service, maar komt uit **templates** in de callende
+  (genererende) service — voor nu auth-service:
+  `templates/mail/{naam}.text` (plain, altijd) + `{naam}.html` (optioneel)
+  + het onderwerp in `mail-templates.properties`
+  (`mail.{naam}.subject=...`). Variabelen/conditionals via Thymeleaf
+  (`[[${var}]]` in tekst, `th:if`/`th:src` in attributen; de `.text`-
+  bestanden worden als HTML geparsed zodat `th:block` werkt).
+  `MailTemplates.render(naam, vars)` + `MailClient.sendTemplate(...)`
+  vervangen de inline-strings in `PasswordResetService`/`InvitationService`.
+  De **mail-service blijft een dunne, template-vrije SMTP-relay** (caller
+  rendert, relay stuurt). Nieuw in de relay (API.md §9):
+  `POST /mail/send` accepteert `attachments: [{fileName, contentType?,
+  contentId?, base64}]` — met `contentId` een **inline**-bijlage
+  (`cid:{contentId}` in html; gebruikt door het mail-logo), anders bijlage;
+  met bijlagen → `multipart/mixed`; ongeldige base64 → `400
+  VALIDATION_ERROR`. De reset-e-mail gebruikt de nieuwe ontwerptemplate (knop + QR + 6-cijferige code + logo-afbeelding via `cid:logo`); de **QR-code wordt daarnaast als gewone bijlage meegegeven** (`qr.png`) — sommige providers (o.a. Google) strippen ingebedde data-URI's, de losse bijlage blijft dan nog scaneerbaar.
 - **0.1.9** (2026-12-12) — **Reset-status herkent de gemitte token + actievere 404-melding.**
   `GET /auth/password-reset/{token}/status` herkent nu **zowel** de
   link-token **als** de gemitte code-token (zelfde regels als `confirm`) —

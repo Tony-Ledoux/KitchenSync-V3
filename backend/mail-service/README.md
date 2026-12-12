@@ -1,8 +1,11 @@
 # mail-service
 
 E-mail-relay: de **enige SMTP-verbinding** in de stack. Elke service mailt via
-`POST /mail/send` met afgemaakte inhoud (plain text + optioneel HTML) — zó
-zonder eigen SMTP-config. Nu de callende service: auth-service
+`POST /mail/send` met afgemaakte inhoud (plain text + optioneel HTML +
+optionele bijlagen, v0.1.10) — zó zonder eigen SMTP-config. De relay blijft
+**template-vrij**: de callende service rendert zelf (auth-service doet dat
+sinds v0.1.10 uit `templates/mail/*` + `mail-templates.properties`) en
+stuurt de afgemaakte inhoud door. Nu de callende service: auth-service
 (wachtwoord-reset + uitnodigingen, best-effort).
 
 Alleen **intern** bereikbaar (kitchensync-internal netwerk; de gateway
@@ -10,8 +13,12 @@ routeert `/mail` niet) — er zijn geen app-gebruikers die rechtstreeks mailen.
 
 ## Endpoint (zie `docs/API.md` §9)
 
-- `POST /mail/send` — `{to, subject, text, html?}` → `200` verzonden ·
-  `400 VALIDATION_ERROR` (veldfout) · `502 SMTP_ERROR` (versturen mislukt)
+- `POST /mail/send` — `{to, subject, text, html?, attachments?}` → `200` verzonden ·
+  `400 VALIDATION_ERROR` (veldfout, o.a. ongeldige base64 bijlage) ·
+  `502 SMTP_ERROR` (versturen mislukt)
+- `attachments` (v0.1.10): `[{fileName, contentType?, contentId?, base64}]` —
+  met `contentId` een **inline**-bijlage (`cid:{contentId}` in html; bv. het
+  mail-logo), anders gewone bijlage; met bijlagen → `multipart/mixed`
 
 ## Bouwen & draaien
 

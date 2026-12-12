@@ -44,6 +44,7 @@ docker compose up --build
 | Onderdeel | Port |
 |---|---|
 | auth-service | 8081 |
+| mail-service (SMTP-relay, §9) | 8087 (intern) |
 | postgres (authdb) | 5432 (container) |
 | mailpit SMTP / inbox | 1025 / 8025 |
 
@@ -56,7 +57,7 @@ docker compose up --build
 | `JWT_PRIVATE_KEY` | — | Alternatief: inline PEM-content |
 | `ACCESS_TOKEN_TTL` | `PT15M` | Levensduur access token |
 | `REFRESH_TOKEN_TTL` | `P7D` | Levensduur refresh token |
-| `MAIL_HOST` / `MAIL_PORT` | `localhost` / `1025` | SMTP (Mailpit) |
+| `MAIL_BASE_URL` | `http://localhost:8087` | mail-service (SMTP-relay, §9) — auth-service doet zelf géén SMTP; in de stack `http://mail-service:8087` |
 | `BASE_URL` | `http://localhost:3000` | Één gezamenlijke base-URL voor alle app-links in mails (uitnodigingslinks + resetmail-links `{BASE_URL}/reset-password/{token}`) — vervangt de oude `INVITE_BASE_URL` |
 | `INVITATION_TTL` | `PT72H` | Levensduur uitnodiging |
 | `RESET_TTL` | `PT1H` | Levensduur wachtwoord-reset token (v0.1.4) |

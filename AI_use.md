@@ -984,3 +984,91 @@ bijgewerkt. E2E op de levende stack grotendeels geverifieerd (zie boven).
   `flutter test` **68/68**; E2E **14/14** op de levende stack (incl. de
   nieuwe status-stap); auth-service image herbouwd + opgestart voor
   het tablet-retest.
+
+---
+
+## Feature 20 — E-mailberichten op template-basis + bijlagen in de relay (API v0.1.10) (2026-12-12)
+
+**AI (OpenCode/Qwen):**
+- **Verkenning + architectuurkeuze:** de mailinhoud stond als
+  Java-string-concatenatie inline in `PasswordResetService`
+  (reset-e-mail: text + html + QR) en `InvitationService` (uitnodiging).
+  Keuze: **templates in de genererende (callende) service**, de
+  mail-service **blijft een dunne, template-vrije SMTP-relay** — past bij
+  de bestaande split in API.md §9 ("de relay kent géén domeinkennis").
+  Template-vorm = `{naam}.text` + `{naam}.html` + subject in een
+  properties-bestand (gekozen door de mens, zie onder).
+- **auth-service:**
+  - `pom.xml`: `org.thymeleaf:thymeleaf` (standalone, versie uit de
+    spring-boot-starter-parent BOM — 3.1.7.RELEASE).
+  - `mail/MailTemplates.java`: `TemplateEngine` met
+    `ClassLoaderTemplateResolver` (prefix `templates/mail/`, suffix leeg,
+    mode HTML zodat `.text`-bestanden óók `th:block`/`th:if` kunnen);
+    subjects uit `mail-templates.properties` (gelezen met
+    `Properties.load(Reader)` in UTF-8 — de InputStream-variaant leest
+    ISO-8859-1 en kapte het em-dash); template **eerst** resolve, dáárna
+    subject-check (uitlegbare `TemplateInputException` bij ontbrekend
+    bestand); stateless (static engine + properties, gedeeld over
+    instances).
+  - `service/MailClient.java`: nieuw `sendTemplate(to, template, vars,
+    attachments)` (best-effort: render- én relay-falen wordt gelogd, niet
+    gegooid) + `send(..., attachments)`; `MailSendRequest`-payload krijgt
+    `attachments` (+ nested `Attachment`).
+  - `service/PasswordResetService.java` + `InvitationService.java`:
+    inline-strings vervangen door `sendTemplate`; reset-mail krijgt
+    bovendien het **logo** als inline-bijlage (`contentId "logo"`,
+    `cid:logo` in de template; ontbreekt het bestand → kop wordt eruit
+    gelaten via `th:if="${logo != null}"`, best-effort zoals de QR) én de
+    **QR-code als gewone bijlage** (`qr.png`, géén contentId) naast de
+    data-URI in de html — providers (o.a. Google) strippen ingebedde
+    data-URI's; de losse bijlage blijft dan scaneerbaar (mensen-instructie).
+  - **Tests:** `service/PasswordResetMailTest` (reset-mail: variabelen
+    link/expiry/code/qr + bijlagen: logo inline met contentId, qr.png
+    gewone bijlage met dezelfde content als de data-URI).
+  - `templates/mail/password-reset.text` + `password-reset.html` +
+    `invitation.text` + `mail-templates.properties`. De `.html` is de
+    nieuwe **ontwerptemplate** (knop + QR + 6-cijferige code + logo-kop)
+    die door de mens is aangeleverd; de AI heeft er alleen
+    `th:if="${logo != null}"` + `th:src="${logo}"` op gezet.
+  - **Tests:** `mail/MailTemplatesTest` (6: subject uit properties;
+    plain-text bevat link/validiteit/code; QR alleen als meegedeeld;
+    notitie-regel wel/niet; onbekende template → `TemplateInputException`).
+- **mail-service (relay):**
+  - `web/dto/SendMailRequest.java`: `attachments: List<Attachment>` +
+    nested `Attachment(fileName, contentType?, contentId?, base64)` +
+    convenience-ctor voor mails zonder bijlagen.
+  - `web/dto/Base64Encoded.java`: `@Constraint`-annotatie die base64
+    valideert (→ `400 VALIDATION_ERROR` bij fout).
+  - `service/MailRelayService.java`: MIME-bouw extended — bijlagen →
+    `multipart/mixed` (lichaam als eerste part); inline bijlagen
+    (`contentId`) → `Content-Disposition: inline` + `Content-ID`;
+    `contentType` expliciet óf geraden uit de extensie.
+  - **Tests:** `MailRelayServiceTest` +3 (inline met `Content-ID`,
+    attachment zonder contentId, plain+attachment zonder alternative);
+    `MailControllerTest` +1 (ongeldige base64 → `400`).
+- **Docs:** API.md §9 (attachments + "blijft template-vrij" +
+  best-effort) + changelog **0.1.10**. Dit bestand.
+
+**Mens:**
+- Instructie: "Momenteel maken backend-services hun eigen mailbericht
+  dat ze doorgeven aan de mail-service inline. Ik wil dit in de
+  genererende service op template basis zodat deze vlot aan te passen
+  zijn."
+- Keuze template-vorm: **Thymeleaf `.html` + subject in properties**
+  (geen per-mailtype losse subject-bestanden).
+- Keuze verantwoordelijkheid: **caller rendert, relay blijft dun**
+  (geen templates in de mail-service zelf).
+- Aangeleverd: de ontwerptemplate `password-reset.html` (knop + QR +
+  code + logo) en `static/images/logo.png`; keuze "Neem hem over als
+  officiële template".
+- Keuze logo: **relay uitbreiden met bijlagen** (geen data-URI-workaround)
+  zodat het logo als `cid:logo` inline mee kan.
+
+**Status:** auth-service `mvn verify` **60/60 groen** (incl. 6
+`MailTemplatesTest` + 1 `PasswordResetMailTest`); mail-service `mvn test`
+**11/11 groen** (incl. 3 nieuwe relay-tests + 1 controller-test). De
+inline-strings in de 2 services zijn vervangen; relay ondersteunt
+bijlagen (inline + attachment). E2E op de levende stack: reset-e-mail in
+Mailpit met template + inline logo (cid=logo) + **qr.png als bijlage** +
+QR-data-uri in html; uitnodigingsmail plain-only + notitie.
+Contract v0.1.10 (API.md §9 + changelog) + `AI_use.md`.

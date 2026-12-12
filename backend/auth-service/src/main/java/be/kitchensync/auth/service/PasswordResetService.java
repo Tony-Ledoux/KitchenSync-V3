@@ -7,18 +7,25 @@ import be.kitchensync.auth.repository.PasswordResetTokenRepository;
 import be.kitchensync.auth.repository.UserRepository;
 import be.kitchensync.auth.util.QrPng;
 import be.kitchensync.auth.web.ApiException;
+import be.kitchensync.auth.web.dto.MailSendRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -62,6 +69,9 @@ public class PasswordResetService {
     public static final String REQUEST_MESSAGE =
             "Als dit e-mailadres aan een account is gekoppeld, is er een e-mail "
                     + "met een link gestuurd om je wachtwoord te resetten.";
+
+    /** Logo voor de e-mailkop (inline, cid:logo in de template). */
+    private static final String LOGO_RESOURCE = "static/images/logo.png";
 
     private final UserRepository users;
     private final PasswordResetTokenRepository tokens;
@@ -222,48 +232,66 @@ public class PasswordResetService {
      * Reset-e-mail via de mail-service (API.md §9, dunne SMTP-relay).
      * Best-effort: het record is al vastgelegd — een storing in de relay mag
      * het request niet laten mislukken (de gebruiker kan immers "opnieuw
-     * aanvragen"). De e-mail bevat de reset-link, een QR-code van dezelfde
-     * link (v0.1.6) en de 6-cijferige code (v0.1.8).
+     * aanvragen"). De inhoud komt uit de template
+     * {@code password-reset} (v0.1.10): de reset-link, een QR-code van
+     * dezelfde link (v0.1.6) en de 6-cijferige code (v0.1.8).
      */
     private void sendEmailBestEffort(String email, String token, String code) {
         String link = properties.baseUrl() + "/reset-password/" + token;
         String expiry = DateTimeFormatter.ISO_LOCAL_DATE_TIME
                 .withZone(ZoneOffset.systemDefault())
                 .format(Instant.now().plus(properties.ttl()));
-        String subject = "Wachtwoord resetten — KitchenSync";
-        String text = "We hebben een verzoek ontvangen om je KitchenSync-wachtwoord te resetten.\n\n"
-                + "Volg deze link (geldig tot " + expiry + "):\n"
-                + link + "\n\n"
-                + "Of scan de QR-code in deze e-mail met je telefooncamera — die opent dezelfde link.\n\n"
-                + "Of vul in de app, in het scherm 'Wachtwoord vergeten', het e-mailadres "
-                + "en deze 6-cijferige code in: " + code + "\n\n"
-                + "Je bent je hier niet voor aangemeld? Beantwoord deze e-mail dan niet, "
-                + "en is je account veilig zodra je je wachtwoord zelf wijzigt.\n\n"
-                + "— KitchenSync";
+        Map<String, Object> vars = new HashMap<>();
+        vars.put("link", link);
+        vars.put("expiry", expiry);
+        vars.put("code", code);
 
-        // QR-code (API.md v0.1.6): content = dezelfde reset-link. Best-effort:
-        // een generatiefout mag de e-mail (zonder QR) niet laten mislukken —
-        // dan gaat ze gewoon als plain text de deur uit.
-        String html = null;
+        List<MailSendRequest.Attachment> attachments = new ArrayList<>();
+        // Logo (kop van de template): inline-bijlage met contentId 'logo',
+        // te refereren als cid:logo. Ontbreekt het bestand, dan laat de
+        // template de kop eruit (th:if="${logo != null}").
+        String logoB64 = logoBase64();
+        if (logoB64 != null) {
+            attachments.add(new MailSendRequest.Attachment(
+                    "logo.png", "image/png", "logo", logoB64));
+            vars.put("logo", "cid:logo");
+        }
+        // QR-code (API.md v0.1.6): content = dezelfde reset-link. In de
+        // html-body als data-URI én als <b>gewone bijlage</b> (qr.png,
+        // géén contentId): sommige providers (o.a. Google) strippen
+        // ingebedde data-URI's — dan heeft de ontvanger nog steeds een
+        // scaneerbare QR. Een generatiefout laat de e-mail niet mislukken
+        // (best-effort): dan ontbreekt de QR gewoon.
+        String qrB64 = null;
         try {
-            String qrDataUri = "data:image/png;base64," + QrPng.toPngBase64(link);
-            html = "<p>We hebben een verzoek ontvangen om je KitchenSync-wachtwoord te resetten.</p>"
-                    + "<p>Volg deze link (geldig tot " + expiry + "):</p>"
-                    + "<p>" + link + "</p>"
-                    + "<p>…of scan de QR-code met je telefooncamera — die opent dezelfde link:</p>"
-                    + "<p><img src=\"" + qrDataUri + "\" alt=\"QR-code met de resetlink\" width=\"220\" height=\"220\" style=\"max-width:220px;height:auto;\"/></p>"
-                    + "<p>…of vul in de app, in het scherm 'Wachtwoord vergeten', het e-mailadres "
-                    + "en deze 6-cijferige code in:</p>"
-                    + "<p style=\"font-size:1.5em;letter-spacing:0.3em;font-family:monospace;\">" + code + "</p>"
-                    + "<p>Je bent je hier niet voor aangemeld? Beantwoord deze e-mail dan niet, "
-                    + "en is je account veilig zodra je je wachtwoord zelf wijzigt.</p>"
-                    + "<p>— KitchenSync</p>";
+            qrB64 = QrPng.toPngBase64(link);
         } catch (Exception e) {
             log.warn("QR-code voor reset-e-mail naar {} kon niet gegenereerd worden: {}",
                     email, e.getMessage());
         }
+        if (qrB64 != null) {
+            attachments.add(new MailSendRequest.Attachment(
+                    "qr.png", "image/png", null, qrB64));
+            vars.put("qr", "data:image/png;base64," + qrB64);
+        }
 
-        mailClient.send(email, subject, text, html);
+        mailClient.sendTemplate(email, "password-reset", vars,
+                attachments.isEmpty() ? null : attachments);
+    }
+
+    /**
+     * Base64 van het mail-logo (classpath {@value #LOGO_RESOURCE});
+     * {@code null} als het ontbreekt of niet leesbaar is — de e-mail gaat
+     * dan gewoon zonder logo-kop de deur uit (best-effort, zoals de QR).
+     */
+    private String logoBase64() {
+        try (InputStream in = PasswordResetService.class
+                .getClassLoader().getResourceAsStream(LOGO_RESOURCE)) {
+            return in == null ? null : Base64.getEncoder().encodeToString(in.readAllBytes());
+        } catch (IOException e) {
+            log.warn("Logo {} kon niet gelezen worden: {}", LOGO_RESOURCE, e.getMessage());
+            return null;
+        }
     }
 
     /** Nieuw reset-token: 256 bit, base64url (URL- en JSON-veilig). */

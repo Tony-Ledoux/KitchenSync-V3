@@ -111,6 +111,21 @@ class MailControllerTest {
     }
 
     @Test
+    void invalidBase64AttachmentReturns400() {
+        ResponseEntity<Map> response = rest.exchange(url("/mail/send"), HttpMethod.POST,
+                json(Map.of("to", "tony@voorbeeld.be", "subject", "Hallo", "text", "Lichaam",
+                        "attachments", java.util.List.of(Map.of(
+                                "fileName", "logo.png",
+                                "base64", "niet-base-64!!!")))),
+                Map.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().get("code")).isEqualTo("VALIDATION_ERROR");
+        verify(sender, never()).send(any(MimeMessage.class));
+    }
+
+    @Test
     void smtpFailureReturns502SmtpError() {
         when(sender.createMimeMessage()).thenReturn(new MimeMessage(session));
         org.mockito.Mockito.doThrow(new RuntimeException("connect timeout"))

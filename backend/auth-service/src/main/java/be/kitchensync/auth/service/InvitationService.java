@@ -27,8 +27,10 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -190,21 +192,17 @@ public class InvitationService {
     /**
      * E-mail via de mail-service (API.md §9, dunne SMTP-relay). Best-effort:
      * de uitnodiging is al vastgelegd — een storing in de relay mag de aanmaak
-     * niet laten mislukken. Alleen plain text (geen QR in deze e-mail).
+     * niet laten mislukken. De inhoud komt uit de template
+     * {@code invitation} (v0.1.10); alleen plain text (geen QR in deze e-mail).
      */
     private void sendEmailBestEffort(Invitation invitation) {
-        String link = invitationProperties.baseUrl() + "/invite/" + invitation.getToken();
-        DateTimeFormatter when = DateTimeFormatter.ISO_LOCAL_DATE_TIME
-                .withZone(ZoneOffset.systemDefault());
-        String subject = "Uitnodiging — KitchenSync";
-        String text = "Je bent uitgenodigd om samen te koken in dit huishouden.\n\n"
-                + "Accepteer je uitnodiging hier (geldig tot "
-                + when.format(invitation.getExpiresAt()) + "):\n"
-                + link + "\n\n"
-                + (invitation.getNote() == null
-                        ? "" : "Persoonlijke notitie: " + invitation.getNote() + "\n\n")
-                + "— KitchenSync";
-        mailClient.send(invitation.getEmail(), subject, text, null);
+        Map<String, Object> vars = new HashMap<>();
+        vars.put("link", invitationProperties.baseUrl() + "/invite/" + invitation.getToken());
+        vars.put("expiresAt", DateTimeFormatter.ISO_LOCAL_DATE_TIME
+                .withZone(ZoneOffset.systemDefault()).format(invitation.getExpiresAt()));
+        // Optionele notitie: null/leeg → de template laat de regel weg (th:if).
+        vars.put("note", invitation.getNote());
+        mailClient.sendTemplate(invitation.getEmail(), "invitation", vars, null);
     }
 
     /** Nieuwe uitnodigingstoken: 256 bit, base64url (URL- en JSON-veilig). */

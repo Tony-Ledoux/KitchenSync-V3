@@ -105,4 +105,67 @@ class MailRelayServiceTest {
                 .isInstanceOf(MailSendException.class)
                 .hasMessageContaining("tony@voorbeeld.be");
     }
+
+    // ── Bijlagen (v0.1.10) ──────────────────────────────────────────────
+
+    /** 1×1 transparant PNG. */
+    private static final String PNG_BASE64 =
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
+    @Test
+    void inlineAttachmentIsMultipartMixedWithContentId() {
+        when(sender.createMimeMessage()).thenReturn(new MimeMessage(session));
+
+        relay.send(new SendMailRequest("tony@voorbeeld.be", "Hallo", "Lichaam",
+                "<p>Logo: <img src=\"cid:logo\"/></p>",
+                java.util.List.of(new SendMailRequest.Attachment(
+                        "logo.png", null, "logo", PNG_BASE64))));
+
+        ArgumentCaptor<MimeMessage> captor = ArgumentCaptor.forClass(MimeMessage.class);
+        verify(sender).send(captor.capture());
+        String wire = wire(captor.getValue());
+
+        assertThat(wire).contains("Content-Type: multipart/mixed");
+        assertThat(wire).contains("Content-Type: multipart/alternative"); // lichaam blijft plain+html
+        assertThat(wire).contains("Content-ID: <logo>");
+        assertThat(wire).contains("Content-Disposition: inline");
+        assertThat(wire).contains("logo.png");
+        assertThat(wire).contains("image/png"); // content-type uit extensie geraden
+    }
+
+    @Test
+    void attachmentWithoutContentIdIsDispositionAttachment() {
+        when(sender.createMimeMessage()).thenReturn(new MimeMessage(session));
+
+        relay.send(new SendMailRequest("tony@voorbeeld.be", "Hallo", "Lichaam", null,
+                java.util.List.of(new SendMailRequest.Attachment(
+                        "overzicht.pdf", null, null, "AAECAwQ="))));
+
+        ArgumentCaptor<MimeMessage> captor = ArgumentCaptor.forClass(MimeMessage.class);
+        verify(sender).send(captor.capture());
+        String wire = wire(captor.getValue());
+
+        assertThat(wire).contains("Content-Type: multipart/mixed");
+        assertThat(wire).contains("Content-Disposition: attachment");
+        assertThat(wire).contains("overzicht.pdf");
+        assertThat(wire).contains("application/pdf"); // extensie-geraden
+        assertThat(wire).doesNotContain("Content-ID");
+    }
+
+    @Test
+    void plainTextWithAttachmentIsMixedWithoutAlternative() {
+        when(sender.createMimeMessage()).thenReturn(new MimeMessage(session));
+
+        relay.send(new SendMailRequest("tony@voorbeeld.be", "Hallo", "Lichaam", null,
+                java.util.List.of(new SendMailRequest.Attachment(
+                        "afbeelding.png", "image/png", null, PNG_BASE64))));
+
+        ArgumentCaptor<MimeMessage> captor = ArgumentCaptor.forClass(MimeMessage.class);
+        verify(sender).send(captor.capture());
+        String wire = wire(captor.getValue());
+
+        assertThat(wire).contains("Content-Type: multipart/mixed");
+        assertThat(wire).doesNotContain("multipart/alternative"); // géén html → geen alternatief
+        assertThat(wire).contains("Content-Type: text/plain");
+    }
 }
