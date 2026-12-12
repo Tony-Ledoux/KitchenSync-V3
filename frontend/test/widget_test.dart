@@ -727,8 +727,8 @@ void main() {
 
   group('ResetPasswordPage (API.md §3 v0.1.4)', () {
     testWidgets(
-        'deep-link token: géén token-veld; lege submit → validatiefouten, géén call',
-        (tester) async {
+        'deep-link token: token-veld zichtbaar + geprefilled (v0.1.6); '
+        'lege submit → validatiefouten, géén call', (tester) async {
       var confirmCalls = 0;
       final client = MockClient((request) async {
         if (request.url.path == '/auth/password-reset/confirm') confirmCalls++;
@@ -748,8 +748,14 @@ void main() {
       // Reset-scherm staat vóór de login-routing.
       expect(find.text('Kies een nieuw wachtwoord'), findsOneWidget);
       expect(find.text('Welkom terug'), findsNothing);
-      // Token via deep link → handmatig veld is niet zichtbaar.
-      expect(find.text('Reset-link of token uit de e-mail'), findsNothing);
+      // v0.1.6: het token-veld is nu óók bij deep-link zichtbaar — geprefilled
+      // met de deep-link token en bewerkbaar (user mag de token corrigeren).
+      final tokenField = find.widgetWithText(
+          AppTextField, 'Reset-link of token uit de e-mail');
+      expect(tokenField, findsOneWidget);
+      final tokenTextField = tester.widget<TextField>(find.descendant(
+          of: tokenField, matching: find.byType(TextField)));
+      expect(tokenTextField.controller!.text, 'token-abc');
 
       await tester.tap(find.widgetWithText(FilledButton, 'Wachtwoord resetten'));
       await tester.pump();
@@ -1097,6 +1103,61 @@ void main() {
           find.widgetWithText(AppTextField, 'Herhaal nieuw wachtwoord'),
           findsOneWidget);
       expect(find.widgetWithText(FilledButton, 'Wachtwoord resetten'), findsOneWidget);
+    });
+
+    testWidgets(
+        'v0.1.6: deep-link 409 → token handmatig corrigeren + Enter → velden re-openen',
+        (tester) async {
+      var confirmCalls = 0;
+      final client = MockClient((request) async {
+        if (request.url.path == '/auth/password-reset/confirm') {
+          confirmCalls++;
+          return http.Response('', 204);
+        }
+        // Eerste token (deep link) = al gebruikt; tweede (handmatig) = geldig.
+        if (request.method == 'GET' && request.url.path.endsWith('/status')) {
+          final token = request.url.path.split('/')[3];
+          return token == 'nieuwe-geldige-token'
+              ? http.Response('', 204)
+              : _json(409, {
+                  'code': 'CONFLICT',
+                  'message': 'Deze link is al gebruikt — vraag een nieuwe aan.',
+                });
+        }
+        return _json(404, {'code': 'NOT_FOUND', 'message': 'Niet gevonden.'});
+      });
+      final auth = _buildAuth(client, _freshStore());
+      final resetLink = ResetLink()..open('gebruikte-token');
+      await tester.pumpWidget(MyApp(auth: auth, resetLink: resetLink));
+      await tester.pumpAndSettle();
+
+      // Diepe link: de al-gebruikte token is geprefilled, fout is zichtbaar
+      // en de wachtwoordvelden zijn afgezet (v0.1.5).
+      expect(find.text('Deze link is al gebruikt — vraag een nieuwe aan.'),
+          findsOneWidget);
+      expect(find.widgetWithText(AppTextField, 'Nieuw wachtwoord'), findsNothing);
+
+      // v0.1.6: het token-veld staat onder de foutbalk en is bewerkbaar.
+      final tokenField = find.widgetWithText(
+          AppTextField, 'Reset-link of token uit de e-mail');
+      expect(tokenField, findsOneWidget);
+      final tokenTextField = tester.widget<TextField>(find.descendant(
+          of: tokenField, matching: find.byType(TextField)));
+      expect(tokenTextField.controller!.text, 'gebruikte-token');
+
+      // Nieuwe (geldige) token invoeren + Enter → statuscheck slaagt en de
+      // wachtwoordvelden re-openen — géén opnieuw aanvragen nodig.
+      await tester.enterText(
+          find.widgetWithText(AppTextField, 'Reset-link of token uit de e-mail'),
+          'nieuwe-geldige-token');
+      await tester.testTextInput.receiveAction(TextInputAction.next);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Deze link is al gebruikt — vraag een nieuwe aan.'),
+          findsNothing);
+      expect(find.widgetWithText(AppTextField, 'Nieuw wachtwoord'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Wachtwoord resetten'), findsOneWidget);
+      expect(confirmCalls, 0); // nog steeds géén confirm vóór invoer.
     });
   });
 }

@@ -5,6 +5,7 @@ import be.kitchensync.auth.domain.PasswordResetToken;
 import be.kitchensync.auth.domain.User;
 import be.kitchensync.auth.repository.PasswordResetTokenRepository;
 import be.kitchensync.auth.repository.UserRepository;
+import be.kitchensync.auth.util.QrPng;
 import be.kitchensync.auth.web.ApiException;
 import jakarta.mail.internet.MimeMessage;
 import org.slf4j.Logger;
@@ -31,7 +32,9 @@ import java.util.UUID;
  *       (anti-lek: bestaat het adres niet, dan is de response dezelfde).
  *       Alleen bij een bestaand account wordt een reset-token aangemaakt
  *       (TTL, éénmalig, SHA-256-hash in DB) en de e-mail verzonden
- *       (best-effort — SMTP-storing laat het request niet mislukken).</li>
+ *       (best-effort — SMTP-storing laat het request niet mislukken).
+ *       De e-mail bevat de reset-link én een QR-code van dezelfde link
+ *       (v0.1.6 — scannen opent de deep link in de app).</li>
  *   <li>{@code confirm(token, newPassword)} — de link wordt gevalideerd
  *       (onbekend 404 · verlopen 410 · al gebruikt 409), het wachtwoord
  *       gewijzigd, het token gebruikt gemarkeerd, en <b>alle</b>
@@ -154,25 +157,51 @@ public class PasswordResetService {
     /**
      * Reset-e-mail via de SMTP-server (dev: Mailpit). Best-effort: het token
      * is al vastgelegd — een SMTP-storing mag het request niet laten mislukken
-     * (de gebruiker kan immers "opnieuw aanvragen").
+     * (de gebruiker kan immers "opnieuw aanvragen"). De e-mail bevat de
+     * reset-link én een QR-code van dezelfde link (v0.1.6 — scannen opent de
+     * deep link in de app).
      */
     private void sendEmailBestEffort(String email, String token) {
         String link = properties.baseUrl() + "/reset-password/" + token;
-        DateTimeFormatter when = DateTimeFormatter.ISO_LOCAL_DATE_TIME
-                .withZone(ZoneOffset.systemDefault());
+        String expiry = DateTimeFormatter.ISO_LOCAL_DATE_TIME
+                .withZone(ZoneOffset.systemDefault())
+                .format(Instant.now().plus(properties.ttl()));
         String body = "We hebben een verzoek ontvangen om je KitchenSync-wachtwoord te resetten.\n\n"
-                + "Volg deze link (geldig tot "
-                + when.format(Instant.now().plus(properties.ttl())) + "):\n"
+                + "Volg deze link (geldig tot " + expiry + "):\n"
                 + link + "\n\n"
+                + "Of scan de QR-code in deze e-mail met je telefooncamera — die opent dezelfde link.\n\n"
                 + "Je bent je hier niet voor aangemeld? Beantwoord deze e-mail dan niet, "
                 + "en is je account veilig zodra je je wachtwoord zelf wijzigt.\n\n"
                 + "— KitchenSync";
+
+        // QR-code (API.md v0.1.6): content = dezelfde reset-link. Best-effort:
+        // een generatiefout mag de e-mail (zonder QR) niet laten mislukken.
+        String qrDataUri = null;
+        try {
+            qrDataUri = "data:image/png;base64," + QrPng.toPngBase64(link);
+        } catch (Exception e) {
+            log.warn("QR-code voor reset-e-mail naar {} kon niet gegenereerd worden: {}",
+                    email, e.getMessage());
+        }
+
         try {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, false, "UTF-8");
             helper.setTo(email);
             helper.setSubject("Wachtwoord resetten — KitchenSync");
+            // Multipart/alternative: plain text + (optioneel) HTML met QR.
             helper.setText(body, false);
+            if (qrDataUri != null) {
+                helper.setText(
+                        "<p>We hebben een verzoek ontvangen om je KitchenSync-wachtwoord te resetten.</p>"
+                                + "<p>Volg deze link (geldig tot " + expiry + "):</p>"
+                                + "<p>" + link + "</p>"
+                                + "<p>…of scan de QR-code met je telefooncamera — die opent dezelfde link:</p>"
+                                + "<p><img src=\"" + qrDataUri + "\" alt=\"QR-code met de resetlink \" width=\"220\" height=\"220\" style=\"max-width:220px;height:auto;\"/></p>"
+                                + "<p>Je bent je hier niet voor aangemeld? Beantwoord deze e-mail dan niet, "
+                                + "en is je account veilig zodra je je wachtwoord zelf wijzigt.</p>"
+                                + "<p>— KitchenSync</p>", true);
+            }
             mailSender.send(message);
         } catch (Exception e) {
             log.warn("Wachtwoord-reset e-mail naar {} kon niet verzonden worden (SMTP): {}",

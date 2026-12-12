@@ -670,3 +670,61 @@ RESOURCE_NOT_FOUND` "Deze link is niet (meer) geldig." (contract) i.p.v.
 401; `GET /auth/households` zonder token → nog steeds 401; `GET
 /auth/password-reset` (zonder suffix) → nog steeds 401 (publiek-match is
 exact prefix+suffix).
+
+---
+
+## Feature 16 — Reset-e-mail met QR-code + token handmatig invoerbaar (API v0.1.6) (2026-12-12)
+
+**AI (OpenCode/Qwen):**
+- **Contract (`docs/API.md`):** §3 `/auth/password-reset/request` vermeldt
+  nu ook de **QR-code** (PNG in de e-mail, content = dezelfde link
+  `{BASE_URL}/reset-password/{token}`) + changelog 0.1.6. API's zelf
+  ongewijzigd (geen route toegevoegd/verwijderd).
+- **auth-service — `util/QrPng` (nieuw):** QR-code als PNG via ZXing
+  `QRCodeWriter` (`core`-artifact, v3.5.3 in `dependencyManagement`) +
+  JDK ImageIO; 320×320, error-correction `M`; `toPng` + `toPngBase64`
+  (best-effort wrapper: `IllegalStateException` op falen). Geen
+  `javase`-artifact nodig (de generator + decodeers zitten in `core`).
+- **auth-service — `PasswordResetService.sendEmailBestEffort`:** e-mail
+  nu `multipart/alternative`: plain-text (zelfde tekst + QR-regel) +
+  optioneel HTML met `<img src="data:image/png;base64,…">` (QR = dezelfde
+  link). QR-falen → log.warn + e-mail wél verstuurd zonder QR
+  (best-effort, SMTP-regel intact).
+- **Frontend — `ResetPasswordPage`:** het **token-veld staat nu altijd**
+  (deep-link: geprefilled én bewerkbaar; handmatig: leeg), direct
+  **onder** de status-/info-balk. `_checkTokenStatus` leest voortaan
+  altijd uit het veld (deep-link = geprefilled, dus één codepad);
+  `_submit` valideert in **beide** modi een niet-lege token.
+  Wachtwoordvelden + reset-knop blijven afgezet tot de ingevulde token
+  de statuscheck doorstaat; een nieuwe token + Enter heropent ze
+  (vóórheen: bij deep-link was de token niet corrigeerbaar).
+- **Tests (auth-service):** `QrPngTest` (2): PNG-magic + 320×320 +
+  terug-decoderen met ZXing `QRCodeReader` → exact de link; base64
+  roundtrip. (De `RGBLuminanceSource(width,height,int[])`-constructor uit
+  `core` gebruiken, niet de `byte[]`-variant die in deze versie ontbreekt.)
+- **Tests (frontend):** 1 deep-link-test aangepast (token-veld nu wél
+  zichtbaar + geprefilled, via `find.descendant` i.p.v. `byType(TextField)`
+  omdat het wachtwoordveld óók een `TextField` is) + 1 nieuwe
+  `v0.1.6`-test (deep-link 409 → token handmatig corrigeren + Enter →
+  status 204 → wachtwoordvelden re-openen, géén confirm vóór invoer).
+- Verificatie: `flutter analyze` 0 issues; `flutter test` **64/64 groen**
+  (was 63, +1). auth-service `mvn verify` **43/43 groen** (was 41, +2).
+- **End-to-end (levende stack):** `docker compose build auth-service` +
+  `up -d`; `POST /auth/password-reset/request` → Mailpit (SQLite
+  `mailbox_data`, zstd-gecomprimeerd) → QR-data-uri uit de e-mail
+  geëxtraheerd (quoted-printable ontsleuteld) → PNG (320×320, magic ok) →
+  terug-decoded met ZXing → **exact dezelfde link** als in dezelfde e-mail
+  (token `M3ObDd…`), match=true.
+
+**Mens:**
+- Instructie: "in de passwoord-reset-mail een QR-code dat de gebruiker kan
+  scannen, bovendien lijkt het mij logisch dat de gebruiker ook het token
+  manueel kan ingeven (onder de infoSnackbar)" — beide wensen; de keuze
+  QR = dezelfde link (deep link) is een interpretatie van de AI.
+
+**Status:** reset-e-mail bevat scandebare QR-code van de reset-link én
+plain-text/link-fallback; reset-scherm toont het (bewerkbare) token-veld
+altijd onder de status-balk zodat een foutieve/afgekapte token corrigeerbaar
+is; wachtwoordvelden blijven afgezet tot de token geldig is; `flutter`
+64/64 + auth-service `mvn verify` 43/43 groen; end-to-end QR=link bevestigd.
+

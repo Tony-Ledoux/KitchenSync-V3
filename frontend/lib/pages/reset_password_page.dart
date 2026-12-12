@@ -16,12 +16,19 @@ import '../widgets/app_text_field.dart';
 /// het scherm direct "nieuw wachtwoord invoeren" (de gewenste UX: "als op de
 /// link geklikt wordt kan de gebruiker onmiddellijk een wachtwoord ingeven").
 ///
-/// [initialToken] == null → handmatige modus: de gebruiker plakt de
-/// token/link zelf in (fallback als de deep link niet doorgeleidt).
+/// [initialToken] == null → handmatige modus: leeg token-veld; de gebruiker
+/// plakt de token/link zelf in (ook de fallback als de deep link niet
+/// doorgeleidt of de token afgekapt is).
 ///
 /// **v0.1.5:** de link wordt eerst geverifieerd (read-only status-endpoint) —
 /// een al-gebruikte of verlopen link toont de fout **vóór**dat de gebruiker
 /// een nieuw wachtwoord intypt (geen wachtwoordvelden, geen submit-knop).
+///
+/// **v0.1.6:** het token-veld staat **altijd** (deep-link: geprefilled en
+/// bewerkbaar; handmatig: leeg), direct **onder** de status-/info-balk —
+/// de gebruiker kan een foutieve token corrigeren én herchecken (Enter)
+/// zonder opnieuw een link aan te vragen. De wachtwoordvelden + reset-knop
+/// openen pas weer zodra de ingevulde token de statuscheck doorstaat.
 ///
 /// Na succes roept het scherm [onDone] aan (app gaat terug naar login;
 /// de user logt in met het nieuwe wachtwoord).
@@ -118,8 +125,11 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
   /// melding (zelfde als bij confirm) → [_tokenInvalid] zet de
   /// wachtwoordvelden af. Een netwerkfout blokkeert niet hard (gebruiker
   /// kan alsnog proberen — confirm faalt dan op dezelfde manier).
+  ///
+  /// v0.1.6: de token komt altijd uit het (bewerkbare) veld — de deep-link
+  /// token is bij start geprefilled, dus dezelfde codepaden voor beide modi.
   Future<void> _checkTokenStatus() async {
-    final token = widget.initialToken ?? _extractToken(_tokenController.text);
+    final token = _extractToken(_tokenController.text);
     if (token == null || token.isEmpty) return;
     setState(() {
       _checkingToken = true;
@@ -159,11 +169,10 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
     if (_tokenInvalid) return;
     final token = _extractToken(_tokenController.text);
     final password = _passwordController.text;
+    // v0.1.6: het token-veld is nu altijd (bewerkbaar) aanwezig → de
+    // token mag in beide modi niet leeg zijn bij submit.
     final errors = <String?>[
-      if (widget.initialToken == null)
-        (token == null || token.isEmpty ? 'Plak de link of token uit de e-mail.' : null)
-      else
-        null,
+      (token == null || token.isEmpty ? 'Plak de link of token uit de e-mail.' : null),
       _validatePassword(password),
       _validateConfirm(_confirmController.text),
     ];
@@ -285,38 +294,43 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
                   ),
                   const SizedBox(height: 32),
 
-                  if (manualMode) ...[
-                    AppTextField(
-                      controller: _tokenController,
-                      label: 'Reset-link of token uit de e-mail',
-                      icon: Icons.link,
-                      hint: 'bijv. http://…/reset-password/…',
-                      textInputAction: TextInputAction.next,
-                      error: _tokenError,
-                      // Enter/Next → link verifiëren (API.md v0.1.5): de fout
-                      // staat dan al vóór invoer van het nieuwe wachtwoord.
-                      onSubmitted: (_) => _checkTokenStatus(),
-                      // Nieuwe token in het veld → eerdere status-fout geldt
-                      // niet meer (de gebruiker past de link aan).
-                      onChanged: (_) => setState(() {
-                        _tokenInvalid = false;
-                        _statusError = null;
-                        _tokenError = null;
-                      }),
-                    ),
-                    const SizedBox(height: 16),
-                  ],
-
                   // Statusfout (v0.1.5: al gebruikt/verlopen/onbekend, óf
-                  // gateway niet bereikbaar) — Nederlandse API-melding.
+                  // gateway niet bereikbaar) — Nederlandse API-melding,
+                  // **boven** het token-veld (v0.1.6: de gebruiker corrigeert
+                  // de token direct daaronder).
                   if (_statusError != null) ...[
                     _errorBox(_statusError!),
                     const SizedBox(height: 16),
                   ],
 
+                  // Token-veld (v0.1.6): **altijd** zichtbaar — deep-link:
+                  // geprefilled én bewerkbaar, handmatig: leeg. Enter →
+                  // statuscheck; een nieuwe token zet eerdere fouten te niet.
+                  AppTextField(
+                    controller: _tokenController,
+                    label: 'Reset-link of token uit de e-mail',
+                    icon: Icons.link,
+                    hint: 'bijv. http://…/reset-password/…',
+                    textInputAction: TextInputAction.next,
+                    error: _tokenError,
+                    // Enter/Next → link verifiëren (API.md v0.1.5): de fout
+                    // staat dan al vóór invoer van het nieuwe wachtwoord.
+                    onSubmitted: (_) => _checkTokenStatus(),
+                    // Nieuwe token in het veld → eerdere status-fout geldt
+                    // niet meer (de gebruiker past de link/token aan).
+                    onChanged: (_) => setState(() {
+                      _tokenInvalid = false;
+                      _statusError = null;
+                      _tokenError = null;
+                    }),
+                  ),
+                  const SizedBox(height: 16),
+
                   if (_tokenInvalid) ...[
                     // Ongeldige link: géén wachtwoordvelden en géén
                     // reset-knop — de fout is vóór invoer van credentials.
+                    // Het token-veld staat erboven: een nieuwe token invoeren
+                    // + Enter heropent de wachtwoordvelden (v0.1.6).
                     AppButton(
                       label: 'Terug naar inloggen',
                       icon: Icons.login,
