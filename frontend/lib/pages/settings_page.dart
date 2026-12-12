@@ -9,6 +9,7 @@ import '../data/app_theme.dart';
 import '../models/user.dart';
 import '../services/auth_service.dart';
 import '../widgets/app_avatar.dart';
+import '../widgets/app_snackbar.dart';
 import '../widgets/app_text_field.dart';
 import '../widgets/settings_section.dart';
 
@@ -40,14 +41,7 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _loggingOut = false;
 
   void _notYet(String what) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text('"$what" komt in een volgend onderdeel.'),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+    AppSnackbar.showError(context, '"$what" komt in een volgend onderdeel.');
   }
 
   Future<void> _editServerUrl() async {
@@ -124,78 +118,47 @@ class _SettingsPageState extends State<SettingsPage> {
   /// lokale validatie (min. 8 tekens, overeenkomst), API-fout (bv. 401
   /// "Het oude wachtwoord is onjuist.") direct in de dialoog tonen.
   Future<void> _changePassword() async {
-    final messenger = ScaffoldMessenger.of(context);
     final ok = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => _ChangePasswordDialog(auth: widget.auth),
     );
     if (ok != true || !mounted) return;
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        const SnackBar(
-          content: Text('Wachtwoord gewijzigd.'),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+    AppSnackbar.showSuccess(context, 'Wachtwoord gewijzigd.');
   }
 
   Future<void> _logout() async {
     setState(() => _loggingOut = true);
     try {
       await widget.auth.logout();
-      // Sessie is gewist — MyApp navigeert via SessionState terug naar login.
+      // Sessie is gewist — MyApp navigeert via SessionState terug naar login;
+      // de snackbar is app-breed (ScaffoldMessenger) en blijft dus zichtbaar.
+      if (!mounted) return;
+      AppSnackbar.showSuccess(context, 'Succesvol afgemeld.');
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() => _loggingOut = false);
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text('Uitloggen mislukte: ${e.message}'),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+      AppSnackbar.showError(context, 'Uitloggen mislukte: ${e.message}');
     } catch (_) {
       if (!mounted) return;
       setState(() => _loggingOut = false);
+      AppSnackbar.showError(context, 'Uitloggen mislukte. Probeer het opnieuw.');
     }
   }
 
   /// `POST /auth/switch` (API.md §3): nieuwe token-pair voor het gekozen
   /// huishouden — de sessie update en de app toont het nieuwe context.
   Future<void> _switchHousehold(Household household) async {
-    final messenger = ScaffoldMessenger.of(context);
     try {
       await widget.auth.switchHousehold(household.id);
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text('Huishouden gewisseld naar "${household.name}".'),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+      if (!mounted) return;
+      AppSnackbar.showSuccess(
+          context, 'Huishouden gewisseld naar "${household.name}".');
     } on ApiException catch (e) {
       if (!mounted) return;
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text('Wisselen mislukte: ${e.message}'),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+      AppSnackbar.showError(context, 'Wisselen mislukte: ${e.message}');
     } catch (_) {
       if (!mounted) return;
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(
-            content: Text('Wisselen mislukte. Probeer het opnieuw.'),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+      AppSnackbar.showError(context, 'Wisselen mislukte. Probeer het opnieuw.');
     }
   }
 

@@ -157,6 +157,8 @@ void main() {
     // POST /auth/logout is verstuurd én terug op het login-scherm.
     expect(calls, contains('POST /auth/logout'));
     expect(find.text('Welkom terug'), findsOneWidget);
+    // Groene succes-snackbar (blijft over het nieuwe scherm heen zichtbaar).
+    expect(find.text('Succesvol afgemeld.'), findsOneWidget);
   });
 
   testWidgets(

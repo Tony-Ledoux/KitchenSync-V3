@@ -456,7 +456,38 @@ end-to-end via de gateway.
   vanaf settings" — bestaand contract-endpoint, alleen de UI-flow miste.
 - Instructie: "je wachtwoord wijzigen in hetzelfde wachtwoord is nutteloos"
   → gelijkheid nieuw=oud expliciet geweigerd (frontend + backend + contract).
+- Instructie: "refactor de snackbar naar een functie, rood voor fouten,
+  groen voor succes; bij succesvol afmelden een groene snackbar
+  'successvol afgemeld'" → `AppSnackbar` (zie Feature 12).
 
 **Status:** `flutter analyze` geen issues; `flutter test` 40/40 groen;
 auth-service `mvn verify` 28/28 groen; wachtwoordwijziging werkt end-to-end
 (frontend → gateway → auth-service), inclusief de gelijkheidscheck.
+
+---
+
+## Feature 12 — AppSnackbar: centrale snackbar-helper (groen/rood) (2026-12-12)
+
+**AI (OpenCode/Qwen):**
+- **`lib/widgets/app_snackbar.dart`** (nieuw): `AppSnackbar.showSuccess(...)`
+  en `AppSnackbar.showError(...)` — de enige plek voor app-brede meldingen.
+  Groen = succes (vaste tint `#2E7D32`, bewust thema-onafhankelijk), rood =
+  fout (themakleur `errorContainer` + `onErrorContainer`-tekst); icoon
+  (check/fout), afgeronde floating-stijl, duur per type (3 s / 5 s,
+  customiseerbaar via `duration`), één tegelijk (nieuwe verdringt de oude).
+- **`settings_page.dart`:** alle vijf de inline `ScaffoldMessenger`-blokken
+  vervangen door helper-calls. Nieuw gedrag: **succesvol afmelden toont nu
+  een groene "Succesvol afgemeld."** (de messenger zit op MaterialApp-niveau,
+  dus de melding blijft zichtbaar na de navigatie terug naar login);
+  foutpaden (uitloggen/wisselen mislukt) gebruiken `showError`.
+- **Tests:** `test/app_snackbar_test.dart` (nieuw: groene kleur + check-icoon,
+  themerrood + fout-icoon, verdringing van een eerdere snackbar);
+  logout-widgettest extended met `Succesvol afgemeld.`-assertie.
+- Verificatie: `flutter analyze` 0 issues; `flutter test` **43/43 groen**.
+
+**Mens:**
+- Instructie: snackbar naar één functie, rood = fout / groen = succes,
+  met "successvol afgemeld" als voorbeeldmelding bij succesvolle logout.
+
+**Status:** `flutter analyze` geen issues; `flutter test` 43/43 groen;
+alle pagina's melden via `AppSnackbar.showSuccess/showError`.
