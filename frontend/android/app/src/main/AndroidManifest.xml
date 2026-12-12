@@ -24,6 +24,28 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- Wachtwoord-reset deep link (API.md v0.1.4):
+                 {BASE_URL}/reset-password/{token}. De app leest de
+                 token uit de path (host-agnostisch). Matcht de dev-default
+                 (http://localhost); pas android:host aan als je
+                 BASE_URL op een andere host zet (of gebruik de
+                 handmatige token-invoer op het reset-scherm). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="http"/>
+                <data android:host="localhost"/>
+                <data android:pathPrefix="/reset-password/"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="kitchensync"/>
+                <data android:host="reset"/>
+                <data android:pathPrefix="/reset-password/"/>
+            </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->

@@ -53,7 +53,9 @@ services:
       JWT_PRIVATE_KEY_FILE: /keys/private.pem
       MAIL_HOST: mailpit
       MAIL_PORT: 1025
-      INVITE_BASE_URL: ${INVITE_BASE_URL:-http://localhost:3000}
+      # Één gezamenlijke base-URL voor alle app-links in mails
+      # (uitnodigingen + wachtwoord-reset).
+      BASE_URL: ${BASE_URL:-http://localhost:3000}
     volumes:
       - ./keys:/keys:ro
     depends_on:

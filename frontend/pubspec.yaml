@@ -40,6 +40,9 @@ dependencies:
   shared_preferences: ^2.3.0
   # Tokens (access + refresh) in de OS-safe opslag — niet in SharedPreferences
   flutter_secure_storage: ^11.2.0
+  # Deep links (wachtwoord-reset, API.md v0.1.4): link uit de reset-e-mail
+  # opent de app rechtstreeks op het reset-scherm (Android/iOS).
+  app_links: ^6.4.0
 
 dev_dependencies:
   flutter_test:

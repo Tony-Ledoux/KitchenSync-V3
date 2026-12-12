@@ -35,4 +35,15 @@ public interface RefreshSessionRepository extends JpaRepository<RefreshSession, 
     @Modifying
     @Query("delete from RefreshSession s where s.householdId = :householdId")
     void deleteByHouseholdId(@Param("householdId") String householdId);
+
+    /**
+     * Wachtwoord-reset (API.md v0.1.4): **alle** sessies van deze user —
+     * elk huishouden + de setup-sessie. {@code REQUIRES_NEW} zoals de
+     * reuse-detectie: de invalidering commit onafhankelijk van de
+     * omvattende transactie van de aanroeper.
+     */
+    @Modifying
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Query("delete from RefreshSession s where s.userId = :userId")
+    void deleteAllByUserId(@Param("userId") String userId);
 }

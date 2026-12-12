@@ -17,6 +17,11 @@ de claims die hier worden uitgereikt.
 - `DELETE /auth/households/{id}/members/{userId}`
 - `POST /auth/households/{id}/transfer-owner` · `DELETE /auth/households/{id}`
 - `POST /auth/invitations/accept`
+- `POST /auth/password-reset/request` · `POST /auth/password-reset/confirm`
+  (publiek, v0.1.4: `request` = `{email}` → altijd `202` (anti-lek) + reset-mail
+  met link `{BASE_URL}/reset-password/{token}` (TTL 1 u, alleen SHA-256-hash
+  in de DB); `confirm` = `{token, newPassword}` → `204`, token eenmalig,
+  **alle** refresh-sessies van de user ingetrokken)
 - `GET/POST /auth/households/{id}/children` · `PATCH/DELETE .../children/{childId}`
 - `POST /auth/refresh` — **intern** (alleen door de gateway aangeroepen)
 
@@ -46,8 +51,9 @@ docker compose up --build
 | `ACCESS_TOKEN_TTL` | `PT15M` | Levensduur access token |
 | `REFRESH_TOKEN_TTL` | `P7D` | Levensduur refresh token |
 | `MAIL_HOST` / `MAIL_PORT` | `localhost` / `1025` | SMTP (Mailpit) |
-| `INVITE_BASE_URL` | `http://localhost:3000` | Base-URL in uitnodigingslinks |
+| `BASE_URL` | `http://localhost:3000` | Één gezamenlijke base-URL voor alle app-links in mails (uitnodigingslinks + resetmail-links `{BASE_URL}/reset-password/{token}`) — vervangt de oude `INVITE_BASE_URL` |
 | `INVITATION_TTL` | `PT72H` | Levensduur uitnodiging |
+| `RESET_TTL` | `PT1H` | Levensduur wachtwoord-reset token (v0.1.4) |
 | `CASCADE_BASE_URLS` | — | Base-URL's zusterservices voor cascade-delete (bijv. `http://localhost:8082`) |
 
 ## Secrets

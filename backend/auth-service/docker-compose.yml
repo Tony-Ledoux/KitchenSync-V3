@@ -17,7 +17,7 @@ services:
       JWT_PRIVATE_KEY_FILE: /keys/private.pem
       MAIL_HOST: mailpit
       MAIL_PORT: 1025
-      INVITE_BASE_URL: ${INVITE_BASE_URL:-http://localhost:3000}
+      BASE_URL: ${BASE_URL:-http://localhost:3000}
     volumes:
       # gedeelde dev-keys uit infra/keys (java scripts/GenerateKeys.java)
       - ../../infra/keys:/keys:ro

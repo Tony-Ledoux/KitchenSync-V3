@@ -33,7 +33,8 @@ import java.util.Set;
  * </ol>
  *
  * <p>Unsecure (zonder token): {@code POST /auth/register}, {@code POST /auth/login},
- * {@code POST /auth/invitations/accept} en {@code /actuator/**} (healthchecks).
+ * {@code POST /auth/invitations/accept}, {@code POST /auth/password-reset/request},
+ * {@code POST /auth/password-reset/confirm} en {@code /actuator/**} (healthchecks).
  * Services zien <b>nooit</b> {@code Authorization} of de refresh-token
  * (AGENTS.md: token-strippen).
  */
@@ -44,7 +45,9 @@ public class AuthWebFilter implements WebFilter {
     private static final Set<String> PUBLIC_POST_PATHS = Set.of(
             "/auth/register",
             "/auth/login",
-            "/auth/invitations/accept");
+            "/auth/invitations/accept",
+            "/auth/password-reset/request",
+            "/auth/password-reset/confirm");
 
     private final JwtVerifier verifier;
     private final RefreshClient refreshClient;

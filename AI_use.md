@@ -497,3 +497,79 @@ auth-service `mvn verify` 28/28 groen; wachtwoordwijziging werkt end-to-end
 
 **Status:** `flutter analyze` geen issues; `flutter test` 45/45 groen;
 alle meldingen via `AppSnackbar.show{Success,Error,Warning,Info}`.
+
+---
+
+## Feature 13 — Wachtwoord vergeten flow (API v0.1.4) (2026-12-12)
+
+**AI (OpenCode/Qwen):**
+- **Contract eerst (`docs/API.md` v0.1.3 → v0.1.4):** §3 uitbreidingsregels
+  `POST /auth/password-reset/request` (publiek; `{email}` → **altijd** `202` +
+  dezelfde `message`, anti-lek; bij bekend adres: 256-bit token, TTL 1 u,
+  **alleen de SHA-256-hash** in de DB, e-mail via Mailpit met link
+  `{BASE_URL}/reset-password/{token}`; max 1 actief token per user) en
+  `POST /auth/password-reset/confirm` (publiek; `{token, newPassword}` → `204`;
+  onbekend `404` · verlopen `410 GONE` · al gebruikt `409 CONFLICT` · wachtwoord
+  <8 `400`; succes = nieuw wachtwoord actief, token eenmalig, **alle**
+  refresh-sessies van de user ingetrokken). Gateway: beide routes publiek in
+  de unsecure-lijst. Changelog-entry.
+- **auth-service:** `PasswordResetToken` (entity) + `PasswordResetTokenRepository`
+  (zoek-op-hash, vervangen van oude actieve, gebruiksmarking) +
+  `PasswordResetProperties` (`RESET_TTL`; base-URL = gezamenlijke `BASE_URL`) +
+  `PasswordResetService` (`request`/`confirm`; e-mail **best-effort** —
+  SMTP-storing laat het request niet mislukken, zoals uitnodigingen;
+  `CreatedReset`-return voor tests) + `RequestPasswordResetRequest`/
+  `ConfirmPasswordResetRequest` + `PasswordResetController`.
+  `RefreshSessionService.revokeAllForUser` +
+  `RefreshSessionRepository.deleteAllByUserId` (REQUIRES_NEW-transactie zodat
+  de intrekking overleeft bij een latere uitneming). `PasswordResetIntegrationTest`
+  (8 tests: anti-lek 202 voor onbekend én bekend, hash in DB niet plaintext,
+  vervangen van oude actieve, confirm-succes + sessie-intrekking, 404/410/409/400,
+  eenmalige token).
+- **api-gateway:** de 2 publieke POST-routes in `AuthWebFilter.PUBLIC_POST_PATHS`
+  + javadoc; `AuthFlowGatewayTest.publicRoutesAreForwardedWithoutToken`
+  uitgebreid met beide routes (zonder token doorgestuurd, géén Authorization).
+- **frontend:** `lib/data/reset_link.dart` (`ResetLink`, ChangeNotifier:
+  token open/clear) + `lib/pages/reset_password_page.dart` (deep-link token →
+  direct "nieuw wachtwoord invoeren"; `initialToken == null` → handmatige modus
+  met link/token-veld; `_extractToken` parseert de laatste path-segment na
+  `/reset-password/` óf een losse token; validatie; `onDone` na succes) +
+  `_ForgotPasswordDialog` in `login_page.dart` ("Wachtwoord vergeten?" →
+  e-mail → `request` → "check je inbox"-state; anti-lek = altijd dezelfde
+  bevestiging) + deep-link-init in `main.dart` (web: `Uri.base`; Android:
+  `app_links` initial + lopende intenten; host-agnostisch parsen +
+  `?token=`-fallback) + `AuthService.requestPasswordReset`/`confirmPasswordReset`
+  + Android `intent-filters` (host=localhost + `kitchensync`-scheme) +
+  `app_links ^6.4.0` in pubspec.
+- **Tests:** 3 service-tests in `test/api_client_test.dart` (request-body
+  `{email}`; confirm-body `{token, newPassword}`; 410 → `ApiException` met de
+  Nederlandse fout) + 10 widget-tests in `test/widget_test.dart` (dialoog open +
+  prefill + ongeldige e-mail → validatiefout/géén call + geldig → POST +
+  "check je inbox"; reset-scherm deep-link: géén token-veld, lege submit →
+  fouten, 204 → snackbar + terug naar login, 410/409 → API-fout + scherm open;
+  handmatige modus: volledige link → afgeleide token in de body, 204 → snackbar
+  + onDone, lege submit → token-fout).
+- **Bugfix (widget-test "volledige link plakken" onthulde):**
+  `ResetPasswordPage._submit` zette `_submitting` niet terug na succes — de
+  knop zou vastspinnen als `onDone` de pagina niet weghaalt (en
+  `pumpAndSettle` in tests eindeloos animatie-filters). Nu `setState`
+  vóór `onDone`.
+- Verificatie: `flutter analyze` 0 issues; `flutter test` **58/58 groen**;
+  auth-service `mvn verify` **36/36 groen**; api-gateway `mvn verify` groen.
+
+**Mens:**
+- Instructie: "wachtwoord vergeten flow met e-mail + tijdelijke link/token,
+  **niet onthullen of het e-mailadres bestaat**" → anti-lek contract (altijd
+  `202` +zelfde message) + dialoog die na verzenden altijd "check je inbox" toont.
+- Instructie: "als op de link geklikt wordt kan de gebruiker
+  **onmiddellijk een wachtwoord ingeven**" → deep-link opent direct het
+  reset-scherm met de token prefilled (geen tussen-scherm).
+- Instructie: "Dit mag 1 gezamelijke baseURL worden" → de aparte
+  `RESET_BASE_URL` + `INVITE_BASE_URL` samengevoegd tot één `BASE_URL`
+  (alle app-links in mails: uitnodigingen + reset) in yml, compose, `.env`,
+  README en contract.
+- Scope-keuze: **Web + Android** (web via URL, Android via intent; iOS nog niet).
+
+**Status:** `flutter analyze` geen issues; `flutter test` 58/58 groen;
+auth-service `mvn verify` 36/36 groen; api-gateway `mvn verify` groen;
+wachtwoord-reset-flow compleet (contract + backend + gateway + frontend + tests).

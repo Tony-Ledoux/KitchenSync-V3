@@ -8,7 +8,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 @Configuration
-@EnableConfigurationProperties({AuthJwtProperties.class, InvitationProperties.class, CascadeProperties.class})
+@EnableConfigurationProperties({AuthJwtProperties.class, InvitationProperties.class,
+        PasswordResetProperties.class, CascadeProperties.class})
 public class AuthConfig {
 
     @Bean

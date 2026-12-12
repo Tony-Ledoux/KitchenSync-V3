@@ -1,6 +1,6 @@
 # KitchenSync API-contract
 
-Versie: **0.1.3** (scaffold — definitief na stap 2) · Datum: 2026-12-11
+Versie: **0.1.4** (scaffold — definitief na stap 2) · Datum: 2026-12-12
 Dit document is het **enkele bron van waarheid** voor de API. Frontend (Flutter) en backend
 bouwen beide hierop; wijzigingen alleen via dit bestand + changelog onderaan.
 
@@ -120,6 +120,18 @@ Gateway-gedrag (per request, in deze volgorde):
 | POST | `/auth/me/password` | (auth) `{oldPassword, newPassword}` wachtwoord wijzigen. `400` `VALIDATION_ERROR` als nieuw = oud (zinloze wijziging). |
 | GET | `/auth/households` | (auth) Huishoudens waarin de user lid is: `[{householdId, name, role, isCurrent}]` (lijst kan **leeg** zijn in de setup-fase; `isCurrent` is `false` als er geen actief huishouden is). |
 | POST | `/auth/switch` | (auth) `{householdId}` → **nieuwe** token-pair voor dat huishouden (lidmaatschap vereist). Werk zowel vanuit een setup-sessie (kiezen uit meerdere) als vanuit een huishoudensgebonden sessie (terugschakelen). |
+
+### Wachtwoord vergeten (e-mailflow)
+
+> Beveiliging: de response van `/request` is **altijd identiek** — de server
+> onthult nooit of het e-mailadres bestaat. Een reset-token is eenmalig,
+> verlopen (TTL 1 uur) of gebruikt, en een succesvolle reset trekt **alle**
+> sessies van de user in (op alle apparaten moet opnieuw ingelogd worden).
+
+| Methode | Path | Omschrijving |
+|---|---|---|
+| POST | `/auth/password-reset/request` | (publiek) `{email}` → altijd `202` met dezelfde `message` (anti-lek). Alleen **als het adres bekend is**: reset-token (256-bit, TTL 1 uur, alleen de SHA-256-hash wordt opgeslagen; een nieuw request vervangt het vorige) + e-mail via Mailpit met de link `{BASE_URL}/reset-password/{token}`. SMTP-falen laat het request niet mislukken (best-effort, zoals uitnodigingen). |
+| POST | `/auth/password-reset/confirm` | (publiek) `{token, newPassword}` → `204`. Regels: onbekend token → `404` · verlopen → `410 GONE` · al gebruikt → `409 CONFLICT` · wachtwoord <8 tekens → `400 VALIDATION_ERROR`. Succes = nieuw wachtwoord actief, token gebruikt, **alle refresh-sessies van de user ingetrokken**. De app logt daarna in met het nieuwe wachtwoord. |
 
 ### Huishouden & lidmaatschap
 
@@ -307,7 +319,8 @@ een recept zonder naam/ingredienten → `422 LLM_OUTPUT_INVALID` ("Het model lev
 - Routes: `/auth/** → auth:8081`, `/recipes/** → recipe:8082`, `/planning/** → planning:8083`,
   `/stock/** → stock:8084`, `/files/** → file:8085`, `/ai/** → ai:8086`.
 - Unsecure routes (zonder token): `POST /auth/register`, `POST /auth/login`,
-  `POST /auth/invitations/accept`. Alles anders vereist een geldige sessie.
+  `POST /auth/invitations/accept`, `POST /auth/password-reset/request`,
+  `POST /auth/password-reset/confirm`. Alles anders vereist een geldige sessie.
 - **Rate limiting**: in-memory fixed window, default **120 req/min per user** (fallback per IP),
   header `X-RateLimit-Remaining`; `429 + Retry-After` bij overschrijding.
   (Bewuste keuze: geen Redis — één gateway-instance in deze deploy.)
@@ -345,6 +358,16 @@ Client: bij `401` → sessie verlopen → login-scherm. Bij stream-herstel: eers
 
 ## Changelog
 
+- **0.1.4** (2026-12-12) — **Wachtwoord vergeten (e-mailflow).** Nieuw
+  `POST /auth/password-reset/request` (publiek; `{email}` → altijd `202`,
+  dezelfde `message` — anti-lek; bij bekend adres: token TTL 1 uur,
+  alleen SHA-256-hash opgeslagen, e-mail via Mailpit met link
+  `{BASE_URL}/reset-password/{token}`) en
+  `POST /auth/password-reset/confirm` (publiek; `{token, newPassword}` →
+  `204`; 404 onbekend · 410 verlopen · 409 al gebruikt · 400 wachtwoord-regels;
+  succes = nieuw wachtwoord + token gebruikt + **alle** refresh-sessies van de
+  user ingetrokken). Gateway: beide routes unsecure. Config: `RESET_TTL`
+  (default `PT1H`) + `BASE_URL` (default `http://localhost:3000`; dezelfde gezamenlijke base-URL
 - **0.1.3** (2026-12-11) — Login-flow met **setup-sessies**: `POST /auth/login` geeft bij
   **0 of 2+** huishoudens tokens **zonder** `householdId`/`householdRole`-claims
   (met exact 1 direct een huishoudensgebonden sessie); de app kiest daarna: aanmaken

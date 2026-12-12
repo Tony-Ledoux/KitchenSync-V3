@@ -97,6 +97,25 @@ class AuthService {
     return result;
   }
 
+  // ── Wachtwoord vergeten (API.md §3, v0.1.4 — publiek) ─────────────────
+
+  /// `POST /auth/password-reset/request` — altijd hetzelfde antwoord
+  /// (anti-lek: de server onthult nooit of het adres bestaat). Alleen bij
+  /// een bekend adres wordt er een e-mail met een reset-link gestuurd.
+  Future<void> requestPasswordReset(String email) async {
+    await _api.call('POST', '/auth/password-reset/request',
+        body: {'email': email});
+  }
+
+  /// `POST /auth/password-reset/confirm` — de éénmalige link bevestigt het
+  /// nieuwe wachtwoord (`204`). Fouten: `404` onbekend · `410` verlopen ·
+  /// `409` al gebruikt (allemaal als [ApiException] met de Nederlandse
+  /// melding). De app toont daarna het loginscherm.
+  Future<void> confirmPasswordReset(String token, String newPassword) async {
+    await _api.call('POST', '/auth/password-reset/confirm',
+        body: {'token': token, 'newPassword': newPassword});
+  }
+
   // ── Authenticated (tokens via ApiClient) ─────────────────────────────
 
   /// `GET /auth/me` — profiel van de actieve user.

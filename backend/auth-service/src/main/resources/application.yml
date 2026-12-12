@@ -34,8 +34,12 @@ auth:
     private-key-file: ${JWT_PRIVATE_KEY_FILE:}
   invitation:
     ttl: ${INVITATION_TTL:PT72H}
-    # Base URL used in invitation e-mail links (tunnel URL for the demo)
-    base-url: ${INVITE_BASE_URL:http://localhost:3000}
+    # Één gezamenlijke base-URL voor alle app-links in mails
+    # (uitnodigingen + wachtwoord-reset).
+    base-url: ${BASE_URL:http://localhost:3000}
+  password-reset:
+    ttl: ${RESET_TTL:PT1H}
+    base-url: ${BASE_URL:http://localhost:3000}
 
 management:
   endpoints:

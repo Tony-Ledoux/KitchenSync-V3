@@ -1,0 +1,283 @@
+import 'package:flutter/material.dart';
+
+import '../data/api_exception.dart';
+import '../services/auth_service.dart';
+import '../widgets/app_button.dart';
+import '../widgets/app_logo.dart';
+import '../widgets/app_snackbar.dart';
+import '../widgets/app_text_field.dart';
+
+/// Wachtwoord-reset-scherm (API.md §3, v0.1.4).
+///
+/// Bereikt via de link uit de reset-e-mail: web opent deze URL, Android
+/// ontvangt een intent — in beide gevallen is [initialToken] gevuld en toont
+/// het scherm direct "nieuw wachtwoord invoeren" (de gewenste UX: "als op de
+/// link geklikt wordt kan de gebruiker onmiddellijk een wachtwoord ingeven").
+///
+/// [initialToken] == null → handmatige modus: de gebruiker plakt de
+/// token/link zelf in (fallback als de deep link niet doorgeleidt).
+///
+/// Na succes roept het scherm [onDone] aan (app gaat terug naar login;
+/// de user logt in met het nieuwe wachtwoord).
+class ResetPasswordPage extends StatefulWidget {
+  const ResetPasswordPage({
+    super.key,
+    required this.auth,
+    this.initialToken,
+    required this.onDone,
+  });
+
+  final AuthService auth;
+  final String? initialToken;
+
+  /// Wordt aangeroepen na succes (→ loginscherm) of annuleren.
+  final VoidCallback onDone;
+
+  @override
+  State<ResetPasswordPage> createState() => _ResetPasswordPageState();
+}
+
+class _ResetPasswordPageState extends State<ResetPasswordPage> {
+  final _tokenController = TextEditingController();
+  final _passwordController = TextEditingController();
+  final _confirmController = TextEditingController();
+
+  bool _obscure = true;
+  bool _submitting = false;
+
+  String? _tokenError;
+  String? _passwordError;
+  String? _confirmError;
+  String? _formError;
+
+  @override
+  void initState() {
+    super.initState();
+    // De deep-link token prefilled (handmatige modus = leeg veld).
+    _tokenController.text = widget.initialToken ?? '';
+  }
+
+  @override
+  void dispose() {
+    _tokenController.dispose();
+    _passwordController.dispose();
+    _confirmController.dispose();
+    super.dispose();
+  }
+
+  String? _validatePassword(String? value) {
+    final pw = value ?? '';
+    if (pw.isEmpty) return 'Wachtwoord is verplicht.';
+    if (pw.length < 8) return 'Wachtwoord moet minstens 8 tekens zijn.';
+    return null;
+  }
+
+  String? _validateConfirm(String? value) {
+    final confirm = value ?? '';
+    if (confirm.isEmpty) return 'Herhaal het wachtwoord.';
+    if (confirm != _passwordController.text) {
+      return 'Wachtwoorden komen niet overeen.';
+    }
+    return null;
+  }
+
+  /// De token is de laaste path-segment: {base}/reset-password/{token}.
+  /// Werkt of de gebruiker nu de volledige link of alleen de token plakt.
+  String? _extractToken(String raw) {
+    final value = raw.trim();
+    if (value.isEmpty) return null;
+    final index = value.lastIndexOf('/reset-password/');
+    if (index >= 0) {
+      final tail = value.substring(index + '/reset-password/'.length);
+      final slash = tail.lastIndexOf('/');
+      return (slash >= 0 ? tail.substring(slash + 1) : tail).trim();
+    }
+    return value;
+  }
+
+  Future<void> _submit() async {
+    final token = _extractToken(_tokenController.text);
+    final password = _passwordController.text;
+    final errors = <String?>[
+      if (widget.initialToken == null)
+        (token == null || token.isEmpty ? 'Plak de link of token uit de e-mail.' : null)
+      else
+        null,
+      _validatePassword(password),
+      _validateConfirm(_confirmController.text),
+    ];
+    if (errors.any((e) => e != null)) {
+      setState(() {
+        _tokenError = errors.first;
+        _passwordError = _validatePassword(password);
+        _confirmError = _validateConfirm(_confirmController.text);
+        _formError = null;
+      });
+      return;
+    }
+
+    setState(() {
+      _formError = null;
+      _submitting = true;
+    });
+
+    try {
+      await widget.auth.confirmPasswordReset(token!, password);
+      if (!mounted) return;
+      // Laadstatus opheffen vóór onDone (knop mag niet vastspinnen).
+      setState(() => _submitting = false);
+      AppSnackbar.showSuccess(
+        context,
+        'Wachtwoord gewijzigd — log in met je nieuwe wachtwoord.',
+      );
+      widget.onDone();
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          _formError = e.message;
+          _submitting = false;
+        });
+      }
+    } on NetworkException {
+      if (mounted) {
+        setState(() {
+          _formError =
+              'Gateway niet bereikbaar — check de server-URL in de instellingen (⚙).';
+          _submitting = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _formError = 'Iets ging mis. Probeer het opnieuw.';
+          _submitting = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final manualMode = widget.initialToken == null;
+
+    return Scaffold(
+      appBar: manualMode
+          ? AppBar(
+              title: const Text('Wachtwoord resetten'),
+              leading: IconButton(
+                icon: const Icon(Icons.arrow_back),
+                onPressed: _submitting ? null : widget.onDone,
+              ),
+            )
+          : null,
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const AppLogo(showName: true),
+                  const SizedBox(height: 16),
+                  Text(
+                    'Kies een nieuw wachtwoord',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.headlineSmall,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Je huidige wachtwoord wordt vervangen. Na het resetten '
+                    'log je in met je nieuwe wachtwoord.',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                  const SizedBox(height: 32),
+
+                  if (manualMode) ...[
+                    AppTextField(
+                      controller: _tokenController,
+                      label: 'Reset-link of token uit de e-mail',
+                      icon: Icons.link,
+                      hint: 'bijv. http://…/reset-password/…',
+                      textInputAction: TextInputAction.next,
+                      error: _tokenError,
+                      onSubmitted: (_) =>
+                          setState(() => _tokenError = null),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
+
+                  AppTextField(
+                    controller: _passwordController,
+                    label: 'Nieuw wachtwoord',
+                    icon: Icons.lock_outline,
+                    obscure: _obscure,
+                    suffixIcon: _obscure
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                    onSuffixIconTap: () => setState(() => _obscure = !_obscure),
+                    textInputAction: TextInputAction.next,
+                    autofillHints: const ['new-password'],
+                    error: _passwordError,
+                    onSubmitted: (_) =>
+                        setState(() => _passwordError = _validatePassword(_passwordController.text)),
+                  ),
+                  const SizedBox(height: 16),
+                  AppTextField(
+                    controller: _confirmController,
+                    label: 'Herhaal nieuw wachtwoord',
+                    icon: Icons.lock_reset,
+                    obscure: true,
+                    textInputAction: TextInputAction.done,
+                    autofillHints: const ['new-password'],
+                    error: _confirmError,
+                    onSubmitted: (_) =>
+                        setState(() => _confirmError = _validateConfirm(_confirmController.text)),
+                  ),
+
+                  if (_formError != null) ...[
+                    const SizedBox(height: 16),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.errorContainer,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(Icons.error_outline,
+                              color: theme.colorScheme.onErrorContainer),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              _formError!,
+                              style: theme.textTheme.bodyMedium
+                                  ?.copyWith(
+                                      color: theme.colorScheme.onErrorContainer),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 24),
+
+                  AppButton(
+                    label: 'Wachtwoord resetten',
+                    icon: Icons.save,
+                    loading: _submitting,
+                    onPressed: _submitting ? null : _submit,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

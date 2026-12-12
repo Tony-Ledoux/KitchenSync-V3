@@ -114,6 +114,16 @@ public class RefreshSessionService {
         sessions.deleteSetupSessionsByUserId(userId);
     }
 
+    /**
+     * Wachtwoord-reset (API.md v0.1.4): het wachtwoord is bekend aan een
+     * ander — **alle** sessies van de user (elk huishouden + setup) intrekken,
+     * zodat op elk apparaat opnieuw ingelogd moet worden.
+     */
+    @Transactional
+    public void revokeAllForUser(String userId) {
+        sessions.deleteAllByUserId(userId);
+    }
+
     static String sha256Hex(String token) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");

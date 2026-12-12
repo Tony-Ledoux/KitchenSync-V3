@@ -465,6 +465,59 @@ void main() {
     });
   });
 
+  group('AuthService.passwordReset (API.md §3 v0.1.4)', () {
+    AuthService authFor(http.Client client) =>
+        AuthService(ApiClient(client: client, store: _store()),
+            session: SessionState());
+
+    test('request → POST /auth/password-reset/request met {email}', () async {
+      Map<String, dynamic>? seenBody;
+      final client = MockClient((request) async {
+        seenBody = jsonDecode(request.body) as Map<String, dynamic>;
+        return _json(202, {
+          'message': 'Als dit e-mailadres aan een account is gekoppeld, …',
+        });
+      });
+      final auth = authFor(client);
+
+      await auth.requestPasswordReset('tonyl@voorbeeld.be');
+
+      expect(seenBody, {'email': 'tonyl@voorbeeld.be'});
+    });
+
+    test('confirm → POST /auth/password-reset/confirm met {token, newPassword}',
+            () async {
+      Map<String, dynamic>? seenBody;
+      final client = MockClient((request) async {
+        seenBody = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response('', 204);
+      });
+      final auth = authFor(client);
+
+      await auth.confirmPasswordReset('token123', 'nieuwWachtwoord1');
+
+      expect(seenBody, {
+        'token': 'token123',
+        'newPassword': 'nieuwWachtwoord1',
+      });
+    });
+
+    test('confirm 410 → ApiException met de Nederlandse foutmelding', () async {
+      final client = MockClient((request) async => _json(410, {
+            'code': 'GONE',
+            'message': 'Deze link is verlopen — vraag een nieuwe aan.',
+          }));
+      final auth = authFor(client);
+
+      await expectLater(
+        auth.confirmPasswordReset('verlopen', 'nieuwWachtwoord1'),
+        throwsA((e) => e is ApiException &&
+            e.code == 'GONE' &&
+            e.message == 'Deze link is verlopen — vraag een nieuwe aan.'),
+      );
+    });
+  });
+
   group('LoginResult / SessionState', () {
     test('isSetup = true zonder isCurrent-entry', () {
       final result = LoginResult(

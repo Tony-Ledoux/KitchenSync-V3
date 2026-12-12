@@ -41,7 +41,7 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _loggingOut = false;
 
   void _notYet(String what) {
-    AppSnackbar.showError(context, '"$what" komt in een volgend onderdeel.');
+    AppSnackbar.showWarning(context, '"$what" komt in een volgend onderdeel.');
   }
 
   Future<void> _editServerUrl() async {

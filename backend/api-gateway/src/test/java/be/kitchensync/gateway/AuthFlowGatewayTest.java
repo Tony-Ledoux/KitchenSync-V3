@@ -203,19 +203,19 @@ class AuthFlowGatewayTest {
 
     @Test
     void publicRoutesAreForwardedWithoutToken() throws Exception {
-        String body = client.post().uri("/auth/login")
-                .header("Content-Type", "application/json")
-                .bodyValue(Map.of("email", "x@y.be", "password", "w"))
-                .exchange()
-                .expectStatus().isOk()
-                .expectBody(String.class)
-                .returnResult().getResponseBody();
-
-        JsonNode echoed = MAPPER.readTree(body);
-        assertThat(echoed).isNotNull();
-        // Publieke routes gaan door zonder dat de gateway iets moet verifiëren;
-        // er mag geen Authorization meegekomen zijn van de client (die er géén stuurde).
-        assertThat(lowerCasedHeaders(echoed.path("headers")).containsKey("authorization")).isFalse();
+        // Alle publieke routes gaan door zonder token (API.md §3 v0.1.4:
+        // ook de twee wachtwoord-reset-endpoints).
+        Map<String, Map<String, Object>> routes = new HashMap<>();
+        routes.put("/auth/login", Map.of("email", "x@y.be", "password", "w"));
+        routes.put("/auth/password-reset/request", Map.of("email", "x@y.be"));
+        routes.put("/auth/password-reset/confirm",
+                Map.of("token", "t", "newPassword", "wachtwoord123"));
+        for (Map.Entry<String, Map<String, Object>> route : routes.entrySet()) {
+            JsonNode echoed = post(route.getKey(), route.getValue());
+            assertThat(echoed).isNotNull();
+            // Er mag geen Authorization meegekomen zijn van de client (die er géén stuurde).
+            assertThat(lowerCasedHeaders(echoed.path("headers")).containsKey("authorization")).isFalse();
+        }
     }
 
     @Test
@@ -301,6 +301,17 @@ class AuthFlowGatewayTest {
     }
 
     // ── Helpers ──────────────────────────────────────────────────────
+
+    private JsonNode post(String path, Map<String, Object> body) throws Exception {
+        String responseBody = client.post().uri(path)
+                .header("Content-Type", "application/json")
+                .bodyValue(body)
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody(String.class)
+                .returnResult().getResponseBody();
+        return MAPPER.readTree(responseBody);
+    }
 
     private JsonNode get(String path, Map<String, String> headers) throws Exception {
         var spec = client.get().uri(path);
