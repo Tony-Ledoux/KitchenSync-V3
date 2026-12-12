@@ -887,3 +887,76 @@ in de auth-logs (alle mails via de relay geslaagd).
 
 **Status:** `flutter analyze` **0 issues**; `flutter test` **64/64 groen**
 (zelfde 64 tests, alleen imports verplaatst). Gedrag ongewijzigd.
+
+---
+
+## Feature 19 — 6-cijferige reset-code + e-mailbinding, server munt token (API v0.1.8) (2026-12-12)
+
+**AI (OpenCode/Qwen):**
+- **Eerste iteratie (afgekeurd door de mens):** de 6-cijferige code als
+  rechtstreekse machtiging (`confirm` nam `token` óf `code` uit hetzelfde
+  record; `verify-code` was een read-only `204`-check op `{code}`).
+- **Herontwerp naar het afgedwongen model:**
+  - `PasswordResetService.verifyCode(email, code)`: de code wordt
+    geaccepteerd als ze geldig is (niet gebruikt, niet verlopen) **én**
+    tot dit e-mailadres hoort — een code van een ander adres faalt met
+    dezelfde `404` als een onbekende code (géén leak van welk deel
+    faalde). Op succes **mint** de service een verse 256-bit token
+    (2e hash-colomn `confirm_token_hash` op hetzelfde record) en stuurt
+    die plaintext terug. De lage-entropie code (10⁶) komt dus nooit
+    direct als machtiging voor het wachtwoordwisselen terecht.
+  - `confirm(token, newPassword)` blijft puur token-based: link-token óf
+    gemitte token — één record, éénmalig (één gebruik sluit link én code).
+  - Entity `PasswordResetToken`: `code` → `codeHash` (SHA-256, uniek),
+    nieuw `confirmTokenHash` (SHA-256, uniek); repository:
+    `findByCodeHash`, `findByConfirmTokenHash`.
+  - Controller: `POST /verify-code` `{email, code}` → `200 {token}`
+    (was `204`); `POST /confirm` `{token, newPassword}` (was
+    `{token?, code?, newPassword}`).
+  - Frontend: `AuthService.verifyPasswordResetCode(email, code) → token`;
+    `confirmPasswordReset(token, newPassword)`; `forgot_password_dialog`
+    stuurt het e-mailadres van fase 1 mee en geeft de **token** (niet de
+    code) door via `onDone(String?)`; `reset_password_page` toont de
+    token **niet** (deep link óf gemitte token — één pad); `login_page`
+    opent het reset-scherm met de token (+ appbar-terugknop bij deze
+    route).
+  - `docs/API.md` §3 + changelog 0.1.8 + auth-service README +
+    gateway-filter commentaar.
+- **Tests (nieuw model):**
+  - auth-service `PasswordResetIntegrationTest`: code als hash opgeslagen;
+    **code van gebruiker A + adres van B → 404** terwijl code A + adres A
+    slaagt (de kern van de binding); onbekende code → 404; 400-validatie
+    (email vereist, 6 cijfers); gemitte token bevestigt wachtwoord en is
+    eenmalig; confirm via gemitte token doodt óók de link (één record);
+    verify-code verbruikt de link níet; confirm zonder token → 400.
+  - gateway `AuthFlowGatewayTest`: body van `verify-code` nu
+    `{email, code}`.
+  - Flutter `api_client_test`: verify-code stuurt `{email, code}`, retour
+    token; confirm `{token, newPassword}`; foutcodes.
+  - Flutter `widget_test`: de v0.1.6 "handmatige modus"-tests (token-veld
+    op het scherm) vervangen — reset-scherm zonder token-veld, status-
+    checks, confirm-fouten 410/409, en twee **code-flow**-tests
+    (dialoog: e-mail → code → verify-code 200 → reset-scherm met gemitte
+    token; verify-code 404 → fout in dialoog, géén reset-scherm).
+- **E2E-check (levende stack):** register + `POST /auth/password-reset/request`
+  `202`; de reset-e-mail bevat link + QR + 6-cijferige code (Mailpit);
+  `verify-code` met `{email, code}` → `200` + token → `confirm` `204` →
+  inloggen met het nieuwe wachtwoord slaagt (Mailpit-detail-endpoint gaf
+  in deze omgeving "File not found" bij het uitpluizen van de code —
+  de code-straat is daarom volledig gedekt door de integratie-tests).
+
+**Mens:**
+- **Beslissing (afkeuring 1e iteratie):** "een geldige code mag níet voor
+  een andere user werken — de server moet checken dat de code bij dat
+  e-mailadres hoort, en dan een token teruggeven voor de volgende stap."
+  De code is lage entropie en géén rechtstreekse machtiging; de
+  e-mailbinding + gemitte high-entropy token is het eindmodel.
+- Eerder (v0.1.8-feature): de code moet samen met het e-mailadres
+  gecontroleerd worden en op succes moet de backend een token teruggeven.
+
+**Status:** auth-service `mvn verify` **22/22** (`PasswordResetIntegrationTest`,
+incl. e-mailbinding); gateway `mvn verify` **25/25** (14 `AuthFlowGatewayTest`
++ 4 CORS + 2 rate-limit + 4 limiter + 1 scaffold); `flutter analyze`
+**0 issues**; `flutter test` **68/68** (56 API/model + 12 reset-widget incl.
+2 code-flow). Contract v0.1.8 (API.md §3 + changelog), docs/READMEs
+bijgewerkt. E2E op de levende stack grotendeels geverifieerd (zie boven).

@@ -6,6 +6,7 @@ import 'package:frontend/core/widgets/app_logo.dart';
 import 'package:frontend/core/widgets/app_password_field.dart';
 import 'package:frontend/core/widgets/app_text_field.dart';
 import 'package:frontend/core/widgets/error_box.dart';
+import 'package:frontend/features/auth/pages/reset_password_page.dart';
 import 'package:frontend/features/settings/pages/settings_page.dart';
 
 import '../services/auth_service.dart';
@@ -154,16 +155,44 @@ class _LoginPageState extends State<LoginPage> {
     );
   }
 
-  /// Wachtwoord vergeten (API.md §3 v0.1.4): e-mail → `request` (altijd
-  /// hetzelfde antwoord — anti-lek) → "check je inbox". De reset-link in de
-  /// e-mail opent de app op het reset-scherm (deep link, zie `main.dart`).
+  /// Wachtwoord vergeten (API.md §3 v0.1.4 + v0.1.8): e-mail → `request`
+  /// (altijd hetzelfde antwoord — anti-lek) → "check je inbox" + code-veld.
+  /// De dialoog checkt code + e-mailadres (`verify-code`) en ontvangt de
+  /// door de server gemitte token; die opent het reset-scherm. De
+  /// reset-link in de e-mail opent de app via deep link op hetzelfde scherm.
   void _openForgotPassword() {
     final currentEmail = _emailController.text.trim();
     showDialog<void>(
       context: context,
-      builder: (dialogContext) => ForgotPasswordDialog(
-        auth: widget.auth,
-        initialEmail: _validEmail(currentEmail) ? currentEmail : null,
+      builder: (dialogContext) {
+        return ForgotPasswordDialog(
+          auth: widget.auth,
+          initialEmail: _validEmail(currentEmail) ? currentEmail : null,
+          onDone: (token) {
+            Navigator.of(dialogContext).pop();
+            // De server gaf de gemitte token (code + e-mailadres gecheckt)
+            // → het reset-scherm opent met die token; null = geannuleerd.
+            if (token != null) {
+              _openResetPageWithToken(token);
+            }
+          },
+        );
+      },
+    );
+  }
+
+  /// Reset-scherm via de gemitte token (v0.1.8): de server heeft code +
+  /// e-mailadres gecontroleerd en een token gemint; het scherm toont
+  /// alleen de wachtwoordvelden en bevestigt met die token.
+  void _openResetPageWithToken(String token) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ResetPasswordPage(
+          auth: widget.auth,
+          initialToken: token,
+          showBackButton: true,
+          onDone: () => Navigator.of(context).pop(),
+        ),
       ),
     );
   }

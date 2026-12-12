@@ -124,14 +124,19 @@ Gateway-gedrag (per request, in deze volgorde):
 ### Wachtwoord vergeten (e-mailflow)
 
 > Beveiliging: de response van `/request` is **altijd identiek** — de server
-> onthult nooit of het e-mailadres bestaat. Een reset-token is eenmalig,
+> onthult nooit of het e-mailadres bestaat. Een reset-record is eenmalig,
 > verlopen (TTL 1 uur) of gebruikt, en een succesvolle reset trekt **alle**
 > sessies van de user in (op alle apparaten moet opnieuw ingelogd worden).
+> De 6-cijferige code (v0.1.8) heeft **lage entropie** (10⁶ combinaties):
+> ze is daarom nooit direct een machtiging, maar vormt samen met het
+> e-mailadres de check waarmee de server een high-entropy token munt
+> (zelfde machtigingsvorm als de link).
 
 | Methode | Path | Omschrijving |
 |---|---|---|
-| POST | `/auth/password-reset/request` | (publiek) `{email}` → altijd `202` met dezelfde `message` (anti-lek). Alleen **als het adres bekend is**: reset-token (256-bit, TTL 1 uur, alleen de SHA-256-hash wordt opgeslagen; een nieuw request vervangt het vorige) + e-mail via de **mail-service** (intern, §9) met de link `{BASE_URL}/reset-password/{token}` **en een QR-code van dezelfde link** (v0.1.6: scannen met de telefooncamera opent die link → reset-scherm). E-mail-falen laat het request niet mislukken (best-effort, zoals uitnodigingen). |
-| POST | `/auth/password-reset/confirm` | (publiek) `{token, newPassword}` → `204`. Regels: onbekend token → `404` · verlopen → `410 GONE` · al gebruikt → `409 CONFLICT` · wachtwoord <8 tekens → `400 VALIDATION_ERROR`. Succes = nieuw wachtwoord actief, token gebruikt, **alle refresh-sessies van de user ingetrokken**. De app logt daarna in met het nieuwe wachtwoord. |
+| POST | `/auth/password-reset/request` | (publiek) `{email}` → altijd `202` met dezelfde `message` (anti-lek). Alleen **als het adres bekend is**: reset-record (link-token 256-bit + 6-cijferige code, TTL 1 uur, in de DB alleen de SHA-256-hashes; een nieuw request vervangt het vorige) + e-mail via de **mail-service** (intern, §9) met de link `{BASE_URL}/reset-password/{token}`, een **QR-code van dezelfde link** (v0.1.6) en de **code** (v0.1.8). E-mail-falen laat het request niet mislukken (best-effort, zoals uitnodigingen). |
+| POST | `/auth/password-reset/confirm` | (publiek) `{token, newPassword}` → `204`. De `token` is de link-token (deep link/QR) of de **gemitte code-token** (v0.1.8, retour van `verify-code`); beide worden op dezelfde manier gevalideerd. Regels: onbekend token → `404` · verlopen → `410 GONE` · al gebruikt → `409 CONFLICT` · wachtwoord <8 tekens → `400 VALIDATION_ERROR`. Succes = nieuw wachtwoord actief, record gebruikt, **alle refresh-sessies van de user ingetrokken**. De app logt daarna in met het nieuwe wachtwoord. |
+| POST | `/auth/password-reset/verify-code` | (publiek, v0.1.8) `{email, code}`: de 6-cijferige code **én** het e-mailadres samen vormen de check. De server accepteert de code als ze geldig is en **tot dit adres hoort** (een code van een ander adres faalt met dezelfde `404` — géén leak). Retour `200` met de **gemitte token** (high-entropy) die de app voor `confirm` gebruikt. Fouten: lege code of <6 cijfers → `400 VALIDATION_ERROR` · onbekende code of code van ander adres → `404` · verlopen → `410 GONE` · al gebruikt → `409 CONFLICT`. |
 | GET | `/auth/password-reset/{token}/status` | (publiek, v0.1.5) Read-only statuscheck: `204` als de link geldig is. Fouten identiek aan `confirm`: onbekend → `404` · verlopen → `410 GONE` · al gebruikt → `409 CONFLICT` (zelfde Nederlandse `message`). **Geen body, geen effect** — de link wordt niet opgebruikt. De app valideert ermee de link **vóórdat de gebruiker een nieuw wachtwoord intypt** (al-gebruikte link → fout voor het invoeren van gegevens). |
 
 ### Huishouden & lidmaatschap
@@ -349,7 +354,10 @@ afgegeven.
   **`/mail/**` wordt géén gerouteerd** (mail-service is alleen intern bereikbaar, §9).
 - Unsecure routes (zonder token): `POST /auth/register`, `POST /auth/login`,
   `POST /auth/invitations/accept`, `POST /auth/password-reset/request`,
-  `POST /auth/password-reset/confirm`, `GET /auth/password-reset/{token}/status`
+  `POST /auth/password-reset/confirm`,
+  `POST /auth/password-reset/verify-code` (v0.1.8 — code + e-mailadres zijn
+  de check, de server munt de token),
+  `GET /auth/password-reset/{token}/status`
   (v0.1.5 — de token zelf is de machtiging). Alles anders vereist een geldige sessie.
 - **Rate limiting**: in-memory fixed window, default **120 req/min per user** (fallback per IP),
   header `X-RateLimit-Remaining`; `429 + Retry-After` bij overschrijding.
@@ -388,6 +396,21 @@ Client: bij `401` → sessie verlopen → login-scherm. Bij stream-herstel: eers
 
 ## Changelog
 
+- **0.1.8** (2026-12-12) — **6-cijferige reset-code + e-mailbinding, server munt token.**
+  De reset-e-mail bevat nu ook een **6-cijferige code**. De code heeft
+  lage entropie en is daarom **nooit direct een machtiging**:
+  `POST /auth/password-reset/verify-code` (publiek) neemt `{email, code}` —
+  de code wordt alleen geaccepteerd als ze geldig is en **tot dit
+  e-mailadres hoort** (code van ander adres → zelfde `404`, géén leak;
+  `410` verlopen · `409` al gebruikt · `400` onjuiste vorm) — en keert op
+  succes `200` met de **gemitte token** terug (high-entropy, dezelfde
+  machtigingsvorm als de link). `POST /auth/password-reset/confirm` blijft
+  `{token, newPassword}`: de token is de link-token óf de gemitte
+  code-token (één record, éénmalig). Frontend: het reset-scherm toont de
+  token **niet** (reeds verkregen via link/QR of code-check); de
+  "Wachtwoord vergeten"-dialoog toont na verzenden een code-veld — een
+  geldige code (gecheckt met het e-mailadres van stap 1) opent het
+  reset-scherm met de gemitte token. Gateway: `verify-code` unsecure.
 - **0.1.7** (2026-12-12) — **Nieuwe mail-service (dunne SMTP-relay) + e-mail via de relay.**
   Nieuw 8e service `backend/mail-service` (port **8087**, intern-only) met
   `POST /mail/send {to, subject, text, html?}` — synchrones verzenden:

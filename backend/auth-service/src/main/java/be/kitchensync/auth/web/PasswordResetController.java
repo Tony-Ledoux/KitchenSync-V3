@@ -3,6 +3,7 @@ package be.kitchensync.auth.web;
 import be.kitchensync.auth.service.PasswordResetService;
 import be.kitchensync.auth.web.dto.ConfirmPasswordResetRequest;
 import be.kitchensync.auth.web.dto.RequestPasswordResetRequest;
+import be.kitchensync.auth.web.dto.VerifyPasswordResetCodeRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -13,8 +14,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Wachtwoord vergeten (API.md §3, v0.1.4) — twee **publieke** routes
- * (gateway: unsecure), de token is de machtiging:
+ * Wachtwoord vergeten (API.md §3, v0.1.4 + v0.1.8) — **publieke** routes
+ * (gateway: unsecure). De machtiging is de link-token, de gemitte
+ * code-token, of de code + e-mailadres (samen):
  *
  * <ul>
  *   <li>{@code POST /request} → altijd dezelfde {@code 202} + message
@@ -23,8 +25,14 @@ import org.springframework.web.bind.annotation.RestController;
  *       als de link geldig is; 404/410/409 bij onbekend/verlopen/
  *       al-gebruikte link — de app toont de fout vóór invoer van het
  *       nieuwe wachtwoord.</li>
- *   <li>{@code POST /confirm} → {@code 204}; 404/410/409 bij
- *       onbekend/verlopen/al-gebruikte link.</li>
+ *   <li>{@code POST /verify-code} (v0.1.8) → {@code {email, code}}: de code
+ *       én het e-mailadres samen vormen de machtiging. Bij een match
+ *       {@code 200} met de gemitte {@code token} (voor {@code /confirm});
+ *       404 onbekende code of code die niet tot dit adres hoort ·
+ *       410 verlopen · 409 al gebruikt · 400 onjuiste vorm.</li>
+ *   <li>{@code POST /confirm} → {@code 204}; machtiging = de token (link/QR
+ *       óf de gemitte code-token); 404/410/409 bij onbekend/verlopen/
+ *       al-gebruikte token.</li>
  * </ul>
  */
 @RestController
@@ -56,7 +64,24 @@ public class PasswordResetController {
         return ResponseEntity.noContent().build();
     }
 
-    /** Eénmalige link → nieuw wachtwoord; alle sessies van de user ingetrokken. */
+    /**
+     * Code-check met e-mailbinding (API.md v0.1.8): {@code {email, code}}.
+     * De code wordt geaccepteerd als ze geldig is <b>en</b> tot dit
+     * e-mailadres hoort; dan mint de service een token dat de app gebruikt
+     * voor {@code /confirm} (zelfde pad als de link/QR). Foutcodes: 400
+     * onjuiste vorm · 404 onbekende code óf code die niet tot dit adres
+     * hoort · 410 verlopen · 409 al gebruikt.
+     */
+    @PostMapping("/verify-code")
+    public ResponseEntity<TokenResponse> verifyCode(@Valid @RequestBody VerifyPasswordResetCodeRequest req) {
+        return ResponseEntity.ok(new TokenResponse(service.verifyCode(req.email(), req.code())));
+    }
+
+    /**
+     * Eénmalige bevestiging → nieuw wachtwoord; alle sessies van de user
+     * ingetrokken. Machtiging = de token (link/QR óf de gemitte code-token,
+     * v0.1.8) — één record, éénmalig.
+     */
     @PostMapping("/confirm")
     public ResponseEntity<Void> confirm(@Valid @RequestBody ConfirmPasswordResetRequest req) {
         service.confirm(req.token(), req.newPassword());
@@ -64,5 +89,8 @@ public class PasswordResetController {
     }
 
     public record MessageResponse(String message) {
+    }
+
+    public record TokenResponse(String token) {
     }
 }

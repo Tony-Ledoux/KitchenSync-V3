@@ -48,7 +48,7 @@ server-side gecontroleerd door de services.
 | `backend/` | 8 onafhankelijke Spring Boot-services — elk met eigen `pom.xml`, `Dockerfile`, `docker-compose.yml` en `README.md` |
 | `frontend/` | Flutter-app |
 | `infra/` | `docker-compose.yml`, `.env.example` |
-| `scripts/` | `GenerateKeys.java` (RS256 dev-keypair, OS-agnostic: `java scripts/GenerateKeys.java`) |
+| `scripts/` | `GenerateKeys.java` (RS256 dev-keypair, OS-agnostic: `java scripts/GenerateKeys.java`) · `e2e-code-reset.sh` (E2E wachtwoord-reset met code + e-mailbinding, bash — OS-agnostic) |
 | `AI_use.md` | Traceerbaar AI-gebruik per feature |
 | `AGENTS.md` | Instructies voor AI-agents (agent-readiness) |
 

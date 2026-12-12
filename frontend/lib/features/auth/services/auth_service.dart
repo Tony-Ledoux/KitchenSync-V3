@@ -108,10 +108,11 @@ class AuthService {
         body: {'email': email});
   }
 
-  /// `POST /auth/password-reset/confirm` — de éénmalige link bevestigt het
-  /// nieuwe wachtwoord (`204`). Fouten: `404` onbekend · `410` verlopen ·
-  /// `409` al gebruikt (allemaal als [ApiException] met de Nederlandse
-  /// melding). De app toont daarna het loginscherm.
+  /// `POST /auth/password-reset/confirm` — de token (deep-link/QR link-token
+  /// óf de gemitte code-token, API.md v0.1.8) bevestigt het nieuwe
+  /// wachtwoord (`204`). Fouten: `404` onbekend · `410` verlopen · `409`
+  /// al gebruikt (allemaal als [ApiException] met de Nederlandse melding).
+  /// De app toont daarna het loginscherm.
   Future<void> confirmPasswordReset(String token, String newPassword) async {
     await _api.call('POST', '/auth/password-reset/confirm',
         body: {'token': token, 'newPassword': newPassword});
@@ -125,6 +126,21 @@ class AuthService {
   /// wachtwoord intypt.
   Future<void> checkPasswordResetStatus(String token) async {
     await _api.call('GET', '/auth/password-reset/$token/status');
+  }
+
+  /// `POST /auth/password-reset/verify-code` (API.md §3, v0.1.8) —
+  /// de 6-cijferige code **én** het e-mailadres samen vormen de machtiging:
+  /// de server accepteert de code alleen als ze tot dit adres hoort (een code
+  /// van een ander adres faalt met dezelfde `404`). Op succes `200` met de
+  /// gemitte `token` die de app voor [confirmPasswordReset] gebruikt —
+  /// exact hetzelfde pad als de link/QR. Fouten: `400` onjuiste vorm ·
+  /// `404` onbekende code of code die niet tot dit adres hoort ·
+  /// `410` verlopen · `409` al gebruikt (Nederlandse melding).
+  Future<String> verifyPasswordResetCode(String email, String code) async {
+    final json = await _api.call(
+            'POST', '/auth/password-reset/verify-code',
+            body: {'email': email, 'code': code}) as Map<String, dynamic>;
+    return json['token'] as String;
   }
 
   // ── Authenticated (tokens via ApiClient) ─────────────────────────────

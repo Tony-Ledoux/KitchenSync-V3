@@ -516,6 +516,43 @@ void main() {
             e.message == 'Deze link is verlopen — vraag een nieuwe aan.'),
       );
     });
+
+    test('verify-code (v0.1.8) → {email, code} en retour de gemitte token',
+            () async {
+      Map<String, dynamic>? seenBody;
+      String? seenPath;
+      final client = MockClient((request) async {
+        seenPath = request.url.path;
+        seenBody = jsonDecode(request.body) as Map<String, dynamic>;
+        return _json(200, {'token': 'gemitteToken123'});
+      });
+      final auth = authFor(client);
+
+      final token = await auth.verifyPasswordResetCode(
+          'tonyl@voorbeeld.be', '482913');
+
+      expect(seenPath, '/auth/password-reset/verify-code');
+      expect(seenBody, {
+        'email': 'tonyl@voorbeeld.be',
+        'code': '482913',
+      });
+      expect(token, 'gemitteToken123');
+    });
+
+    test('verify-code 404 (code van ander adres) → ApiException', () async {
+      final client = MockClient((request) async => _json(404, {
+            'code': 'RESOURCE_NOT_FOUND',
+            'message': 'Deze code is niet (meer) geldig.',
+          }));
+      final auth = authFor(client);
+
+      await expectLater(
+        auth.verifyPasswordResetCode('tonyl@voorbeeld.be', '000000'),
+        throwsA((e) => e is ApiException &&
+            e.code == 'RESOURCE_NOT_FOUND' &&
+            e.message == 'Deze code is niet (meer) geldig.'),
+      );
+    });
   });
 
   group('LoginResult / SessionState', () {

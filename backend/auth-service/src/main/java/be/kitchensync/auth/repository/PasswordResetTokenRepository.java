@@ -9,9 +9,15 @@ public interface PasswordResetTokenRepository extends JpaRepository<PasswordRese
 
     Optional<PasswordResetToken> findByTokenHash(String tokenHash);
 
+    /** SHA-256 van de 6-cijferige code uit de reset-e-mail (v0.1.8). */
+    Optional<PasswordResetToken> findByCodeHash(String codeHash);
+
+    /** SHA-256 van de gemitte confirm-token (v0.1.8, na een geslaagde code-check). */
+    Optional<PasswordResetToken> findByConfirmTokenHash(String confirmTokenHash);
+
     /**
-     * Een nieuw request vervangt het actieve token van deze user:
-     * actieve (nog ongebruikte) tokens wissen, historische (used) laten staan.
+     * Een nieuw request vervangt het actieve record van deze user:
+     * actieve (nog ongebruikte) records wissen, historische (used) laten staan.
      */
     void deleteAllByUserIdAndUsedAtIsNull(String userId);
 }

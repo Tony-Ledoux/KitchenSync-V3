@@ -210,6 +210,8 @@ class AuthFlowGatewayTest {
         routes.put("/auth/password-reset/request", Map.of("email", "x@y.be"));
         routes.put("/auth/password-reset/confirm",
                 Map.of("token", "t", "newPassword", "wachtwoord123"));
+        // API.md §3 v0.1.8: de 6-cijferige code + e-mailadres zijn de machtiging (publiek).
+        routes.put("/auth/password-reset/verify-code", Map.of("email", "x@y.be", "code", "123456"));
         for (Map.Entry<String, Map<String, Object>> route : routes.entrySet()) {
             JsonNode echoed = post(route.getKey(), route.getValue());
             assertThat(echoed).isNotNull();

@@ -201,7 +201,7 @@ class PasswordResetIntegrationTest {
         // Eigen token-straat: dezelfde hash mag maar 1x per (shared) test-DB.
         String token = "verlopenStatusToken123";
         resetTokens.save(new PasswordResetToken(
-                UUID.randomUUID().toString(), userId, sha256Hex(token),
+                UUID.randomUUID().toString(), userId, sha256Hex(token), null,
                 Instant.now().minusSeconds(10)));
 
         ResponseEntity<Map> expired = rest.exchange(
@@ -269,7 +269,7 @@ class PasswordResetIntegrationTest {
 
         String token = "verlopenToken123";
         resetTokens.save(new PasswordResetToken(
-                UUID.randomUUID().toString(), userId, sha256Hex(token),
+                UUID.randomUUID().toString(), userId, sha256Hex(token), null,
                 Instant.now().minusSeconds(10)));
 
         ResponseEntity<Map> expired = rest.exchange(url("/auth/password-reset/confirm"), HttpMethod.POST,
@@ -351,6 +351,172 @@ class PasswordResetIntegrationTest {
 
         ResponseEntity<Map> bad = rest.exchange(url("/auth/password-reset/confirm"), HttpMethod.POST,
                 new HttpEntity<>(Map.of("token", created.token(), "newPassword", "teKort1"), json()), Map.class);
+        assertThat(bad.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(bad.getBody().get("code")).isEqualTo("VALIDATION_ERROR");
+    }
+
+    // ── 6-cijferige code + e-mailbinding (API.md v0.1.8) ────────────────
+
+    @Test
+    void requestStoresCodeHashAlongsideTokenHash() {
+        String email = uniqueEmail();
+        register(email, "wachtwoord123");
+
+        CreatedReset created = passwordReset.request(email);
+        assertThat(created.code()).matches("\\d{6}");
+        // De code leeft in de DB als SHA-256-hash (geen plaintext).
+        assertThat(resetTokens.findByCodeHash(sha256Hex(created.code()))).isPresent();
+        // Zelfde record: via de code-straat dezelfde user.
+        assertThat(resetTokens.findByCodeHash(sha256Hex(created.code())).orElseThrow().getUserId())
+                .isEqualTo(created.userId());
+    }
+
+    @Test
+    void verifyCodeWithMatchingEmailReturnsToken() {
+        String email = uniqueEmail();
+        register(email, "wachtwoord123");
+        CreatedReset created = passwordReset.request(email);
+
+        ResponseEntity<Map> ok = rest.exchange(url("/auth/password-reset/verify-code"), HttpMethod.POST,
+                new HttpEntity<>(Map.of("email", email, "code", created.code()), json()), Map.class);
+        assertThat(ok.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(ok.getBody().get("token")).isInstanceOf(String.class);
+        assertThat((String) ok.getBody().get("token")).isNotBlank();
+    }
+
+    @Test
+    void verifyCodeWithWrongEmailIs404EvenIfCodeIsValid() {
+        // De kern van de e-mailbinding: een geldige code van gebruiker A mag
+        // níet met het adres van gebruiker B worden gebruikt.
+        String emailA = uniqueEmail();
+        String emailB = uniqueEmail();
+        register(emailA, "wachtwoord123");
+        register(emailB, "wachtwoord123");
+        CreatedReset createdA = passwordReset.request(emailA);
+
+        // Code A is geldig, maar gepaard met adres B → 404 (dezelfde code
+        // als een onbekende code; géén leak van welk deel faalde).
+        ResponseEntity<Map> wrongEmail = rest.exchange(url("/auth/password-reset/verify-code"), HttpMethod.POST,
+                new HttpEntity<>(Map.of("email", emailB, "code", createdA.code()), json()), Map.class);
+        assertThat(wrongEmail.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(wrongEmail.getBody().get("code")).isEqualTo("RESOURCE_NOT_FOUND");
+
+        // Code A mét het juiste adres A slaagt wél.
+        ResponseEntity<Map> rightEmail = rest.exchange(url("/auth/password-reset/verify-code"), HttpMethod.POST,
+                new HttpEntity<>(Map.of("email", emailA, "code", createdA.code()), json()), Map.class);
+        assertThat(rightEmail.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(rightEmail.getBody().get("token")).isInstanceOf(String.class);
+    }
+
+    @Test
+    void verifyCodeOfUnknownCodeIs404() {
+        String email = uniqueEmail();
+        register(email, "wachtwoord123");
+
+        // Code 123456 is nergens vastgelegd.
+        ResponseEntity<Map> unknown = rest.exchange(url("/auth/password-reset/verify-code"), HttpMethod.POST,
+                new HttpEntity<>(Map.of("email", email, "code", "123456"), json()), Map.class);
+        assertThat(unknown.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(unknown.getBody().get("code")).isEqualTo("RESOURCE_NOT_FOUND");
+    }
+
+    @Test
+    void verifyCodeRequiresEmailAndSixDigitsWith400() {
+        String email = uniqueEmail();
+        register(email, "wachtwoord123");
+
+        // E-mailadres ontbreekt.
+        ResponseEntity<Map> noEmail = rest.exchange(url("/auth/password-reset/verify-code"), HttpMethod.POST,
+                new HttpEntity<>(Map.of("code", "123456"), json()), Map.class);
+        assertThat(noEmail.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(noEmail.getBody().get("code")).isEqualTo("VALIDATION_ERROR");
+
+        // Code te kort.
+        ResponseEntity<Map> shortCode = rest.exchange(url("/auth/password-reset/verify-code"), HttpMethod.POST,
+                new HttpEntity<>(Map.of("email", email, "code", "12345"), json()), Map.class);
+        assertThat(shortCode.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+
+        // Code met letters.
+        ResponseEntity<Map> letters = rest.exchange(url("/auth/password-reset/verify-code"), HttpMethod.POST,
+                new HttpEntity<>(Map.of("email", email, "code", "12345a"), json()), Map.class);
+        assertThat(letters.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
+    void mintedTokenConfirmsPasswordAndIsOneTime() {
+        String email = uniqueEmail();
+        register(email, "wachtwoord123");
+        CreatedReset created = passwordReset.request(email);
+
+        // Code-check → token.
+        ResponseEntity<Map> verified = rest.exchange(url("/auth/password-reset/verify-code"), HttpMethod.POST,
+                new HttpEntity<>(Map.of("email", email, "code", created.code()), json()), Map.class);
+        String token = (String) verified.getBody().get("token");
+
+        // Confirm met de gemitte token → 204; hergebruik → 409.
+        ResponseEntity<Void> ok = rest.exchange(url("/auth/password-reset/confirm"), HttpMethod.POST,
+                new HttpEntity<>(Map.of("token", token, "newPassword", "nieuwWachtwoord1"), json()), Void.class);
+        assertThat(ok.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+
+        ResponseEntity<Map> reuse = rest.exchange(url("/auth/password-reset/confirm"), HttpMethod.POST,
+                new HttpEntity<>(Map.of("token", token, "newPassword", "nieuwWachtwoord2"), json()), Map.class);
+        assertThat(reuse.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(reuse.getBody().get("code")).isEqualTo("CONFLICT");
+
+        // Oud wachtwoord dood, nieuw werkt.
+        ResponseEntity<Map> old = rest.postForEntity(url("/auth/login"),
+                Map.of("email", email, "password", "wachtwoord123"), Map.class);
+        assertThat(old.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+
+        ResponseEntity<Map> fresh = rest.postForEntity(url("/auth/login"),
+                Map.of("email", email, "password", "nieuwWachtwoord1"), Map.class);
+        assertThat(fresh.getStatusCode()).isEqualTo(HttpStatus.OK);
+    }
+
+    @Test
+    void confirmingViaMintedTokenAlsoKillsTheLink() {
+        String email = uniqueEmail();
+        register(email, "wachtwoord123");
+        CreatedReset created = passwordReset.request(email);
+
+        // Code-check → token, dan confirm met die token (één record)…
+        ResponseEntity<Map> verified = rest.exchange(url("/auth/password-reset/verify-code"), HttpMethod.POST,
+                new HttpEntity<>(Map.of("email", email, "code", created.code()), json()), Map.class);
+        String token = (String) verified.getBody().get("token");
+        ResponseEntity<Void> ok = rest.exchange(url("/auth/password-reset/confirm"), HttpMethod.POST,
+                new HttpEntity<>(Map.of("token", token, "newPassword", "nieuwWachtwoord1"), json()), Void.class);
+        assertThat(ok.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+
+        // …dan is de link van hetzelfde record ook dood (éénmalig).
+        ResponseEntity<Map> linkDead = rest.exchange(url("/auth/password-reset/confirm"), HttpMethod.POST,
+                new HttpEntity<>(Map.of("token", created.token(), "newPassword", "nieuwWachtwoord2"), json()), Map.class);
+        assertThat(linkDead.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+    }
+
+    @Test
+    void verifyCodeDoesNotConsumeTheLink() {
+        String email = uniqueEmail();
+        register(email, "wachtwoord123");
+        CreatedReset created = passwordReset.request(email);
+
+        // Code-check (200 + token) sluit het record níet af…
+        ResponseEntity<Map> verified = rest.exchange(url("/auth/password-reset/verify-code"), HttpMethod.POST,
+                new HttpEntity<>(Map.of("email", email, "code", created.code()), json()), Map.class);
+        assertThat(verified.getStatusCode()).isEqualTo(HttpStatus.OK);
+
+        // …dus de link kan nog steeds bevestigen.
+        ResponseEntity<Void> ok = rest.exchange(url("/auth/password-reset/confirm"), HttpMethod.POST,
+                new HttpEntity<>(Map.of("token", created.token(), "newPassword", "nieuwWachtwoord1"), json()), Void.class);
+        assertThat(ok.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+    }
+
+    @Test
+    void confirmWithoutTokenIs400() {
+        String email = uniqueEmail();
+        register(email, "wachtwoord123");
+
+        ResponseEntity<Map> bad = rest.exchange(url("/auth/password-reset/confirm"), HttpMethod.POST,
+                new HttpEntity<>(Map.of("newPassword", "nieuwWachtwoord1"), json()), Map.class);
         assertThat(bad.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(bad.getBody().get("code")).isEqualTo("VALIDATION_ERROR");
     }

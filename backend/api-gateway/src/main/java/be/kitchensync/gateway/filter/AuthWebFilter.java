@@ -35,6 +35,8 @@ import java.util.Set;
  * <p>Unsecure (zonder token): {@code POST /auth/register}, {@code POST /auth/login},
  * {@code POST /auth/invitations/accept}, {@code POST /auth/password-reset/request},
  * {@code POST /auth/password-reset/confirm},
+ * {@code POST /auth/password-reset/verify-code} (v0.1.8 — code + e-mailadres
+ * zijn de check, de server munt de token),
  * {@code GET /auth/password-reset/{token}/status} (v0.1.5 — de token zelf is de
  * machtiging) en {@code /actuator/**} (healthchecks).
  * Services zien <b>nooit</b> {@code Authorization} of de refresh-token
@@ -49,7 +51,8 @@ public class AuthWebFilter implements WebFilter {
             "/auth/login",
             "/auth/invitations/accept",
             "/auth/password-reset/request",
-            "/auth/password-reset/confirm");
+            "/auth/password-reset/confirm",
+            "/auth/password-reset/verify-code");
 
     /**
      * Publieke statuscheck (API.md v0.1.5). De token is base64url zonder
