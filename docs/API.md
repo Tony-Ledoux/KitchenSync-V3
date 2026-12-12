@@ -132,6 +132,7 @@ Gateway-gedrag (per request, in deze volgorde):
 |---|---|---|
 | POST | `/auth/password-reset/request` | (publiek) `{email}` → altijd `202` met dezelfde `message` (anti-lek). Alleen **als het adres bekend is**: reset-token (256-bit, TTL 1 uur, alleen de SHA-256-hash wordt opgeslagen; een nieuw request vervangt het vorige) + e-mail via Mailpit met de link `{BASE_URL}/reset-password/{token}`. SMTP-falen laat het request niet mislukken (best-effort, zoals uitnodigingen). |
 | POST | `/auth/password-reset/confirm` | (publiek) `{token, newPassword}` → `204`. Regels: onbekend token → `404` · verlopen → `410 GONE` · al gebruikt → `409 CONFLICT` · wachtwoord <8 tekens → `400 VALIDATION_ERROR`. Succes = nieuw wachtwoord actief, token gebruikt, **alle refresh-sessies van de user ingetrokken**. De app logt daarna in met het nieuwe wachtwoord. |
+| GET | `/auth/password-reset/{token}/status` | (publiek, v0.1.5) Read-only statuscheck: `204` als de link geldig is. Fouten identiek aan `confirm`: onbekend → `404` · verlopen → `410 GONE` · al gebruikt → `409 CONFLICT` (zelfde Nederlandse `message`). **Geen body, geen effect** — de link wordt niet opgebruikt. De app valideert ermee de link **vóórdat de gebruiker een nieuw wachtwoord intypt** (al-gebruikte link → fout voor het invoeren van gegevens). |
 
 ### Huishouden & lidmaatschap
 
@@ -320,7 +321,8 @@ een recept zonder naam/ingredienten → `422 LLM_OUTPUT_INVALID` ("Het model lev
   `/stock/** → stock:8084`, `/files/** → file:8085`, `/ai/** → ai:8086`.
 - Unsecure routes (zonder token): `POST /auth/register`, `POST /auth/login`,
   `POST /auth/invitations/accept`, `POST /auth/password-reset/request`,
-  `POST /auth/password-reset/confirm`. Alles anders vereist een geldige sessie.
+  `POST /auth/password-reset/confirm`, `GET /auth/password-reset/{token}/status`
+  (v0.1.5 — de token zelf is de machtiging). Alles anders vereist een geldige sessie.
 - **Rate limiting**: in-memory fixed window, default **120 req/min per user** (fallback per IP),
   header `X-RateLimit-Remaining`; `429 + Retry-After` bij overschrijding.
   (Bewuste keuze: geen Redis — één gateway-instance in deze deploy.)
@@ -367,7 +369,14 @@ Client: bij `401` → sessie verlopen → login-scherm. Bij stream-herstel: eers
   `204`; 404 onbekend · 410 verlopen · 409 al gebruikt · 400 wachtwoord-regels;
   succes = nieuw wachtwoord + token gebruikt + **alle** refresh-sessies van de
   user ingetrokken). Gateway: beide routes unsecure. Config: `RESET_TTL`
-  (default `PT1H`) + `BASE_URL` (default `http://localhost:3000`; dezelfde gezamenlijke base-URL
+  (default `PT1H`) + `BASE_URL` (default `http://localhost:3000`; dezelfde gezamenlijke base-URL).
+- **0.1.5** (2026-12-12) — **Reset-link statuscheck vóór invoer.** Nieuw
+  `GET /auth/password-reset/{token}/status` (publiek; `204` geldig ·
+  `404` onbekend · `410 GONE` verlopen · `409 CONFLICT` al gebruikt —
+  zelfde codes én Nederlandse messages als `confirm`; read-only, geen body,
+  link wordt niet opgebruikt). Doel: de app toont een al-gebruikte of
+  verlopen link **vóór**dat de gebruiker een nieuw wachtwoord intypt.
+  Gateway: route unsecure.
 - **0.1.3** (2026-12-11) — Login-flow met **setup-sessies**: `POST /auth/login` geeft bij
   **0 of 2+** huishoudens tokens **zonder** `householdId`/`householdRole`-claims
   (met exact 1 direct een huishoudensgebonden sessie); de app kiest daarna: aanmaken

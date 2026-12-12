@@ -37,6 +37,10 @@ import java.util.UUID;
  *       gewijzigd, het token gebruikt gemarkeerd, en <b>alle</b>
  *       refresh-sessies van de user ingetrokken (de wachtwoord-kennis
  *       is overgenomen → op elk apparaat opnieuw inloggen).</li>
+ *   <li>{@code status(token)} (v0.1.5) — dezelfde validatie als
+ *       {@code confirm} maar <b>read-only</b> (geen effect, link wordt niet
+ *       opgebruikt): de app mag de link valideren vóórdat de user een nieuw
+ *       wachtwoord intypt (al-gebruikte link → fout vóór invoer).</li>
  * </ol>
  */
 @Service
@@ -95,20 +99,21 @@ public class PasswordResetService {
         return new CreatedReset(user.getId(), token);
     }
 
+    /**
+     * Read-only statuscheck (API.md v0.1.5): zelfde regels en dezelfde
+     * Nederlandse foutmessages als {@link #confirm} (onbekend 404 · verlopen
+     * 410 · al gebruikt 409), maar géén effect — de app toont een
+     * al-gebruikte/verlopen link dus vóórdat de gebruiker een nieuw
+     * wachtwoord intypt.
+     */
+    public void status(String token) {
+        resolveToken(token);
+    }
+
     /** Eénmalige bevestiging: nieuw wachtwoord + token gebruikt + alle sessies ingetrokken. */
     @Transactional
     public void confirm(String token, String newPassword) {
-        PasswordResetToken reset = tokens.findByTokenHash(RefreshSessionService.sha256Hex(token))
-                .orElseThrow(() -> new ApiException(404, "RESOURCE_NOT_FOUND",
-                        "Deze link is niet (meer) geldig."));
-        if (reset.isUsed()) {
-            throw new ApiException(409, "CONFLICT",
-                    "Deze link is al gebruikt — vraag een nieuwe aan.");
-        }
-        if (reset.isExpired()) {
-            throw new ApiException(410, "GONE",
-                    "Deze link is verlopen — vraag een nieuwe aan.");
-        }
+        PasswordResetToken reset = resolveToken(token);
         User user = users.findById(reset.getUserId())
                 .orElseThrow(() -> new ApiException(404, "RESOURCE_NOT_FOUND",
                         "Deze link is niet (meer) geldig."));
@@ -125,6 +130,26 @@ public class PasswordResetService {
     }
 
     // ── Helpers ────────────────────────────────────────────────────────
+
+    /**
+     * Token opzoeken + valideren (onbekend 404 · al gebruikt 409 · verlopen
+     * 410). Gewoon gedeeld door {@link #confirm} en {@link #status}, zodat
+     * beide dezelfde regels én dezelfde Nederlandse messages toepassen.
+     */
+    private PasswordResetToken resolveToken(String token) {
+        PasswordResetToken reset = tokens.findByTokenHash(RefreshSessionService.sha256Hex(token))
+                .orElseThrow(() -> new ApiException(404, "RESOURCE_NOT_FOUND",
+                        "Deze link is niet (meer) geldig."));
+        if (reset.isUsed()) {
+            throw new ApiException(409, "CONFLICT",
+                    "Deze link is al gebruikt — vraag een nieuwe aan.");
+        }
+        if (reset.isExpired()) {
+            throw new ApiException(410, "GONE",
+                    "Deze link is verlopen — vraag een nieuwe aan.");
+        }
+        return reset;
+    }
 
     /**
      * Reset-e-mail via de SMTP-server (dev: Mailpit). Best-effort: het token

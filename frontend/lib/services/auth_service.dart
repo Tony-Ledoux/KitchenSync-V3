@@ -116,6 +116,16 @@ class AuthService {
         body: {'token': token, 'newPassword': newPassword});
   }
 
+  /// `GET /auth/password-reset/{token}/status` (API.md §3, v0.1.5) —
+  /// read-only check of de reset-link (`204` = geldig; de link wordt níet
+  /// opgebruikt). Fouten: `404` onbekend · `410` verlopen · `409` al
+  /// gebruikt (zelfde Nederlandse melding als [confirmPasswordReset]). De
+  /// app valideert ermee de link **vóór**dat de gebruiker een nieuw
+  /// wachtwoord intypt.
+  Future<void> checkPasswordResetStatus(String token) async {
+    await _api.call('GET', '/auth/password-reset/$token/status');
+  }
+
   // ── Authenticated (tokens via ApiClient) ─────────────────────────────
 
   /// `GET /auth/me` — profiel van de actieve user.

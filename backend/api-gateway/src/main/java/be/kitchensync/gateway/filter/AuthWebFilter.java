@@ -34,7 +34,9 @@ import java.util.Set;
  *
  * <p>Unsecure (zonder token): {@code POST /auth/register}, {@code POST /auth/login},
  * {@code POST /auth/invitations/accept}, {@code POST /auth/password-reset/request},
- * {@code POST /auth/password-reset/confirm} en {@code /actuator/**} (healthchecks).
+ * {@code POST /auth/password-reset/confirm},
+ * {@code GET /auth/password-reset/{token}/status} (v0.1.5 — de token zelf is de
+ * machtiging) en {@code /actuator/**} (healthchecks).
  * Services zien <b>nooit</b> {@code Authorization} of de refresh-token
  * (AGENTS.md: token-strippen).
  */
@@ -48,6 +50,14 @@ public class AuthWebFilter implements WebFilter {
             "/auth/invitations/accept",
             "/auth/password-reset/request",
             "/auth/password-reset/confirm");
+
+    /**
+     * Publieke statuscheck (API.md v0.1.5). De token is base64url zonder
+     * padding (bevat dus géén {@code /}), prefix + suffix is dubbelzinnig
+     * niet: alles ertussen is de token.
+     */
+    private static final String RESET_STATUS_PREFIX = "/auth/password-reset/";
+    private static final String RESET_STATUS_SUFFIX = "/status";
 
     private final JwtVerifier verifier;
     private final RefreshClient refreshClient;
@@ -64,7 +74,11 @@ public class AuthWebFilter implements WebFilter {
         String path = request.getURI().getRawPath();
 
         // Publieke routes + healthchecks.
-        if (path.startsWith("/actuator/") || (method.equals("POST") && PUBLIC_POST_PATHS.contains(path))) {
+        if (path.startsWith("/actuator/")
+                || (method.equals("POST") && PUBLIC_POST_PATHS.contains(path))
+                || (method.equals("GET")
+                        && path.startsWith(RESET_STATUS_PREFIX)
+                        && path.endsWith(RESET_STATUS_SUFFIX))) {
             return chain.filter(exchange);
         }
 

@@ -573,3 +573,100 @@ alle meldingen via `AppSnackbar.show{Success,Error,Warning,Info}`.
 **Status:** `flutter analyze` geen issues; `flutter test` 58/58 groen;
 auth-service `mvn verify` 36/36 groen; api-gateway `mvn verify` groen;
 wachtwoord-reset-flow compleet (contract + backend + gateway + frontend + tests).
+
+---
+
+## Feature 14 — Theme-toggler: correcte toestand in systeemmodus (2026-12-12)
+
+**AI (OpenCode/Qwen):**
+- Diagnose: de "Donkere modus"-tile in `settings_page.dart` baseerde de
+  Switch-tekst en -status op de **opgeslagen** `AppTheme.mode`. Die is bij
+  default `ThemeMode.system` — en met een donker OS is de app wél donker,
+  maar de toggle toonde dan "uit" (de gemelde bug).
+- **`lib/pages/settings_page.dart`:** in `build()` berekenen we de
+  **effectieve** toestand: `dark => true`, `light => false`,
+  `system => MediaQuery.platformBrightnessOf(context) == Brightness.dark`.
+  Icon, waarde-tekst ('aan'/'uit') en Switch-staat gebruiken nu `isDark`
+  i.p.v. `AppTheme.mode == ThemeMode.dark`. `platformBrightnessOf` registreert
+  ook een dependency, zodat een systeemwissel tijdens het openstaan van de
+  app de tile live herbouwt. Het toggle-gedrag (aan → `dark`, uit → `light`)
+  is ongewijzigd; de binairkeuze (Feature 8, mens-beslissing) blijft gelden.
+- **Test:** "Donkere-modus-toggle toont 'aan' bij systeemmodus + donker OS
+  (regressie)" in `test/widget_test.dart` — `platformBrightnessTestValue =
+  Brightness.dark` (teardown reset naar light): app is inderdaad donker,
+  Switch `value == true`, geen 'uit'-tekst; bestaande toggle-test blijft groen.
+- Verificatie: `flutter analyze` 0 issues; `flutter test` **59/59 groen**.
+
+**Mens:**
+- Instructie: "nog een kleine bug in de theme toggler. bij opstart staat deze
+  soms uit terwijl het systeem wel in dark mode staat" — melding van het
+  gedrag; keuze om de toggle de *effectieve* (niet de opgeslagen) toestand te
+  laten tonen is de logische interpretatie van die melding.
+
+**Status:** toggle toont correcte aan/uit-toestand in alle drie de modi
+(systeem/donker/licht); `flutter analyze` + `flutter test` 59/59 groen.
+
+---
+
+## Feature 15 — Wachtwoord-reset: fout vóór invoer bij al-gebruikte link (API v0.1.5) (2026-12-12)
+
+**AI (OpenCode/Qwen):**
+- Diagnose: een al-gebruikte reset-link toonde de fout pas bij submit,
+  nadat de user een nieuw wachtwoord had ingetypt. Gewenste UX: fout
+  **vóór** invoer van credentials.
+- **Contract (`docs/API.md`):** nieuw publiek endpoint
+  `GET /auth/password-reset/{token}/status` — `204` geldig; fouten identiek
+  aan `confirm` (404 onbekend · 410 GONE verlopen · 409 CONFLICT al gebruikt,
+  zelfde Nederlandse messages); read-only, geen body, link wordt níet
+  opgebruikt. §3-tabel + §9 unsecure-routes + changelog 0.1.5.
+- **auth-service:** `PasswordResetService.resolveToken()` uitgebroken
+  (zelfde validatie+messages), gebruikt door zowel `confirm` als nieuwe
+  `status()`; `PasswordResetController` → `@GetMapping("/{token}/status")`
+  → `204`. 5 integratietests (Testcontainers/Postgres): status 204 geldig,
+  404 onbekend, 410 verlopen, 409 al-gebruikt (zelfde message als confirm),
+  en read-only (statuscheck consumeert de link niet).
+- **Gateway:** `AuthWebFilter` laat `GET /auth/password-reset/{token}/status`
+  door zonder token (token = base64url zonder `/` → prefix+suffix-match
+  dubbelzinnig niet; alleen exact die path is publiek, andere GET-paden
+  blijven beschermd). 2 gateway-tests: status-route publiek + andere
+  reset-paden nog steeds 401.
+- **Frontend:** `AuthService.checkPasswordResetStatus(token)`.
+  `ResetPasswordPage`: bij deep-link token nu **direct** statuscheck
+  (`initState`); 404/410/409 → Nederlandse foutbalk + "Terug naar
+  inloggen"-knop, **zonder** wachtwoordvelden/reset-knop (geen credentials
+  bij een dode link). Netwerkfout toont fout maar blokkeert niet (user kan
+  alsnog proberen). Handmatige modus: Enter/Next op het token-veld triggert
+  dezelfde check vóór het wachtwoordveld; nieuw token in het veld zet een
+  eerdere fout te niet. Submit-knop ook uitgeschakeld tijdens de check.
+  Rode foutbalk geëxtraheerd naar `_errorBox` (gedeeld door status- én
+  confirm-fout).
+- **Tests (frontend):** 4 nieuwe widget-tests (deep-link 409 → fout vóór
+  velden + back-naar-login; deep-link 410; handmatig Enter 409; geldige
+  204 → velden wel zichtbaar) + 2 bestaande deep-link-tests aangepast
+  (MockClient antwoordt `204` op de statuscheck).
+- Verificatie: `flutter analyze` 0 issues; `flutter test` **63/63 groen**;
+  auth-service `mvn verify` **41/41 groen** (was 36, +5); api-gateway
+  `mvn verify` **25/25 groen** (was 23, +2).
+
+**Mens:**
+- Instructie: "if a password forgotten token is already used the user should
+  get an error before credentials are entered" — UX-vereiste; de
+  implementatiekeuze (read-only status-endpoint + form-afzetting) is een
+  voorstel van de AI conform het bestaande contract.
+
+**Status:** al-gebruikte/verlopen reset-link toont de fout direct bij
+openen van de link (deep link) of bij Enter op het token-veld (handmatig),
+vóór invoer van het nieuwe wachtwoord; alle test-suites groen.
+
+**Hotfix (zelfde dag) — app krijgt 401 "ontbrekende access token — log
+eerst aan" bij de statuscheck:** geen code-bug; de draaiende
+Docker-images (`kitchensync/api-gateway:local`, `kitchensync/auth-service:local`)
+waren gebouwd **vóór** deze feature (alle v0.1.5-wijzigingen stonden nog
+uncommitted in de working tree) → de oude gateway-filter kende de route
+`GET /auth/password-reset/{token}/status` niet en vroeg een token. Fix:
+`docker compose -f infra/docker-compose.yml build api-gateway auth-service`
++ `up -d`. Verificatie op de levende stack: onbekende token → `404
+RESOURCE_NOT_FOUND` "Deze link is niet (meer) geldig." (contract) i.p.v.
+401; `GET /auth/households` zonder token → nog steeds 401; `GET
+/auth/password-reset` (zonder suffix) → nog steeds 401 (publiek-match is
+exact prefix+suffix).

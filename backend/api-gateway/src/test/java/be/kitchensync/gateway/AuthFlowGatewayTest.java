@@ -219,6 +219,27 @@ class AuthFlowGatewayTest {
     }
 
     @Test
+    void resetTokenStatusIsPublicWithoutToken() throws Exception {
+        // API.md §3 v0.1.5: GET /auth/password-reset/{token}/status is publiek
+        // (de token zelf is de machtiging; de statuscheck lekt niets extra's —
+        // de confirm zou dezelfde codes geven).
+        JsonNode echoed = get("/auth/password-reset/someToken123/status", Map.of());
+        assertThat(echoed).isNotNull();
+        assertThat(lowerCasedHeaders(echoed.path("headers")).containsKey("authorization")).isFalse();
+    }
+
+    @Test
+    void otherResetPathsStayProtected() {
+        // Alleen /{token}/status is publiek: andere GET-paden onder
+        // /auth/password-reset/ vereisen nog steeds een sessie.
+        client.get().uri("/auth/password-reset/someToken123")
+                .exchange()
+                .expectStatus().isUnauthorized()
+                .expectBody()
+                .jsonPath("$.code").isEqualTo("UNAUTHENTICATED");
+    }
+
+    @Test
     void publicRefreshEndpointIsNotReachable() {
         // API.md §2.2.3: POST /auth/refresh is alleen intern (auth-service) bereikbaar.
         client.post().uri("/auth/refresh")

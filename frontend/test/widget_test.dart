@@ -600,6 +600,38 @@ void main() {
     expect(AppTheme.mode, ThemeMode.dark);
   });
 
+  testWidgets(
+      'Donkere-modus-toggle toont "aan" bij systeemmodus + donker OS (regressie)',
+      (tester) async {
+    // OS in dark mode zetten: de app volgt het systeem → de toggle moet
+    // ook "aan" tonen, ook al is de opgeslagen modus ThemeMode.system.
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    addTearDown(() =>
+        tester.platformDispatcher.platformBrightnessTestValue = Brightness.light);
+    final auth = _buildAuth(MockClient((_) async => _json(404, {})), _freshStore());
+    await tester.pumpWidget(MyApp(auth: auth));
+
+    await tester.tap(find.byIcon(Icons.settings_outlined));
+    await tester.pumpAndSettle();
+
+    // App staat inderdaad donker (systeemmodus + donker OS).
+    final material = tester.widget<MaterialApp>(find.byType(MaterialApp));
+    expect(material.themeMode, ThemeMode.system);
+    expect(
+        Theme.of(tester.element(find.text('Instellingen · Verbinding')))
+            .brightness,
+        Brightness.dark);
+
+    // Regressie: toggle toonde vroeger "uit" omdat de opgeslagen modus
+    // `ThemeMode.system` is. Nu moet de schakelaar de effectieve toestand
+    // ("donker") tonen.
+    expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+    expect(find.text('Donkere modus'), findsOneWidget);
+    expect(find.text('uit'), findsNothing);
+
+    AppTheme.resetForTests();
+  });
+
   // ── Wachtwoord vergeten + reset (API.md §3 v0.1.4) ──────────────────
 
   group('Wachtwoord vergeten (API.md §3 v0.1.4)', () {
@@ -700,12 +732,18 @@ void main() {
       var confirmCalls = 0;
       final client = MockClient((request) async {
         if (request.url.path == '/auth/password-reset/confirm') confirmCalls++;
+        // v0.1.5: de app checkt eerst de status van de link (204 = geldig).
+        if (request.method == 'GET' && request.url.path.endsWith('/status')) {
+          return http.Response('', 204);
+        }
         return _json(404, {'code': 'NOT_FOUND', 'message': 'Niet gevonden.'});
       });
       final auth = _buildAuth(client, _freshStore());
 
       final resetLink = ResetLink()..open('token-abc');
       await tester.pumpWidget(MyApp(auth: auth, resetLink: resetLink));
+      // Statuscheck (v0.1.5) laten aflopen → submit-knop weer actief/naamloos.
+      await tester.pump();
 
       // Reset-scherm staat vóór de login-routing.
       expect(find.text('Kies een nieuw wachtwoord'), findsOneWidget);
@@ -811,12 +849,18 @@ void main() {
           seenBody = jsonDecode(request.body) as Map<String, dynamic>;
           return http.Response('', 204);
         }
+        // v0.1.5: statuscheck bij appstart (204 = geldige link).
+        if (request.method == 'GET' && request.url.path.endsWith('/status')) {
+          return http.Response('', 204);
+        }
         return _json(404, {'code': 'NOT_FOUND', 'message': 'Niet gevonden.'});
       });
       final auth = _buildAuth(client, _freshStore());
 
       final resetLink = ResetLink()..open('token-abc');
       await tester.pumpWidget(MyApp(auth: auth, resetLink: resetLink));
+      // Statuscheck (v0.1.5) laten aflopen → submit-knop weer actief.
+      await tester.pump();
 
       await tester.enterText(
           find.widgetWithText(AppTextField, 'Nieuw wachtwoord'),
@@ -915,6 +959,144 @@ void main() {
           findsOneWidget);
       expect(find.text('Kies een nieuw wachtwoord'), findsOneWidget);
       expect(onDoneCalled, isFalse);
+    });
+
+    // ── v0.1.5: fout vóór invoer van credentials (status-endpoint) ─────
+
+    testWidgets(
+        'deep-link: token al gebruikt (status 409) → fout vóór wachtwoordvelden',
+        (tester) async {
+      var statusCalls = 0;
+      var confirmCalls = 0;
+      final client = MockClient((request) async {
+        if (request.url.path == '/auth/password-reset/confirm') {
+          confirmCalls++;
+          return _json(409, {
+            'code': 'CONFLICT',
+            'message': 'Deze link is al gebruikt — vraag een nieuwe aan.',
+          });
+        }
+        if (request.method == 'GET' && request.url.path.endsWith('/status')) {
+          statusCalls++;
+          return _json(409, {
+            'code': 'CONFLICT',
+            'message': 'Deze link is al gebruikt — vraag een nieuwe aan.',
+          });
+        }
+        return _json(404, {'code': 'NOT_FOUND', 'message': 'Niet gevonden.'});
+      });
+      final auth = _buildAuth(client, _freshStore());
+      final resetLink = ResetLink()..open('gebruikte-token');
+      await tester.pumpWidget(MyApp(
+        auth: auth,
+        resetLink: resetLink,
+      ));
+      await tester.pumpAndSettle();
+
+      // De statuscheck is bij start gebeurd (geen wachtwoord ingetypt!).
+      expect(statusCalls, 1);
+      expect(confirmCalls, 0);
+      // Fout is zichtbaar — vóórdat de gebruiker iets heeft ingevoerd.
+      expect(find.text('Deze link is al gebruikt — vraag een nieuwe aan.'),
+          findsOneWidget);
+      // Wachtwoordvelden én reset-knop zijn afgezet.
+      expect(find.widgetWithText(AppTextField, 'Nieuw wachtwoord'), findsNothing);
+      expect(
+          find.widgetWithText(AppTextField, 'Herhaal nieuw wachtwoord'),
+          findsNothing);
+      expect(find.widgetWithText(FilledButton, 'Wachtwoord resetten'), findsNothing);
+
+      // Terug naar inloggen blijft mogelijk (MyApp onDone = resetLink.clear()
+      // → app valt terug op het loginscherm).
+      await tester.tap(find.widgetWithText(FilledButton, 'Terug naar inloggen'));
+      await tester.pumpAndSettle();
+      expect(find.text('Welkom terug'), findsOneWidget);
+    });
+
+    testWidgets(
+        'deep-link: token verlopen (status 410) → fout vóór wachtwoordvelden',
+        (tester) async {
+      final client = MockClient((request) async {
+        if (request.method == 'GET' && request.url.path.endsWith('/status')) {
+          return _json(410, {
+            'code': 'GONE',
+            'message': 'Deze link is verlopen — vraag een nieuwe aan.',
+          });
+        }
+        return _json(404, {'code': 'NOT_FOUND', 'message': 'Niet gevonden.'});
+      });
+      final auth = _buildAuth(client, _freshStore());
+      final resetLink = ResetLink()..open('verlopen-token');
+      await tester.pumpWidget(MyApp(auth: auth, resetLink: resetLink));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Deze link is verlopen — vraag een nieuwe aan.'),
+          findsOneWidget);
+      expect(find.widgetWithText(AppTextField, 'Nieuw wachtwoord'), findsNothing);
+      expect(find.widgetWithText(FilledButton, 'Wachtwoord resetten'), findsNothing);
+      expect(
+          find.widgetWithText(FilledButton, 'Terug naar inloggen'), findsOneWidget);
+    });
+
+    testWidgets(
+        'handmatige modus: Enter op token-veld (status 409) → fout vóór wachtwoordvelden',
+        (tester) async {
+      var confirmCalls = 0;
+      final client = MockClient((request) async {
+        if (request.url.path == '/auth/password-reset/confirm') {
+          confirmCalls++;
+          return _json(409, {
+            'code': 'CONFLICT',
+            'message': 'Deze link is al gebruikt — vraag een nieuwe aan.',
+          });
+        }
+        if (request.method == 'GET' && request.url.path.endsWith('/status')) {
+          return _json(409, {
+            'code': 'CONFLICT',
+            'message': 'Deze link is al gebruikt — vraag een nieuwe aan.',
+          });
+        }
+        return _json(404, {'code': 'NOT_FOUND', 'message': 'Niet gevonden.'});
+      });
+      final auth = _buildAuth(client, _freshStore());
+      await tester.pumpWidget(MaterialApp(
+        home: ResetPasswordPage(auth: auth, onDone: () {}),
+      ));
+
+      // Token plakken + Enter (Next) → statuscheck, nog vóór het wachtwoord.
+      await tester.enterText(
+          find.widgetWithText(AppTextField, 'Reset-link of token uit de e-mail'),
+          'gebruikte-token');
+      await tester.testTextInput.receiveAction(TextInputAction.next);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Deze link is al gebruikt — vraag een nieuwe aan.'),
+          findsOneWidget);
+      // Wachtwoordvelden + reset-knop afgezet; géén confirm-call.
+      expect(find.widgetWithText(AppTextField, 'Nieuw wachtwoord'), findsNothing);
+      expect(find.widgetWithText(FilledButton, 'Wachtwoord resetten'), findsNothing);
+      expect(confirmCalls, 0);
+    });
+
+    testWidgets(
+        'deep-link: geldige token (status 204) → wachtwoordvelden wel zichtbaar',
+        (tester) async {
+      final client = MockClient((request) async {
+        if (request.method == 'GET' && request.url.path.endsWith('/status')) {
+          return http.Response('', 204);
+        }
+        return _json(404, {'code': 'NOT_FOUND', 'message': 'Niet gevonden.'});
+      });
+      final auth = _buildAuth(client, _freshStore());
+      final resetLink = ResetLink()..open('geldige-token');
+      await tester.pumpWidget(MyApp(auth: auth, resetLink: resetLink));
+      await tester.pumpAndSettle();
+
+      expect(find.widgetWithText(AppTextField, 'Nieuw wachtwoord'), findsOneWidget);
+      expect(
+          find.widgetWithText(AppTextField, 'Herhaal nieuw wachtwoord'),
+          findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Wachtwoord resetten'), findsOneWidget);
     });
   });
 }

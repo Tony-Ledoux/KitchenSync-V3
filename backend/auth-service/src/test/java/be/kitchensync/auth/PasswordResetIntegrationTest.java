@@ -172,6 +172,86 @@ class PasswordResetIntegrationTest {
         assertThat(newWorks.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
     }
 
+    // ── status (API.md v0.1.5 — read-only, vóór invoer) ───────────────
+
+    @Test
+    void statusOfValidTokenIs204() {
+        String email = uniqueEmail();
+        register(email, "wachtwoord123");
+        CreatedReset created = passwordReset.request(email);
+
+        ResponseEntity<Void> status = rest.exchange(
+                url("/auth/password-reset/" + created.token() + "/status"), HttpMethod.GET, null, Void.class);
+        assertThat(status.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+    }
+
+    @Test
+    void statusOfUnknownTokenIs404() {
+        ResponseEntity<Map> unknown = rest.exchange(
+                url("/auth/password-reset/onbekendToken123/status"), HttpMethod.GET, null, Map.class);
+        assertThat(unknown.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(unknown.getBody().get("code")).isEqualTo("RESOURCE_NOT_FOUND");
+    }
+
+    @Test
+    void statusOfExpiredTokenIs410() {
+        String email = uniqueEmail();
+        String userId = register(email, "wachtwoord123");
+
+        // Eigen token-straat: dezelfde hash mag maar 1x per (shared) test-DB.
+        String token = "verlopenStatusToken123";
+        resetTokens.save(new PasswordResetToken(
+                UUID.randomUUID().toString(), userId, sha256Hex(token),
+                Instant.now().minusSeconds(10)));
+
+        ResponseEntity<Map> expired = rest.exchange(
+                url("/auth/password-reset/" + token + "/status"), HttpMethod.GET, null, Map.class);
+        assertThat(expired.getStatusCode()).isEqualTo(HttpStatus.GONE);
+        assertThat(expired.getBody().get("code")).isEqualTo("GONE");
+    }
+
+    @Test
+    void statusOfUsedTokenIs409WithSameMessageAsConfirm() {
+        String email = uniqueEmail();
+        register(email, "wachtwoord123");
+        CreatedReset created = passwordReset.request(email);
+        String token = created.token();
+
+        // Token eerst opgebruiken via confirm (204).
+        ResponseEntity<Void> ok = rest.exchange(url("/auth/password-reset/confirm"), HttpMethod.POST,
+                new HttpEntity<>(Map.of("token", token, "newPassword", "nieuwWachtwoord1"), json()), Void.class);
+        assertThat(ok.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+
+        // Status én confirm geven daarna dezelfde fout (zelfde code én message).
+        ResponseEntity<Map> status = rest.exchange(
+                url("/auth/password-reset/" + token + "/status"), HttpMethod.GET, null, Map.class);
+        ResponseEntity<Map> confirm = rest.exchange(url("/auth/password-reset/confirm"), HttpMethod.POST,
+                new HttpEntity<>(Map.of("token", token, "newPassword", "nieuwWachtwoord1"), json()), Map.class);
+
+        assertThat(status.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(status.getBody().get("code")).isEqualTo("CONFLICT");
+        assertThat(confirm.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(status.getBody().get("message")).isEqualTo(confirm.getBody().get("message"));
+    }
+
+    @Test
+    void statusIsReadonlyAndDoesNotConsumeToken() {
+        String email = uniqueEmail();
+        register(email, "wachtwoord123");
+        CreatedReset created = passwordReset.request(email);
+        String token = created.token();
+
+        // Statuscheck (204) gebruikt de link níet op…
+        ResponseEntity<Void> first = rest.exchange(
+                url("/auth/password-reset/" + token + "/status"), HttpMethod.GET, null, Void.class);
+        assertThat(first.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+
+        // …dus confirm slaagt nog steeds.
+        ResponseEntity<Void> ok = rest.exchange(url("/auth/password-reset/confirm"), HttpMethod.POST,
+                new HttpEntity<>(Map.of("token", token, "newPassword", "nieuwWachtwoord1"), json()), Void.class);
+        assertThat(ok.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+    }
+
     // ── confirm ────────────────────────────────────────────────────────
 
     @Test

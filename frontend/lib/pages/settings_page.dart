@@ -167,6 +167,17 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    // De toggle toont de **effectieve** donker/licht-status, niet de opgeslagen
+    // modus: in systeemmodus hangt die af van het OS-brightness. Zo toont de
+    // schakelaar "aan" ook bij AppTheme.system + systeem in dark mode.
+    // `platformBrightnessOf` registreert een dependency → herbouwt bij
+    // systeemwissel terwijl de app openstaat.
+    final isDark = switch (AppTheme.mode) {
+      ThemeMode.dark => true,
+      ThemeMode.light => false,
+      ThemeMode.system =>
+          MediaQuery.platformBrightnessOf(context) == Brightness.dark,
+    };
     final session = widget.auth.session;
     final result = session.result;
     final user = result?.user;
@@ -291,14 +302,16 @@ class _SettingsPageState extends State<SettingsPage> {
             children: [
               // Thememodus komt uit [AppTheme] (centraal, lokaal bewaard) —
               // MyApp bouwt het hele app-thema opnieuw via AppTheme.notifier.
+              // De toestand is de effectieve `isDark` (zie build()), zodat
+              // systeemmodus + donker OS correct "aan" toont.
               SettingsTile(
-                icon: AppTheme.mode == ThemeMode.dark
+                icon: isDark
                     ? Icons.dark_mode_outlined
                     : Icons.light_mode_outlined,
                 label: 'Donkere modus',
-                value: AppTheme.mode == ThemeMode.dark ? 'aan' : 'uit',
+                value: isDark ? 'aan' : 'uit',
                 trailing: Switch(
-                  value: AppTheme.mode == ThemeMode.dark,
+                  value: isDark,
                   onChanged: (value) =>
                       AppTheme.setMode(value ? ThemeMode.dark : ThemeMode.light),
                 ),

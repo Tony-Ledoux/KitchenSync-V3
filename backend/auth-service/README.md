@@ -17,11 +17,14 @@ de claims die hier worden uitgereikt.
 - `DELETE /auth/households/{id}/members/{userId}`
 - `POST /auth/households/{id}/transfer-owner` · `DELETE /auth/households/{id}`
 - `POST /auth/invitations/accept`
-- `POST /auth/password-reset/request` · `POST /auth/password-reset/confirm`
+- `POST /auth/password-reset/request` · `GET /auth/password-reset/{token}/status`
+  · `POST /auth/password-reset/confirm`
   (publiek, v0.1.4: `request` = `{email}` → altijd `202` (anti-lek) + reset-mail
   met link `{BASE_URL}/reset-password/{token}` (TTL 1 u, alleen SHA-256-hash
   in de DB); `confirm` = `{token, newPassword}` → `204`, token eenmalig,
-  **alle** refresh-sessies van de user ingetrokken)
+  **alle** refresh-sessies van de user ingetrokken; v0.1.5: `status` = read-only
+  link-check → `204` geldig · 404/410/409 (zelfde codes/messages als confirm) —
+  de app toont een al-gebruikte link vóór invoer van het nieuwe wachtwoord)
 - `GET/POST /auth/households/{id}/children` · `PATCH/DELETE .../children/{childId}`
 - `POST /auth/refresh` — **intern** (alleen door de gateway aangeroepen)
 

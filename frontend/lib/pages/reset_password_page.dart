@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../data/api_exception.dart';
@@ -16,6 +18,10 @@ import '../widgets/app_text_field.dart';
 ///
 /// [initialToken] == null → handmatige modus: de gebruiker plakt de
 /// token/link zelf in (fallback als de deep link niet doorgeleidt).
+///
+/// **v0.1.5:** de link wordt eerst geverifieerd (read-only status-endpoint) —
+/// een al-gebruikte of verlopen link toont de fout **vóór**dat de gebruiker
+/// een nieuw wachtwoord intypt (geen wachtwoordvelden, geen submit-knop).
 ///
 /// Na succes roept het scherm [onDone] aan (app gaat terug naar login;
 /// de user logt in met het nieuwe wachtwoord).
@@ -50,11 +56,23 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
   String? _confirmError;
   String? _formError;
 
+  /// Token-status (API.md v0.1.5): `204` = geldig. Ongeldig (404/410/409)
+  /// → wachtwoordvelden + submit-knop zijn verborgen: géén gegevens
+  /// invoeren vóórdat de link geldig is.
+  bool _checkingToken = false;
+  bool _tokenInvalid = false;
+  String? _statusError;
+
   @override
   void initState() {
     super.initState();
     // De deep-link token prefilled (handmatige modus = leeg veld).
     _tokenController.text = widget.initialToken ?? '';
+    // Deep link: link direct verifiëren (API.md v0.1.5) — een al-gebruikte
+    // of verlopen link moet de fout tonen vóór invoer van het wachtwoord.
+    if (widget.initialToken != null) {
+      unawaited(_checkTokenStatus());
+    }
   }
 
   @override
@@ -95,7 +113,50 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
     return value;
   }
 
+  /// Read-only statuscheck (API.md v0.1.5): `204` = geldige link.
+  /// `404`/`410`/`409` komen binnen als [ApiException] met de Nederlandse
+  /// melding (zelfde als bij confirm) → [_tokenInvalid] zet de
+  /// wachtwoordvelden af. Een netwerkfout blokkeert niet hard (gebruiker
+  /// kan alsnog proberen — confirm faalt dan op dezelfde manier).
+  Future<void> _checkTokenStatus() async {
+    final token = widget.initialToken ?? _extractToken(_tokenController.text);
+    if (token == null || token.isEmpty) return;
+    setState(() {
+      _checkingToken = true;
+      _statusError = null;
+    });
+    try {
+      await widget.auth.checkPasswordResetStatus(token);
+      if (!mounted) return;
+      setState(() {
+        _checkingToken = false;
+        _tokenInvalid = false;
+        _statusError = null;
+        _tokenError = null;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      // De melding staat in de rode foutbalk (één plek, handmatig óf deep link).
+      setState(() {
+        _checkingToken = false;
+        _tokenInvalid = true;
+        _statusError = e.message;
+        _tokenError = null;
+      });
+    } on NetworkException {
+      if (!mounted) return;
+      setState(() {
+        _checkingToken = false;
+        _statusError =
+            'Gateway niet bereikbaar — check de server-URL in de instellingen (⚙).';
+      });
+    }
+  }
+
   Future<void> _submit() async {
+    // Defensief: een ongeldige link levert géén credentials in (de
+    // submit-knop is in de UI al verborgen).
+    if (_tokenInvalid) return;
     final token = _extractToken(_tokenController.text);
     final password = _passwordController.text;
     final errors = <String?>[
@@ -156,6 +217,34 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
     }
   }
 
+  /// Rode foutbalk met de Nederlandse API-melding (API.md §1.1): gebruikt
+  /// door zowel de token-statusfout (v0.1.5) als de confirm-fout.
+  Widget _errorBox(String message) {
+    final theme = Theme.of(context);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.errorContainer,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.error_outline,
+              color: theme.colorScheme.onErrorContainer),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: theme.textTheme.bodyMedium
+                  ?.copyWith(color: theme.colorScheme.onErrorContainer),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -204,74 +293,79 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
                       hint: 'bijv. http://…/reset-password/…',
                       textInputAction: TextInputAction.next,
                       error: _tokenError,
+                      // Enter/Next → link verifiëren (API.md v0.1.5): de fout
+                      // staat dan al vóór invoer van het nieuwe wachtwoord.
+                      onSubmitted: (_) => _checkTokenStatus(),
+                      // Nieuwe token in het veld → eerdere status-fout geldt
+                      // niet meer (de gebruiker past de link aan).
+                      onChanged: (_) => setState(() {
+                        _tokenInvalid = false;
+                        _statusError = null;
+                        _tokenError = null;
+                      }),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
+
+                  // Statusfout (v0.1.5: al gebruikt/verlopen/onbekend, óf
+                  // gateway niet bereikbaar) — Nederlandse API-melding.
+                  if (_statusError != null) ...[
+                    _errorBox(_statusError!),
+                    const SizedBox(height: 16),
+                  ],
+
+                  if (_tokenInvalid) ...[
+                    // Ongeldige link: géén wachtwoordvelden en géén
+                    // reset-knop — de fout is vóór invoer van credentials.
+                    AppButton(
+                      label: 'Terug naar inloggen',
+                      icon: Icons.login,
+                      onPressed: widget.onDone,
+                    ),
+                  ] else ...[
+                    AppTextField(
+                      controller: _passwordController,
+                      label: 'Nieuw wachtwoord',
+                      icon: Icons.lock_outline,
+                      obscure: _obscure,
+                      suffixIcon: _obscure
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                      onSuffixIconTap: () => setState(() => _obscure = !_obscure),
+                      textInputAction: TextInputAction.next,
+                      autofillHints: const ['new-password'],
+                      error: _passwordError,
                       onSubmitted: (_) =>
-                          setState(() => _tokenError = null),
+                          setState(() => _passwordError = _validatePassword(_passwordController.text)),
                     ),
                     const SizedBox(height: 16),
-                  ],
+                    AppTextField(
+                      controller: _confirmController,
+                      label: 'Herhaal nieuw wachtwoord',
+                      icon: Icons.lock_reset,
+                      obscure: true,
+                      textInputAction: TextInputAction.done,
+                      autofillHints: const ['new-password'],
+                      error: _confirmError,
+                      onSubmitted: (_) =>
+                          setState(() => _confirmError = _validateConfirm(_confirmController.text)),
+                    ),
 
-                  AppTextField(
-                    controller: _passwordController,
-                    label: 'Nieuw wachtwoord',
-                    icon: Icons.lock_outline,
-                    obscure: _obscure,
-                    suffixIcon: _obscure
-                        ? Icons.visibility_outlined
-                        : Icons.visibility_off_outlined,
-                    onSuffixIconTap: () => setState(() => _obscure = !_obscure),
-                    textInputAction: TextInputAction.next,
-                    autofillHints: const ['new-password'],
-                    error: _passwordError,
-                    onSubmitted: (_) =>
-                        setState(() => _passwordError = _validatePassword(_passwordController.text)),
-                  ),
-                  const SizedBox(height: 16),
-                  AppTextField(
-                    controller: _confirmController,
-                    label: 'Herhaal nieuw wachtwoord',
-                    icon: Icons.lock_reset,
-                    obscure: true,
-                    textInputAction: TextInputAction.done,
-                    autofillHints: const ['new-password'],
-                    error: _confirmError,
-                    onSubmitted: (_) =>
-                        setState(() => _confirmError = _validateConfirm(_confirmController.text)),
-                  ),
+                    if (_formError != null) ...[
+                      const SizedBox(height: 16),
+                      _errorBox(_formError!),
+                    ],
+                    const SizedBox(height: 24),
 
-                  if (_formError != null) ...[
-                    const SizedBox(height: 16),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.errorContainer,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(Icons.error_outline,
-                              color: theme.colorScheme.onErrorContainer),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              _formError!,
-                              style: theme.textTheme.bodyMedium
-                                  ?.copyWith(
-                                      color: theme.colorScheme.onErrorContainer),
-                            ),
-                          ),
-                        ],
-                      ),
+                    // Ook uitgeschakeld tijdens de statuscheck (deep link),
+                    // zodat er niet tegelijk wordt ingediend en gecheckt.
+                    AppButton(
+                      label: 'Wachtwoord resetten',
+                      icon: Icons.save,
+                      loading: _submitting || _checkingToken,
+                      onPressed: _submitting || _checkingToken ? null : _submit,
                     ),
                   ],
-                  const SizedBox(height: 24),
-
-                  AppButton(
-                    label: 'Wachtwoord resetten',
-                    icon: Icons.save,
-                    loading: _submitting,
-                    onPressed: _submitting ? null : _submit,
-                  ),
                 ],
               ),
             ),
