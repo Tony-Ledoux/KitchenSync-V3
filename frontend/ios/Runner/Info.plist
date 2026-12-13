@@ -26,6 +26,11 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<!-- Avatar-kiesflow (image_picker, API.md §7): galerij + camera. -->
+	<key>NSCameraUsageDescription</key>
+	<string>KitchenSync gebruikt de camera om een profielavatar te maken.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>KitchenSync gebruikt je foto-bibliotheek om een profielavatar te kiezen.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

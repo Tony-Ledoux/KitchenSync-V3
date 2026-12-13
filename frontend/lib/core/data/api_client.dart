@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show SocketException;
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -62,16 +63,55 @@ class ApiClient {
     Object? body,
     Map<String, String> headers = const {},
   }) async {
-    final url = ApiConfig.uriFor(path);
-    final req = http.Request(method, url);
+    final req = http.Request(method, ApiConfig.uriFor(path));
     req.headers.addAll(headers);
     req.headers['Content-Type'] = 'application/json; charset=utf-8';
     if (body != null) {
       req.body = jsonEncode(body);
     }
+    final response = await _send(req);
+    return _decode(response.body);
+  }
 
-    // Tokens mee (API.md §2.2) — publieke endpoints (register/login) hebben
-    // ze gewoon niet; dat is correct.
+  /// Multipart-upload (API.md §7 `POST /files`): één `file`-part +
+  /// form-velden (bv. `scope`). De response wordt JSON-gedecodeerd, net
+  /// zoals [call]. [timeout] is groter dan de JSON-default: uploads
+  /// (tot 8 MB) duuren op een trage verbinding langer.
+  Future<dynamic> upload(
+    String path, {
+    required List<int> fileBytes,
+    required String filename,
+    required String contentType,
+    Map<String, String> fields = const {},
+    Duration timeout = const Duration(seconds: 60),
+  }) async {
+    final req = http.MultipartRequest('POST', ApiConfig.uriFor(path));
+    req.fields.addAll(fields);
+    req.files.add(http.MultipartFile.fromBytes(
+      'file',
+      fileBytes,
+      filename: filename,
+      contentType: http.MediaType.parse(contentType),
+    ));
+    final response = await _send(req, timeout: timeout);
+    return _decode(response.body);
+  }
+
+  /// Ruwe response-bytes van een 2xx-call — voor binaire payloads zoals
+  /// afbeeldingen (`GET /files/{path…}`). De bytes komen **ongedecodeerd**
+  /// uit de stream; JSON-parsing zou de binaire data corrupt maken.
+  Future<Uint8List> getBytes(String path) async {
+    final req = http.Request('GET', ApiConfig.uriFor(path));
+    final response = await _send(req);
+    return Uint8List.fromList(response.bodyBytes);
+  }
+
+  /// Token-injectie (API.md §2.2) + verzending + rotatie-afvang +
+  /// contractfout-omzetting (§1.1). Deelbare basis van [call]/[upload]/
+  /// [getBytes]: publieke endpoints (register/login) hebben gewoon géén
+  /// tokens — dat is correct.
+  Future<http.Response> _send(http.BaseRequest req,
+      {Duration timeout = const Duration(seconds: 30)}) async {
     final pair = await tokens;
     if (pair.hasTokens) {
       req.headers['Authorization'] = 'Bearer ${pair.accessToken}';
@@ -80,7 +120,7 @@ class ApiClient {
 
     final http.StreamedResponse streamed;
     try {
-      streamed = await _client.send(req).timeout(const Duration(seconds: 30));
+      streamed = await _client.send(req).timeout(timeout);
     } on SocketException catch (e) {
       throw NetworkException(e);
     } on TimeoutException {
@@ -95,27 +135,28 @@ class ApiClient {
     final newRefresh = response.headers['x-refresh-token'] ??
         response.headers['X-Refresh-Token'];
     if (newAccess != null && newRefresh != null) {
-      await _store.save(TokenPair(accessToken: newAccess, refreshToken: newRefresh));
+      await _store
+          .save(TokenPair(accessToken: newAccess, refreshToken: newRefresh));
       _setTokens(TokenPair(accessToken: newAccess, refreshToken: newRefresh));
     }
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
-      final decoded = _decode(response.body);
       // Login/switch/createHousehold returnen de nieuwe token-pair in het
       // **body** (er waren nog geen oude tokens om te rotateren → geen
-      // headers). Die paar moet net zo goed in de store terechtkomen, anders
-      // heeft de opvolgende call (bv. "huis aanmaken") geen token → 401.
+      // headers). Die paar moet net zo goed in de store terechtkomen,
+      // anders heeft de opvolgende call (bv. "huis aanmaken") geen token.
+      final decoded = _decode(response.body);
       if (decoded is Map<String, dynamic> &&
           decoded['accessToken'] is String &&
           decoded['refreshToken'] is String) {
-        final pair = TokenPair(
+        final bodyPair = TokenPair(
           accessToken: decoded['accessToken'] as String,
           refreshToken: decoded['refreshToken'] as String,
         );
-        await _store.save(pair);
-        _setTokens(pair);
+        await _store.save(bodyPair);
+        _setTokens(bodyPair);
       }
-      return decoded;
+      return response;
     }
 
     final apiError = ApiException.tryParse(response.statusCode, response.body);

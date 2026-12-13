@@ -1463,3 +1463,127 @@ infos/warnings (ongewijzigd). E2E `scripts/e2e-email-change.sh`
 Mailpit `:8025`). Contract v0.1.13 in `docs/API.md` (nieuw
 §3-blok "E-mailadres wijzigen (v0.1.13)" met 4 endpoints + `PATCH
 /auth/me` e-mail eruit + gateway §10 publieke routes + changelog).
+
+## Feature 25 — Avatar-upload op de profielpagina (file-service §7 operationeel) (2026-12-13)
+
+**AI (OpenCode/Qwen):**
+
+*Backend — file-service was een scaffold; nu volledig geïmplementeerd
+volgens het reeds bestaande contract (API.md §7, ongewijzigd):*
+- `FileScope` (enum + `parse()`/`isPublic()`) en `FilePaths` (puur pad-logica:
+  `uploadKey` (`public/catalog/…` vs `{householdId}/recipes|products|avatars/…`,
+  `recipeId?` alleen voor `recipes`), `parsePath` (geen `..`, geen dubbele
+  slashes), `tenantMatches`, `tenantOf`).
+- `ApiException` + `ApiExceptionHandler` (contract §1.1): `401`
+  (`MissingRequestHeaderException` = gateway-headers ontbreken), `400`
+  validatie (incl. `MissingServletRequestPartException` = ontbrekend `file`-part,
+  en ontbrekend `scope`/ongeldig), `413` (`MaxUploadSizeExceededException` én
+  applicatie-check op `props.maxBytes()`), `415` (content-type ≠ JPEG/PNG),
+  `404` (tenant-mismatch én niet-geëxisteerd — bewust ononderscheidbaar,
+  anti-lek), `403` (DELETE `public/…` door niet-OWNER).
+- `MediaStore`-interface (testbaar) + `S3MediaStore` (Minio 8.5-API:
+  `StatObjectResponse`, `GetObjectResponse extends InputStream`) +
+  `InMemoryMediaStore` (test-fake). Controller afhankelijk van de interface —
+  géén minio-import in de web-laag.
+- `FileController`: `POST /files` (multipart `file`+`scope`+`recipeId?`;
+  content-type-normalisatie stript params/bijv. `; charset=…`; extensie afgeleid
+  van het *type*, niet van de filename), `GET /files/{path…}`
+  (`Cache-Control: public` voor `public/…`, `private` voor tenant-paden;
+  `Content-Disposition: inline`), `DELETE /files/{path…}`.
+- `FileProperties` (max 8 MB) + `S3Config` (bucket `kitchensync-media` bij
+  opstart, idempotent). De service start ook zonder bereikbare S3 (logs,
+  gaat door) — uploads/downloaden falen dan per-request.
+- **JDK-quirk opgelost (401 met leeg body):** Spring's default
+  `SimpleClientHttpRequestFactory` gebruikt voor multipart
+  `HttpURLConnection.setChunkedStreamingMode()`; die leest bij 4xx-antwoorden
+  een **leeg** error-body (server was steeds correct — bewezen met ruwe
+  `HttpURLConnection` + `getErrorStream()`). Fix: `httpclient5` als
+  **test-scope** dependency + `FileApiIntegrationTest` op
+  `HttpComponentsClientHttpRequestFactory` (zelfde patroon als recipe-service
+  en mail-service; `pom.xml` met uitleg-comment).
+- Tests: `FilePathsTest` + `FileScopeTest` (unit) en
+  `FileApiIntegrationTest` (22 integratietests: upload-success per scope,
+  `400/401/413/415`, download-tenant-checks incl. `404`-anti-lek, `public/…`-
+  lezing, DELETE-regels incl. OWNER-only voor `public/…`, header-afwezigheid).
+  `mvn verify`: **41/41 groen**.
+
+*Frontend:*
+- `pubspec.yaml`: `image_picker: ^1.1.2` (galerij/camera; AGENTS.md-toolchain).
+- `api_client.dart`: `call`/`upload`/`getBytes` delen nu één `_send()`
+  (tokens + rotatie-afvang + §1.1-fouten). `upload()` = multipart
+  (`file`-part + form-velden), JSON-decoded response; `getBytes()` =
+  binaire 2xx-bytes (géén JSON-parsing). `upload` heeft timeout 60 s
+  (uploads tot 8 MB).
+- `file_service.dart` (nieuw): `uploadAvatar` (`scope=avatars`),
+  `avatarBytes(ref)` (via `getBytes` — **niet** `Image.network`, want
+  tenant-gescopete afbeeldingen vereisen de `Authorization`-header),
+  `deleteAvatar(ref)`; statische `validateAvatarBytes` (grootte ≤ 8 MB
+  **vóór** type-check; magic-numbers JPEG `FF D8 FF` / PNG `89 50 4E 47`;
+  retourneert de content-type) + `AvatarValidationException` (Nederlandse
+  toonbare melding).
+- `auth_service.dart`: `patchMe(… {String? avatarRef})` — tri-state
+  (`null` = ongewijzigd, `""` = wissen; al bestaand contract §3).
+- `app_avatar.dart` ( herschreven, nu StatefulWidget): laadt de
+  afbeeldingbytes via injecteerbare `avatarLoader(ref)` (product:
+  `FileService.avatarBytes`) bij `initState`/ref-wissel; **initialen
+  blijven de fallback** (géén ref, lading onderweg of mislukt — bv.
+  `404` na verwijdering). Oude loads overschrijven een nieuwere ref niet.
+- `profile_page.dart`: de avatar is nu tappable (InkWell + Tooltip
+  "Avatar wijzigen") → `avatar_picker_sheet.dart` (nieuw: bottom sheet
+  "Kies uit galerij" · "Maak een foto" · —alleen als `avatarRef` bestaat—
+  "Avatar wissen"). Upload-flow: `pickAvatar(source)` (product:
+  `ImagePicker().pickImage(source:, maxWidth: 2048, imageQuality: 85)` —
+  compressie p.m. 8 MB; injecteerbaar zodat unit-tests geen
+  platform-kanaal nodig hebben) → lokale validatie → `uploadAvatar` →
+  `patchMe(avatarRef: ref)` → `pop()` + snackbar (zelfde patroon als
+  "Bewaren"). Wissen: `patchMe(avatarRef: '')` + best-effort `DELETE`
+  oud bestand (mislukte opruiming = hooguit een verweesd bestand) →
+  snackbar. `_avatarBusy` schakelt de avatar-knop uit tijdens de flow.
+  Fouten: lokale validatiefout, `ApiException` (server-melding) of
+  generiek — altijd toonbaar, sessie intact.
+- `settings_page.dart`: `FileService` gewikkeld en doorgegeven
+  (ProfilePage + AppAvatar van de instellingen-kop).
+- **Platform-permissies:** `AndroidManifest.xml` CAMERA +
+  `READ_MEDIA_IMAGES` + `READ_EXTERNAL_STORAGE` (maxSdk 32) + optionele
+  camera-feature (géén `required`); `Info.plist` `NSCameraUsageDescription`
+  + `NSPhotoLibraryUsageDescription`.
+
+*Tests (frontend):*
+- `api_client_test.dart`: `upload()` (multipart-body met `scope`-veld +
+  `file`-part met filename/content-type; Bearer/X-Refresh-Token meegestuurd;
+  `413`/`415` → `ApiException` met server-melding) en `getBytes()`
+  (binaire, niet-UTF-8-bytes intact doorgegeven; `404` → `ApiException`).
+- `profile_page_test.dart`: avatar-group (9 tests) met directe
+  profielpagina + valse gateway + injecteerbare `pickAvatar` (de product-
+  ImagePicker is geen platform-kanaal in unit-tests). De directe pagina
+  wordt gepompt in een **2-routes Navigator** (productgetrouw: de
+  avatar-flow eindigt met `pop()` terug naar het instellingensscherm —
+  met één route zou die pop het test-boomwerk weghalen). Test-beelden
+  zijn **decodeerbare 1×1-PNG's** (`MemoryImage` gooit anders een
+  codec-exception in de testomgeving; PNG mag per contract). Gedekt:
+  kiesdialoog met/zonder bestaande avatar; galerij- én camera-flow
+  (upload `scope=avatars` → `PATCH /auth/me avatarRef` → snackbar);
+  geannuleerd → géén calls; >8 MB → lokale fout, géén upload; GIF →
+  lokale type-fout, géén upload; server-`413` → server-melding, géén
+  `PATCH`; wissen → `avatarRef: ""` + `DELETE` oud bestand; AppAvatar
+  laadgedrag via `GET /files` (met auth-header, niet `Image.network`).
+  Ook: de vooraf bestaande `_client`-helper is naar top-level
+  verplaatst (`_mockGateway`) — analyzer `no_leading_underscores_for_
+  local_identifiers`.
+
+**Mens:**
+- Instructie: "in de profielpagina moet de gebruiker een andere avatar
+  kunnen kiezen uit zijn galerij/upload of via de camera" — expliciet
+  uitgesteld in Feature 23/24 ("sla de avatar even over"), nu opgepakt.
+- Architectuurkeuze (mens, reeds in het contract uit de scaffold):
+  file-service §7 (`POST /files` met `scope=avatars`, tenant-gescopete
+  paden, anti-lek `404`) + `avatarRef`-tri-state op `PATCH /auth/me`
+  (al geïmplementeerd in auth-service) — de app koopt de `ref` ná upload.
+
+**Status:** Backend file-service `mvn verify` **38/38 groen**
+(unit + 22 integratietests). Frontend: `flutter test` **107/107 groen**
+(incl. de nieuwe `upload`/`getBytes`-tests + 9 avatar-flow-tests);
+`flutter analyze`: **geen issues**. Contract **ongewijzigd**: API.md §7
++ §3 (`avatarRef`) bestonden al uit de scaffold; deze feature maakt §7
+operational — dus géén changelog-bump (zelfde conventie als Feature 23:
+"geen API-impact → geen changelog-bump").

@@ -1,4 +1,16 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Avatar-kiesflow (image_picker, API.md §7): camera-afbeelding
+         maken + afbeeldingen uit de galerij kiezen. Op Android 13+
+         verloopt de galerij via de PhotoPicker (géén permissie nodig);
+         READ_MEDIA_IMAGES dekkt Android 13, READ_EXTERNAL_STORAGE de
+         versies daaronder (maxSdkVersion=32). -->
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32"/>
+    <!-- Camera is optioneel: de app start ook zonder (avatar via galerij
+         blijft werken). -->
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <application
         android:label="frontend"
         android:name="${applicationName}"

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io' show SocketException;
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -597,6 +598,131 @@ void main() {
       session.clear();
       expect(session.isLoggedIn, isFalse);
       expect(notified, 2);
+    });
+  });
+
+  group('ApiClient.upload — multipart (API.md §7 POST /files)', () {
+    test('stelt file-part + scope-veld + tokens mee, decodeert het ref-antwoord',
+        () async {
+      final store = _store();
+      await store.save(const TokenPair(
+          accessToken: 'access-1', refreshToken: 'refresh-1'));
+
+      // JPEG magic number (FF D8 FF) + wat payload.
+      final fileBytes = <int>[0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3];
+
+      http.Request? seen;
+      final client = MockClient((request) async {
+        seen = request;
+        return _json(201, {'ref': 'files/h1/avatars/uuid-1.jpg'});
+      });
+      final api = ApiClient(client: client, store: store);
+
+      final decoded = await api.upload(
+        '/files',
+        fileBytes: fileBytes,
+        filename: 'avatar.jpg',
+        contentType: 'image/jpeg',
+        fields: const {'scope': 'avatars'},
+      );
+
+      // Antwoord = het JSON-object met de ref.
+      expect(decoded, {'ref': 'files/h1/avatars/uuid-1.jpg'});
+
+      final req = seen!;
+      expect(req.method, 'POST');
+      expect(req.url.path, '/files');
+      // Tokens (API.md §2.2) — upload is een auth-gevoelige call.
+      expect(_header(req.headers, 'authorization'), 'Bearer access-1');
+      // Multipart met scope-veld én de file-part (naam, bestand, type).
+      final contentType = _header(req.headers, 'content-type')!;
+      expect(contentType, startsWith('multipart/form-data'));
+      final body = utf8.decode(req.bodyBytes, allowMalformed: true);
+      expect(body, contains('name="scope"'));
+      expect(body, contains('avatars'));
+      expect(body, contains('name="file"'));
+      expect(body, contains('filename="avatar.jpg"'));
+      // (dart:http schrijft part-headers klein.)
+      expect(body, contains('content-type: image/jpeg'));
+    });
+
+    test('gooit een ApiException bij 413 (te groot) met de server-melding',
+        () async {
+      final client = MockClient((request) async => _json(
+            413,
+            {
+              'code': 'FILE_TOO_LARGE',
+              'message': 'Het bestand is groter dan 8 MB.',
+            },
+          ));
+      final api = ApiClient(client: client, store: _store());
+
+      await expectLater(
+        api.upload(
+          '/files',
+          fileBytes: <int>[1, 2, 3],
+          filename: 'x.jpg',
+          contentType: 'image/jpeg',
+        ),
+        throwsA(isA<ApiException>()
+            .having((e) => e.code, 'code', 'FILE_TOO_LARGE')
+            .having((e) => e.message, 'message', 'Het bestand is groter dan 8 MB.')),
+      );
+    });
+
+    test('gooit een ApiException bij 415 (ongeldige content-type)', () async {
+      final client = MockClient((request) async => _json(
+            415,
+            {
+              'code': 'UNSUPPORTED_MEDIA_TYPE',
+              'message': 'Alleen JPG of PNG.',
+            },
+          ));
+      final api = ApiClient(client: client, store: _store());
+
+      await expectLater(
+        api.upload(
+          '/files',
+          fileBytes: <int>[1, 2, 3],
+          filename: 'x.gif',
+          contentType: 'image/gif',
+        ),
+        throwsA(isA<ApiException>().having((e) => e.code, 'code', 'UNSUPPORTED_MEDIA_TYPE')),
+      );
+    });
+  });
+
+  group('ApiClient.getBytes — binaire download (API.md §7 GET /files/{path…})',
+      () {
+    test('retourneert de ruwe bytes (géén JSON-parsing)', () async {
+      // Binaire payload die géén geldige UTF-8 is — een JSON-decoder zou
+      // deze corrupt maken; getBytes mag die on-aangetast teruggeven.
+      final raw = <int>[0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x01, 0xFE];
+      final client = MockClient(
+          (request) async => http.Response.bytes(raw, 200,
+              headers: {'content-type': 'image/jpeg'}));
+      final api = ApiClient(client: client, store: _store());
+
+      final bytes = await api.getBytes('/files/h1/avatars/uuid-1.jpg');
+
+      expect(bytes, isA<Uint8List>());
+      expect(bytes, raw);
+    });
+
+    test('gooit een ApiException bij 404 (tenant-mismatch)', () async {
+      final client = MockClient((request) async => _json(
+            404,
+            {
+              'code': 'NOT_FOUND',
+              'message': 'Het bestand bestaat niet.',
+            },
+          ));
+      final api = ApiClient(client: client, store: _store());
+
+      await expectLater(
+        api.getBytes('/files/h2/avatars/andere.jpg'),
+        throwsA(isA<ApiException>().having((e) => e.code, 'code', 'NOT_FOUND')),
+      );
     });
   });
 }

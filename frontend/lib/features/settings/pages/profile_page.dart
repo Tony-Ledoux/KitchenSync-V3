@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
 import 'package:frontend/core/widgets/app_snackbar.dart';
@@ -6,9 +9,11 @@ import 'package:frontend/core/widgets/app_text_field.dart';
 import 'package:frontend/features/auth/models/user.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
 import 'package:frontend/features/auth/widgets/app_avatar.dart';
+import 'package:frontend/features/files/services/file_service.dart';
 import 'package:frontend/features/settings/services/allergen_master_service.dart';
 import 'package:frontend/features/settings/widgets/allergen_icon.dart';
 import 'package:frontend/features/settings/widgets/allergen_picker_dialog.dart';
+import 'package:frontend/features/settings/widgets/avatar_picker_sheet.dart';
 import 'package:frontend/features/settings/widgets/email_change_dialog.dart';
 
 /// Profielscherm (API.md §3 `GET`/`PATCH /auth/me`): naam,
@@ -22,6 +27,10 @@ import 'package:frontend/features/settings/widgets/email_change_dialog.dart';
 ///   velden (contract: "alleen opgegeven velden worden gewijzigd") en
 ///   updatet daarna de sessie — het instellingensscherm herbouwt via de
 ///   [SessionState] van [AuthService].
+/// - **Avatar wijzigen** (API.md §7): tik op de avatar → kiesdialoog
+///   (galerij/camera/wissen). De flow is direct: `POST /files`
+///   (`scope=avatars`) → `PATCH /auth/me` (`avatarRef`) → sessie
+///   bijgewerkt — afgezonderd van "Bewaren" (naam/allergenen/datum).
 /// - **E-mailadres wijzigen** (API.md §3, v0.1.13) loopt uitsluitend
 ///   door de verificatie-flow: [EmailChangeDialog] (nieuw adres → code
 ///   uit de e-mail → bevestiging). De sessie wordt na bevestiging al
@@ -32,6 +41,8 @@ class ProfilePage extends StatefulWidget {
     required this.auth,
     required this.user,
     required this.allergens,
+    required this.files,
+    this.pickAvatar = _imagePickerPickAvatar,
   });
 
   /// Sessie + `PATCH /auth/me` (verantwoordelijk voor de URL/tokens).
@@ -44,6 +55,14 @@ class ProfilePage extends StatefulWidget {
   /// Bron van de allergen-masterlist (injected zodat tests een valse
   /// gateway kunnen gebruiken).
   final AllergenMasterService allergens;
+
+  /// Upload/ophalen/verwijderen van avatar-bestanden (API.md §7).
+  final FileService files;
+
+  /// Galerij/camera → de gekozen afbeelding als bytes; `null` =
+  /// geannuleerd. Product: [ImagePicker] (zie [_imagePickerPickAvatar]);
+  /// tests injecteren een fake (geen platform-kanaal in unit-tests).
+  final Future<List<int>?> Function(AvatarSource) pickAvatar;
 
   @override
   State<ProfilePage> createState() => _ProfilePageState();
@@ -67,6 +86,10 @@ class _ProfilePageState extends State<ProfilePage> {
 
   bool _saving = false;
   String? _apiError;
+
+  /// Avatar-flow bezig (kiesdialoog open of upload/patch onderweg) —
+  /// de avatar-knop is dan uitgeschakeld.
+  bool _avatarBusy = false;
 
   @override
   void initState() {
@@ -142,6 +165,94 @@ class _ProfilePageState extends State<ProfilePage> {
       _email.text = widget.auth.session.result?.user.email ?? _email.text;
     });
     AppSnackbar.showSuccess(context, 'E-mailadres gewijzigd.');
+  }
+
+  // ── Avatar (API.md §7) ───────────────────────────────────────────────
+
+  /// Tik op de avatar → kiesdialoog (galerij/camera/wissen) → de
+  /// bijbehorende directe actie (upload + `PATCH /auth/me`, of wissen).
+  Future<void> _changeAvatar() async {
+    final hasAvatar = widget.user.avatarRef != null &&
+        widget.user.avatarRef!.isNotEmpty;
+    final choice =
+        await showAvatarPicker(context, hasAvatar: hasAvatar);
+    if (choice == null || !mounted) return;
+    if (choice == AvatarSource.clear) {
+      await _clearAvatar();
+      return;
+    }
+    await _selectAndUploadAvatar(choice);
+  }
+
+  /// Galerij/camera → bytes → lokale validatie (JPG/PNG, ≤ 8 MB) →
+  /// `POST /files` (`scope=avatars`) → `PATCH /auth/me` (`avatarRef`).
+  /// De sessie wordt door [AuthService.patchMe] bijgewerkt; daarna terug
+  /// naar instellingen (zelfde patroon als [_save]).
+  Future<void> _selectAndUploadAvatar(AvatarSource source) async {
+    List<int> bytes;
+    try {
+      final picked = await widget.pickAvatar(source);
+      if (picked == null) return; // geannuleerd
+      bytes = picked;
+    } catch (_) {
+      if (!mounted) return;
+      AppSnackbar.showError(context,
+          'De galerij of camera is niet beschikbaar op dit apparaat.');
+      return;
+    }
+
+    setState(() => _avatarBusy = true);
+    try {
+      final contentType = FileService.validateAvatarBytes(bytes);
+      final ref = await widget.files.uploadAvatar(
+        bytes: bytes,
+        filename: contentType == 'image/png' ? 'avatar.png' : 'avatar.jpg',
+        contentType: contentType,
+      );
+      if (!mounted) return;
+      await widget.auth.patchMe(avatarRef: ref);
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      AppSnackbar.showSuccess(context, 'Avatar bijgewerkt.');
+    } on AvatarValidationException catch (e) {
+      if (!mounted) return;
+      AppSnackbar.showError(context, e.message);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      AppSnackbar.showError(context, e.message);
+    } catch (_) {
+      if (!mounted) return;
+      AppSnackbar.showError(
+          context, 'De avatar kon niet worden bijgewerkt. Probeer het opnieuw.');
+    } finally {
+      if (mounted) setState(() => _avatarBusy = false);
+    }
+  }
+
+  /// Bestaande avatar wissen: `PATCH /auth/me` (`avatarRef: ''`) en
+  /// daarna — best effort — het oude bestand opruimen (`DELETE /files/…`).
+  /// Een mislukte opruiming levert hooguit een verweesd bestand op.
+  Future<void> _clearAvatar() async {
+    final oldRef = widget.user.avatarRef;
+    setState(() => _avatarBusy = true);
+    try {
+      await widget.auth.patchMe(avatarRef: '');
+      if (oldRef != null && oldRef.isNotEmpty) {
+        unawaited(widget.files.deleteAvatar(oldRef).catchError((_) {}));
+      }
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      AppSnackbar.showSuccess(context, 'Avatar verwijderd.');
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      AppSnackbar.showError(context, e.message);
+    } catch (_) {
+      if (!mounted) return;
+      AppSnackbar.showError(
+          context, 'De avatar kon niet worden verwijderd. Probeer het opnieuw.');
+    } finally {
+      if (mounted) setState(() => _avatarBusy = false);
+    }
   }
 
   Future<void> _openPicker() async {
@@ -229,12 +340,35 @@ class _ProfilePageState extends State<ProfilePage> {
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
           // ── Hoofd: avatar + account-context ─────────────────────────
+          // Tik op de avatar → kiesdialoog (galerij/camera/wissen,
+          // API.md §7). De afbeelding komt via [FileService.avatarBytes]
+          // (tenant-gescopet, auth-header nodig); initialen = fallback.
           Center(
             child: Padding(
-              padding: const EdgeInsets.only(top: 12, bottom: 20),
-              child: AppAvatar(user: user, size: 72),
+              padding: const EdgeInsets.only(top: 12, bottom: 4),
+              child: Tooltip(
+                message: 'Avatar wijzigen',
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(40),
+                  onTap: _avatarBusy ? null : _changeAvatar,
+                  child: AppAvatar(
+                    user: user,
+                    size: 72,
+                    avatarLoader: widget.files.avatarBytes,
+                  ),
+                ),
+              ),
             ),
           ),
+          Center(
+            child: Text(
+              'Tik om avatar te wijzigen',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.outline,
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
 
           // ── Identiteit ───────────────────────────────────────────────
           AppTextField(
@@ -411,4 +545,22 @@ class _ProfilePageState extends State<ProfilePage> {
       ),
     );
   }
+}
+
+/// Product-implementatie van [ProfilePage.pickAvatar]: [ImagePicker]
+/// (galerij of camera) → de afbeelding als bytes.
+///
+/// `maxWidth`/`imageQuality` houden de upload klein (AGENTS.md:
+/// compressie ≤ 8 MB); de harde checks (JPG/PNG, 8 MB) staan in
+/// [FileService.validateAvatarBytes]. `null` = gebruiker annuleerde.
+Future<List<int>?> _imagePickerPickAvatar(AvatarSource source) async {
+  final picked = await ImagePicker().pickImage(
+    source: source == AvatarSource.gallery
+        ? ImageSource.gallery
+        : ImageSource.camera,
+    maxWidth: 2048,
+    imageQuality: 85,
+  );
+  if (picked == null) return null;
+  return picked.readAsBytes();
 }

@@ -225,19 +225,26 @@ class AuthService {
   /// code/link in de e-mail → [confirmEmailChange]).
   ///
   /// - [name]: `''` (leeg) = naam wissen (API: `name.isBlank() → null`).
+  /// - [avatarRef]: `files/…`-ref (API.md §7, uit [FileService.uploadAvatar]);
+  ///   `''` (leeg) = avatar wissen; `null` = ongewijzigd (zelfde
+  ///   tri-state-conventie als [name]).
   /// - [allergens]: `null` = ongewijzigd; `[]` = alle allergenen wissen.
   /// - [birthDate]: ISO `YYYY-MM-DD`; `null` = ongewijzigd, `''` = wissen
   ///   (zelfde tri-state-conventie als [name]).
   Future<User> patchMe({
     String? name,
+    String? avatarRef,
     List<Allergen>? allergens,
     String? birthDate,
   }) async {
+    // Null-aware elements: `null`-waarden worden uit de body gelaten
+    // ("alleen opgegeven velden worden gewijzigd", API.md §3).
     final body = <String, dynamic>{
-      if (name != null) 'name': name,
+      'name': ?name,
+      'avatarRef': ?avatarRef,
       if (allergens != null)
         'allergens': allergens.map((a) => a.toJson()).toList(),
-      if (birthDate != null) 'birthDate': birthDate,
+      'birthDate': ?birthDate,
     };
     final json =
         await _api.call('PATCH', '/auth/me', body: body) as Map<String, dynamic>;

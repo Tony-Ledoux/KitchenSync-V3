@@ -46,6 +46,9 @@ dependencies:
   # Deep links (wachtwoord-reset, API.md v0.1.4): link uit de reset-e-mail
   # opent de app rechtstreeks op het reset-scherm (Android/iOS).
   app_links: ^6.4.0
+  # Avatar-kiesflow (API.md §7): galerij/camera; de plugin comprimeert zelf
+  # (maxWidth + imageQuality) zodat het bestand binnen de 8 MB-limit blijft.
+  image_picker: ^1.1.2
 
 dev_dependencies:
   flutter_test:

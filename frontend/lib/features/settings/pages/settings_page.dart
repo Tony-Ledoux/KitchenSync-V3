@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
-import 'package:frontend/core/data/api_client.dart';
 import 'package:frontend/core/data/api_config.dart';
 import 'package:frontend/core/data/api_exception.dart';
 import 'package:frontend/core/data/app_theme.dart';
@@ -11,6 +10,7 @@ import 'package:frontend/core/widgets/app_snackbar.dart';
 import 'package:frontend/features/auth/models/user.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
 import 'package:frontend/features/auth/widgets/app_avatar.dart';
+import 'package:frontend/features/files/services/file_service.dart';
 import 'package:frontend/features/settings/pages/profile_page.dart';
 import 'package:frontend/features/settings/services/allergen_master_service.dart';
 
@@ -44,6 +44,11 @@ class _SettingsPageState extends State<SettingsPage> {
   String? _checkMessage;
 
   bool _loggingOut = false;
+
+  /// Avatar-opslag (API.md §7): uploaden, ophalen en verwijderen van
+  /// avatar-bestanden — zowel hier (afbeelding tonen) als op het
+  /// profielscherm (kies- én wijzigflow).
+  late final FileService _files = FileService(widget.auth.api);
 
   void _notYet(String what) {
     AppSnackbar.showWarning(context, '"$what" komt in een volgend onderdeel.');
@@ -103,6 +108,7 @@ class _SettingsPageState extends State<SettingsPage> {
           auth: widget.auth,
           user: user,
           allergens: AllergenMasterService(widget.auth.api),
+          files: _files,
         ),
       ),
     );
@@ -220,7 +226,11 @@ class _SettingsPageState extends State<SettingsPage> {
                 padding: const EdgeInsets.only(top: 16, bottom: 8),
                 child: Column(
                   children: [
-                    AppAvatar(user: user, size: 72),
+                    AppAvatar(
+                      user: user,
+                      size: 72,
+                      avatarLoader: _files.avatarBytes,
+                    ),
                     const SizedBox(height: 12),
                     Text(user.displayName, style: theme.textTheme.titleLarge),
                     const SizedBox(height: 2),
