@@ -256,10 +256,14 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Future<void> _openPicker() async {
-    // De dialoog retourneert de **volledige nieuwe selectie** (toogled,
+    // De picker retourneert de **volledige nieuwe selectie** (toogled,
     // toegevoegd én verwijderd); `null` = "Annuleren" → niets doen.
-    final selection = await showDialog<List<Allergen>>(
+    // Bottom sheet in plaats van AlertDialog: de sheet meebeweegt met de
+    // virtual keyboard (Android), een dialog-overflow was anders vast.
+    final selection = await showModalBottomSheet<List<Allergen>>(
       context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
       builder: (dialogContext) => AllergenPickerDialog(
         service: widget.allergens,
         selected: _allergens,

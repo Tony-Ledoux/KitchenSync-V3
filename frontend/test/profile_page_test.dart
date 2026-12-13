@@ -23,6 +23,7 @@ import 'package:frontend/features/auth/widgets/app_avatar.dart';
 import 'package:frontend/features/files/services/file_service.dart';
 import 'package:frontend/features/settings/pages/profile_page.dart';
 import 'package:frontend/features/settings/services/allergen_master_service.dart';
+import 'package:frontend/features/settings/widgets/allergen_picker_dialog.dart';
 import 'package:frontend/features/settings/widgets/avatar_picker_sheet.dart';
 import 'package:frontend/app.dart';
 
@@ -541,7 +542,7 @@ void main() {
     expect(find.text('Borrel, Tarwe, Rogge'), findsOneWidget);
     expect(find.text('Ei'), findsOneWidget);
     // Eigen allergieën staan ook in de dialoog (eigen sectie + rij).
-    final dialog = find.byType(AlertDialog);
+    final dialog = find.byType(AllergenPickerDialog);
     expect(
         find.descendant(
             of: dialog, matching: find.text('Mijn eigen allergieën')),
@@ -559,6 +560,136 @@ void main() {
         find.descendant(
             of: dialog, matching: find.byIcon(Icons.health_and_safety)),
         findsNWidgets(2));
+  });
+
+  testWidgets(
+      'Filter: leeg veld toont alles; typen filtert live; leegmaken toont alles weer',
+      (tester) async {
+    final calls = <http.Request>[];
+    await _openProfile(tester, _mockGateway(calls));
+
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Allergenen beheren'));
+    await tester.pumpAndSettle();
+
+    final dialog = find.byType(AllergenPickerDialog);
+    final search = find.widgetWithText(AppTextField, 'Zoeken in de lijst');
+
+    // Leeg filterveld = géén filter: eigen allergieën én volledige masterlist.
+    expect(find.descendant(of: dialog, matching: find.text('Mijn eigen allergieën')),
+        findsOneWidget);
+    expect(find.descendant(of: dialog, matching: find.text('Gluten')),
+        findsOneWidget);
+    expect(find.descendant(of: dialog, matching: find.text('Ei')), findsOneWidget);
+
+    // Typen filtert live (per toetsdruk) — zowel eigen als masterlijst.
+    await tester.enterText(search, 'glu');
+    await tester.pump();
+    expect(find.descendant(of: dialog, matching: find.text('Gluten')),
+        findsOneWidget);
+    expect(find.descendant(of: dialog, matching: find.text('Ei')), findsNothing);
+    // 'Lactose-intolerantie' bevat geen 'glu' → eigen sectie verdwijnt.
+    expect(find.descendant(of: dialog, matching: find.text('Mijn eigen allergieën')),
+        findsNothing);
+
+    // Géén match → expliciete melding (géén lege lijst zonder uitleg).
+    await tester.enterText(search, 'zzz');
+    await tester.pump();
+    expect(find.descendant(
+        of: dialog,
+        matching: find.text('Geen allergenen gevonden op "zzz".')),
+        findsOneWidget);
+    expect(find.descendant(of: dialog, matching: find.text('Gluten')),
+        findsNothing);
+
+    // Leegmaken → alles terug (leeg filterveld = alles tonen).
+    await tester.enterText(search, '');
+    await tester.pump();
+    expect(find.descendant(of: dialog, matching: find.text('Gluten')),
+        findsOneWidget);
+    expect(find.descendant(of: dialog, matching: find.text('Ei')), findsOneWidget);
+    expect(find.descendant(of: dialog, matching: find.text('Mijn eigen allergieën')),
+        findsOneWidget);
+  });
+
+  testWidgets(
+      'Keyboard: sheet staat BOVEN de keyboard (viewInsets), hoogte uit het zichtbare viewport',
+      (tester) async {
+    // Portret-smartphone (zelfde conventie als de overige profieltests).
+    addTearDown(tester.view.reset);
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1.0;
+    const keyboard = 300.0;
+
+    final api = ApiClient(
+        client: MockClient((request) async {
+      if (request.method == 'GET' && request.url.path == '/recipes/allergens') {
+        return _json(200, _masterList);
+      }
+      return http.Response('unexpected ${request.url.path}', 404);
+    }),
+        store: TokenStore(InMemoryTokenBackend()));
+
+    /// De picker rechtstreeks onderaan het scherm — zoals
+    /// `showModalBottomSheet` hem positioneert (bottom-pinned, géén
+    /// Scaffold eromheen: de sheet-content zit in de route zelf).
+    /// [keyboard] simuleert wat het framework rapporteert met de
+    /// toetsenbord open: `MediaQuery.size` = volledig scherm én
+    /// `viewInsets.bottom` = keyboard-hoogte (edge-to-edge, Android).
+    /// NB: géén `Scaffold` in deze tree — die zou (resizeToAvoidBottomInset)
+    /// de insets zelf van het body halen en zo de productie-situatie
+    /// vervalsen.
+    Widget buildSheet({EdgeInsets keyboard = EdgeInsets.zero}) =>
+        MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(
+              size: const Size(800, 1200),
+              viewInsets: keyboard,
+            ),
+            child: Material(
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: AllergenPickerDialog(
+                  service: AllergenMasterService(api),
+                  selected: [Allergen(allergenId: 'gluten')],
+                ),
+              ),
+            ),
+          ),
+        );
+
+    const screenH = 1200.0;
+
+    /// De sheet-box: de SizedBox met precies de berekende sheet-hoogte
+    /// (de overige SizedBoxen in de tree zijn spacers met 4/8/12 px).
+    Finder sheetFinder(double height) =>
+        find.byWidgetPredicate((w) => w is SizedBox && w.height == height);
+
+    // 1) Keyboard open (`viewInsets.bottom` = 300).
+    await tester.pumpWidget(buildSheet(keyboard: const EdgeInsets.only(bottom: keyboard)));
+    await tester.pumpAndSettle();
+
+    // Keyboard open → 75% van het zichtbare viewport (i.p.v. 55% dicht).
+    final expectedHeight =
+        ((screenH - keyboard) * 0.75).clamp(320.0, 900.0);
+    final openSheet = sheetFinder(expectedHeight);
+    expect(openSheet, findsOneWidget);
+
+    // Onderkant van de sheet = precies de keyboard-hoogte boven de
+    // onderkant van het scherm — dus NIET achter de toetsen. De hoogte
+    // is afgeleid van het ZICHTBARE viewport (venster minus keyboard),
+    // niet van het volledige scherm.
+    expect(tester.getBottomLeft(openSheet).dy,
+        moreOrLessEquals(screenH - keyboard, epsilon: 1.0));
+
+    // 2) Keyboard weer dicht (viewInsets = 0): sheet gaat terug naar de
+    // onderkant, en de hoogte is dan 55% van het volledige scherm.
+    await tester.pumpWidget(buildSheet());
+    await tester.pumpAndSettle();
+    final closedHeight = (screenH * 0.55).clamp(320.0, 900.0);
+    final closedSheet = sheetFinder(closedHeight);
+    expect(closedSheet, findsOneWidget);
+    expect(tester.getBottomLeft(closedSheet).dy,
+        moreOrLessEquals(screenH, epsilon: 1.0));
   });
 
   testWidgets('Kiesdialoog: afvinken (deselecteren) + Klaar = nieuwe selectie',
@@ -612,7 +743,7 @@ void main() {
     // De eigen allergie staat in de dialoog (rij, al geselecteerd) —
     // een tap deactiveert hem.
     final lactoseRow = find.descendant(
-        of: find.byType(AlertDialog),
+        of: find.byType(AllergenPickerDialog),
         matching: find.widgetWithText(ListTile, 'Lactose-intolerantie'));
     expect(lactoseRow, findsOneWidget);
     await tester.tap(lactoseRow);

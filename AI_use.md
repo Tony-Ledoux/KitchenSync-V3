@@ -1587,3 +1587,131 @@ volgens het reeds bestaande contract (API.md §7, ongewijzigd):*
 + §3 (`avatarRef`) bestonden al uit de scaffold; deze feature maakt §7
 operational — dus géén changelog-bump (zelfde conventie als Feature 23:
 "geen API-impact → geen changelog-bump").
+
+---
+
+## Feature 26 — Allergen-picker: live filter + geen overflow met de Android-keyboard (2026-12-13)
+
+**AI (OpenCode/Qwen):**
+- `allergen_picker_dialog.dart`:
+  - Zoekveld kreeg een `onChanged` (`setState`) → de lijst wordt nu
+    **live** gefilterd op elke toetsdruk. Vóór: het veld had geen
+    `onChanged`, dus er was geen rebuild per type — de lijst pas bij een
+    latere staatverandering (waarom het "eerst eruit" moest).
+  - Overflow-fix (Android, virtual keyboard): de lijst had een vaste
+    `maxHeight: 0.4 × schermhoogte` — ongevoelig voor de keyboard; met
+    focus op het zoekveld pasten vaste delen + lijst niet meer
+    (RenderFlex-overflow). Nu krijgt de lijst de resterende hoogte van
+    `0.6 × (venster − `viewInsets.bottom`)`, ge-clamped op 120–360 px —
+    werkt zowel in `adjustResize` (window krimpt, insets = 0) als
+    edge-to-edge (window constant, insets = keyboard).
+  - AlertDialog → **bottom sheet** (projectconventie, zelfde als
+    `avatar_picker_sheet.dart`: `showModalBottomSheet` + `showDragHandle`
+    + `Column(mainAxisSize: min)`). De sheet meebeweegt met de virtual
+    keyboard; "Annuleren"/"Klaar" staan onderin de sheet (zelfde contract:
+    `pop()` / `pop(selectie)`).
+  - Class-doc aangepast (waarom bottom sheet i.p.v. dialog).
+- `profile_page.dart`: `_openPicker()` roept nu `showModalBottomSheet`
+  (resultaat-contract ongewijzigd: `List<Allergen>?`, `null` = "Annuleren").
+- `profile_page_test.dart`: twee tests die op `find.byType(AlertDialog)`
+  scopeten → nu `find.byType(AllergenPickerDialog)` (import toegevoegd).
+- `scripts/flutter-analyze-test.sh` (nieuw): `flutter analyze` + `flutter
+  test` in één loop via `run-flutter.sh` — de outer-shell is PowerShell
+  5.1, waar `| tail` niet kan; script wordt via `bash` uitgevoerd.
+
+*Tweede ronde (zelfde feature, na live-test op Android):*
+- Probleem: met open toetsenbord was de picker niet meer zichtbaar en
+  leek de lijst "gecleard" (werkelijk: de lijst-`SizedBox` kromp met de
+  window mee tot vrijwel niks; de leegte werd gelezen als lege lijst).
+- Fix in `allergen_picker_dialog.dart`: de sheet krijgt nu één
+  berekende hoogte (`0.55 × (venster − `viewInsets.bottom`)`, clamp
+  360–720 px) en de **kieslijst vult de resterende ruimte**
+  (`Expanded`) in plaats van een aparte vaste hoogte — met open
+  keyboard krimpt de sheet dus meebewegend en blijft de lijst
+  zichtbaar onder het zoekveld; vaste delen passen per constructie.
+  Geen-match toont nu een expliciete melding (centreren) i.p.v.
+  een lege lijst.
+- `profile_page_test.dart` (+1 test): "Filter: leeg veld toont alles;
+  typen filtert live; leegmaken toont alles weer" — dekt
+  leeg-filterveld = alles, live-filteren (incl. eigen allergieën) en
+  de geen-match-melding.
+
+*Derde ronde (zelfde feature, na live-test op Android — sheet verdween
+nog achter de keyboard):*
+- Oorzaak: een bottom sheet staat aan de **onderkant van het scherm**;
+  alleen de content-krimping (ronde 2) verplaatste de content niet —
+  de sheet-positie bleef onderaan, dus de keyboard bleef erover.
+- Fix in `allergen_picker_dialog.dart`: de sheet krijgt nu
+  `Padding(bottom: viewInsets.bottom)` rond de SizedBox — de
+  **positie** schuift met de keyboard mee (onderkant van de sheet =
+  keyboard-top) — én de hoogte blijft afgeleid van het *zichtbare*
+  viewport (`0.55 × (venster − keyboard)`, clamp 320–720 px).
+  Class-doc aangepast (positie + hoogte, beide uit de viewport).
+- `profile_page_test.dart` (+1 test): "Keyboard: sheet staat BOVEN de
+  keyboard (viewInsets), hoogte uit het zichtbare viewport" —
+  simuleert `MediaQueryData.viewInsets.bottom = 300` (edge-to-edge)
+  en controleert: (a) sheet-hoogte = f(zichtbaar viewport),
+  (b) sheet-onderkant = schermhoogte − keyboard (niet achter de
+  toetsen), (c) keyboard dicht → sheet terug naar onderkant.
+  NB: géén `Scaffold` in de test-tree — die zou (via
+  `resizeToAvoidBottomInset`) de insets zelf van het body halen en de
+  productie-situatie vervalsen; de productie-sheet zit in de route
+  zelf (ModalBottomSheet), zonder Scaffold eromheen.
+- `scripts/run-one-test.sh` (nieuw): één widget-test draaien met
+  `--plain-name`-filter + laatste 100 regels output (via
+  `run-flutter.sh`).
+
+*Vierde ronde (zelfde feature):*
+- `allergen_picker_dialog.dart`: met open keyboard komt de sheet nu
+  **hoger** uit de keyboard op — 75% van het zichtbare viewport
+  (i.p.v. 55% zonder keyboard), clamp 320–900 px. De keyboard-test
+  controleert beide fracties.
+
+**Mens:**
+- Bugrapport (richting): "ik wil dat de lijst bijgewerkt wordt als de
+  waarde in het filterveld veranderd, nu moet je er eerst uit. geeft ook
+  een overflow op android (virtual keyboard)."
+- Bugrapport (ronde 2): "als het toetsenbord naar boven popt kan ik de
+  allergiepicker niet meer zien (toetsenbord gaat erover)"; "als ik in
+  het filterveld tap om te typen, cleared de lijst vermoed ik … als ik
+  het toetsenbord wegdoe staat alles er terug als voorheen"; "leeg
+  filterveld moet alles laten zien."
+- Bugrapport (ronde 3): "filtering werkt maar de bottomsheet verdwijnt
+  nog altijd achter het virtuele toetsenbord, misschien vanaf de
+  zijkant en de hoogte van de sheet laten bepalen door de viewport?"
+  → richting (sheet-positie + hoogte uit viewport) = mens; implementatie
+  = AI.
+- Wens (ronde 4): "nu blijft de volledige bottomsheet zichtbaar. Maar
+  als het toetsenbord open is mag de bottomsheet nog wat hoger komen."
+
+**Status:** `flutter analyze`: **geen issues**. `flutter test`:
+**109/109 groen**. API-contract ongewijzigd (frontendeer-UX-fix, géén
+endpoint-impact → géén changelog-bump).
+
+---
+
+## Feature 27 (gepland) — 'Te vermijden producten' op profiel + productcatalogus verhuizen (2026-12-13)
+
+**Nog niet gebouwd** — alleen de ontwerpbeslissingen (mens) zijn vastgelegd;
+het contract-voorstel (API.md-diff, profiel-model, migratie) volgt in de
+bouwsessie:
+- **Vervangen:** het vrij-tekst-veld "eigen allergie" in de
+  allergen-picker verdwijnt. In de plaats: een **2e picker "te vermijden
+  producten"** (product-IDs uit de productcatalogus) als eigen sectie **op
+  de profielpagina** (niet in de allergen-picker), naast allergenen.
+- **Catalogus verhuizen:** de productcatalogus verhuist **volledig** van
+  stock-service naar recipe-service (voedseldomein; makkelijker voor
+  recept-genereren). **stock-service spreekt de recipe-service aan** voor
+  producten (i.p.v. eigen seed/entiteit).
+- **Gebruik:** (a) profiel toont ze als chips (net als allergenen);
+  (b) `POST /ai/generate-recipe` krijgt `avoidProducts: [productId]`
+  naast `avoidAllergens`; (c) `missing-items`/boodschappen markeren
+  producten die het huishouden vermijdt.
+- Open in de bouwsessie: naam van het nieuwe endpoint (let op:
+  `GET /recipes/catalog` bestaat al = receptcatalogus), migratie van
+  bestaande `customText`-allergenen, verificatie van `catalogItemId`
+  in stock-service via recipe-service.
+
+**Status:** `flutter analyze`: **geen issues**. `flutter test`:
+**109/109 groen**. API-contract ongewijzigd (frontendeer-UX-fix, géén
+endpoint-impact → géén changelog-bump).
