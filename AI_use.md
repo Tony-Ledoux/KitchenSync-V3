@@ -2116,3 +2116,65 @@ zodra die bestaan.
 herbouwd/gerestart worden (bv. `docker compose up --build -d
 recipe-service` in `infra/`) — de oude image draait nog de buggy
 code. Frontend ongewijzigd (was al contract-conform).
+
+---
+
+## Feature 32 — Huishouden verwijderen (OWNER-only) + fallback naar eerstvolgende huishouden of setup-sessie (2026-12-13)
+
+**AI (OpenCode/Qwen):**
+- **Frontend (Flutter):** onder de opties van het **actieve**
+  huishouden in `settings_page.dart` een rode "Verwijder
+  huishouden"-tile — **alleen zichtbaar voor de OWNER** van dat
+  huishouden (liddes zien hem niet). De tile zit in de boom
+  (Feature 28/29) na "Opslaglocaties".
+- **Service (`settings/services/household_service.dart`):** nieuwe
+  `deleteHousehold(String householdId)` die roept
+  `DELETE /auth/households/{id}` (API.md §3, cascade — al bestaand
+  backend-endpoint, geen backend-wijziging nodig).
+- **Flow (`settings_page.dart`):** `_confirmDeleteHousehold()` toont
+  een bevestigings-`AlertDialog` met de naam van het te verwijderen
+  huishouden en de rode "Verwijderen"-knop (geen snackbar zonder
+  bevestiging, gezien de onomkeerbaarheid). `_deleteHousehold()`
+  roept eerst `deleteHousehold`, daarna:
+    - **Resterende huishoudens?** → `switchHousehold(first)` naar het
+      eerstvolgende in de lijst (nieuwe tokens, sessie aangevuld).
+    - **Geen huishoudens meer?** → `session.apply(LoginResult(user,
+      households: const []))` → `currentHousehold == null` →
+      [MyApp] toont het setup-scherm (aanmaken / uitnodiging
+      accepteren).
+  Op `ApiException` of andere fout: snackbar + `setState(_deleting =
+  false)`, géén sessie-wijziging (de user kan opnieuw proberen).
+- **Tests (`test/widget_test.dart`, 3 nieuwe):**
+  1. OWNER + 2 huishoudens (A actief, B inactief MEMBER) → bevestigen
+     → `DELETE /auth/households/hA` + `POST /auth/switch` (body
+     `householdId=hB`) → sessie `currentHousehold.id == 'hB'`, de
+     OWNER-knop verdwijnt (nu MEMBER), snackbar "…Gewisseld naar
+     'Huis B'."
+  2. OWNER + 1 huishouden → bevestigen → `DELETE
+     /auth/households/h1`, géén `POST /auth/switch`, sessie
+     `currentHousehold == null` en `households` leeg, [MyApp] toont
+     het setup-scherm ("Begin met een huishouden").
+  3. LID (rol MEMBER) op het actieve huishouden → de "Verwijder
+     huishouden"-knop is **niet** zichtbaar, maar de overige
+     sub-items (Kindprofielen, …) wel.
+  - De 3 bestaande "Nieuw huishouden" / "Meerdere huishoudens"-tests
+    die `find.text('actief')` gebruikten (oude platte-lijst-UI met
+    een `value: 'actief'` veld) zijn aangepast naar de boom-UI:
+    `find.text('Jouw rol: Eigenaar · actief')` + `ensureVisible`
+    vóór de tap op "Nieuw huishouden aanmaken" (die nu lager in de
+    lazy-ListView ligt door de extra sub-tiles).
+- **`.gitignore`:** `scripts/tmp-*.sh` toegevoegd (de 4 eenmalige
+  AI-assistent-scripts blijven untracked, maar verschijnen niet meer
+  in `git status`).
+
+**Mens:**
+- Wens: "als eigenaar wil ik een verwijder-knop onder de opties van
+  het actieve huis. Indien het huishouden verwijderd wordt kiest de
+  app het eerst beschikbare in de lijst. Geen huishouden beschikbaar,
+  dan wordt householdId op null gezet."
+
+**Status:** `flutter analyze` schoon (0 issues) + **128/128 tests
+groen** (incl. de 3 nieuwe). API-contract ongewijzigd (het
+`DELETE /auth/households/{id}`-endpoint bestond al sinds v0.1.1 in
+API.md §3; de cascade-calls naar de zusterservices zijn
+server-intern). Geen backend-wijziging nodig voor deze feature.

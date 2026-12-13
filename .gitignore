@@ -31,5 +31,8 @@ frontend/android/local.properties
 .DS_Store
 Thumbs.db
 
+# ---------- Wegwerpscripts (eenmalige AI-assistent edits) ----------
+scripts/tmp-*.sh
+
 # ---------- Logs ----------
 *.log
