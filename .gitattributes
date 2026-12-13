@@ -1,0 +1,20 @@
+# Detecteer tekstbestanden automatisch en forceer LF als regeleinde
+* text=auto eol=lf
+
+# Windows-specifieke scripts moeten CRLF behouden om goed te draaien
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Linux/macOS shellscripts en Maven/Gradle wrappers moeten LF hebben
+*.sh text eol=lf
+# mvnw text eol=lf
+# gradlew text eol=lf
+
+# Voorkom dat Git binaire bestanden (zoals je e-maillogo) aanpast
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+# *.jar binary

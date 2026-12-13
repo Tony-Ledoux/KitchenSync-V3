@@ -50,6 +50,7 @@ class User {
     this.name,
     this.avatarRef,
     this.allergens = const <Allergen>[],
+    this.birthDate,
   });
 
   final String id;
@@ -57,6 +58,10 @@ class User {
   final String? name;
   final String? avatarRef;
   final List<Allergen> allergens;
+
+  /// Optionele geboortedatum, ISO `YYYY-MM-DD` (API.md §3); `null` = niet
+  /// opgegeven.
+  final String? birthDate;
 
   /// Initialen voor de avatar-vallback (max 2 letters, uit naam of e-mail).
   String get initials {
@@ -71,13 +76,20 @@ class User {
 
   String get displayName => (name ?? email).trim();
 
-  User copyWith({String? email, String? name, String? avatarRef, List<Allergen>? allergens}) {
+  User copyWith({
+    String? email,
+    String? name,
+    String? avatarRef,
+    List<Allergen>? allergens,
+    String? birthDate,
+  }) {
     return User(
       id: id,
       email: email ?? this.email,
       name: name ?? this.name,
       avatarRef: avatarRef ?? this.avatarRef,
       allergens: allergens ?? this.allergens,
+      birthDate: birthDate ?? this.birthDate,
     );
   }
 
@@ -90,6 +102,7 @@ class User {
             .whereType<Map<String, dynamic>>()
             .map(Allergen.fromJson)
             .toList(),
+        birthDate: json['birthDate'] as String?,
       );
 }
 

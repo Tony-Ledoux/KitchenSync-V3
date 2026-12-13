@@ -6,6 +6,7 @@ import 'app.dart';
 import 'core/data/api_client.dart';
 import 'core/data/api_config.dart';
 import 'core/data/app_theme.dart';
+import 'features/auth/data/email_change_link.dart';
 import 'features/auth/data/reset_link.dart';
 import 'features/auth/services/auth_service.dart';
 
@@ -36,5 +37,12 @@ Future<void> main() async {
   final resetLink = ResetLink();
   ResetLink.initDeepLinks(resetLink);
 
-  runApp(MyApp(auth: auth, resetLink: resetLink));
+  // E-mailverificatie deep link (API.md §3, v0.1.13): verificatielink uit
+  // de e-mail → direct het bevestigingsscherm (zelfde aanpak).
+  final emailChangeLink = EmailChangeLink();
+  EmailChangeLink.initDeepLinks(emailChangeLink);
+
+  runApp(
+    MyApp(auth: auth, resetLink: resetLink, emailChangeLink: emailChangeLink),
+  );
 }

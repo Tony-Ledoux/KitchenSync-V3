@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
+import 'package:frontend/core/data/api_client.dart';
 import 'package:frontend/core/data/api_config.dart';
 import 'package:frontend/core/data/api_exception.dart';
 import 'package:frontend/core/data/app_theme.dart';
@@ -10,6 +11,8 @@ import 'package:frontend/core/widgets/app_snackbar.dart';
 import 'package:frontend/features/auth/models/user.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
 import 'package:frontend/features/auth/widgets/app_avatar.dart';
+import 'package:frontend/features/settings/pages/profile_page.dart';
+import 'package:frontend/features/settings/services/allergen_master_service.dart';
 
 import '../widgets/change_password_dialog.dart';
 import '../widgets/settings_section.dart';
@@ -86,6 +89,23 @@ class _SettingsPageState extends State<SettingsPage> {
       _checkOk = ok;
       _checkMessage = message;
     });
+  }
+
+  /// `PATCH /auth/me` (API.md §3): naam/e-mail/geboortedatum/allergenen wijzigen.
+  /// Opent het profielscherm; na "Bewaren" is de sessie bijgewerkt en
+  /// herbouwt dit scherm via de [SessionState].
+  Future<void> _editProfile() async {
+    final user = widget.auth.session.result?.user;
+    if (user == null) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ProfilePage(
+          auth: widget.auth,
+          user: user,
+          allergens: AllergenMasterService(widget.auth.api),
+        ),
+      ),
+    );
   }
 
   void _confirmLogout() {
@@ -249,8 +269,8 @@ class _SettingsPageState extends State<SettingsPage> {
                 SettingsTile(
                   icon: Icons.person_outline,
                   label: 'Profiel bewerken',
-                  subtitle: 'Naam, e-mail en eigen allergenen',
-                  onTap: () => _notYet('Profiel bewerken'),
+                  subtitle: 'Naam, e-mail, geboortedatum en eigen allergenen',
+                  onTap: _editProfile,
                 ),
                 const Divider(height: 1, indent: 16),
                 SettingsTile(

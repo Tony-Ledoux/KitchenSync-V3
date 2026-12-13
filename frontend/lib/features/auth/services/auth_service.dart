@@ -60,6 +60,11 @@ class AuthService {
 
   final ApiClient _api;
 
+  /// De onderliggende API-laag (tokens, URL, foutformat) — zodat
+  /// feature-services (bv. de allergen-masterlist) dezelfde
+  /// centrale [ApiClient] gebruiken i.p.v. een eigen instantie.
+  ApiClient get api => _api;
+
   /// Live sessietoestand (user + huishoudens + actief huishouden).
   final SessionState session;
 
@@ -143,12 +148,105 @@ class AuthService {
     return json['token'] as String;
   }
 
+  // ── E-mailadres wijzigen via verificatie (API.md §3, v0.1.13) ─────────
+
+  /// `POST /auth/me/email-change` (auth'd) — de aanvraag. De server checkt
+  /// of het nieuwe adres al in gebruik is (`409 CONFLICT`, direct zichtbaar
+  /// in de app) en stuurt anders een verificatie-e-mail met link +
+  /// 6-cijferige code naar het **nieuwe** adres. Retourneert de
+  /// `message` die de app toont ("verificatie-e-mail is gestuurd naar …").
+  Future<String> requestEmailChange(String newEmail) async {
+    final json = await _api.call('POST', '/auth/me/email-change',
+            body: {'newEmail': newEmail}) as Map<String, dynamic>;
+    return json['message'] as String;
+  }
+
+  /// `POST /auth/email-change/verify-code` (publiek, v0.1.13) —
+  /// de 6-cijferige code **én** het nieuwe e-mailadres samen vormen de
+  /// check (zelfde binding-patroon als de reset-flow v0.1.8): de server
+  /// accepteert de code alleen als ze tot dit adres hoort (ander adres →
+  /// dezelfde `404`). Op succes `200` met de gemitte `token` die de app
+  /// voor [confirmEmailChange] gebruikt — hetzelfde pad als de deep link.
+  Future<String> verifyEmailChangeCode(String newEmail, String code) async {
+    final json = await _api.call(
+            'POST', '/auth/email-change/verify-code',
+            body: {'newEmail': newEmail, 'code': code}) as Map<String, dynamic>;
+    return json['token'] as String;
+  }
+
+  /// `POST /auth/email-change/confirm` (publiek, v0.1.13) — de token
+  /// (deep-link `…/verify-email/{token}` óf de gemitte code-token)
+  /// bevestigt de wijziging (`204`). Fouten: `404` onbekend · `410`
+  /// verlopen · `409` al gebruikt of adres intussen ingepakt (allemaal
+  /// [ApiException] met de Nederlandse melding).
+  ///
+  /// **Sessie:** de server trekt na bevestiging <b>alle</b>
+  /// refresh-sessies in (de e-mail is de login-identiteit — op elk
+  /// apparaat opnieuw inloggen). De app haalt daarna de nieuwe user op
+  /// (het access token is nog geldig) en werkt [session] bij; zodra het
+  /// access token verloopt vraagt de gateway een refresh aan en logt de
+  /// user uit met de nieuwe e-mail.
+  Future<User> confirmEmailChange(String token) async {
+    await _api.call('POST', '/auth/email-change/confirm',
+        body: {'token': token});
+    final updated = await me();
+    final current = session.result;
+    if (current != null) {
+      session.apply(LoginResult(user: updated, households: current.households));
+    }
+    return updated;
+  }
+
+  /// `GET /auth/email-change/{token}/status` (publiek, v0.1.13) —
+  /// read-only check van de verificatielink (`204` = geldig; de link
+  /// wordt níet opgebruikt). Fouten: `404` onbekend · `410` verlopen ·
+  /// `409` al gebruikt (zelfde Nederlandse melding als
+  /// [confirmEmailChange]). De app valideert ermee de link **vóór**dat
+  /// de gebruiker bevestigt (zelfde aanpak als de reset-status, v0.1.5).
+  Future<void> checkEmailChangeStatus(String token) async {
+    await _api.call('GET', '/auth/email-change/$token/status');
+  }
+
   // ── Authenticated (tokens via ApiClient) ─────────────────────────────
 
   /// `GET /auth/me` — profiel van de actieve user.
   Future<User> me() async {
     final json = await _api.call('GET', '/auth/me') as Map<String, dynamic>;
     return User.fromJson(json);
+  }
+
+  /// `PATCH /auth/me` (API.md §3): **alleen de meegegeven** velden worden
+  /// gewijzigd — ongegeven velden blijven onaangetast. Retourneert de
+  /// bijgewerkte user én update de [session] (het app-scherm herbouwt via
+  /// de ChangeNotifier).
+  ///
+  /// **E-mail wijzigen zit hier níét meer in** (API.md v0.1.13): die
+  /// loopt uitsluitend door de verificatie-flow ([requestEmailChange] →
+  /// code/link in de e-mail → [confirmEmailChange]).
+  ///
+  /// - [name]: `''` (leeg) = naam wissen (API: `name.isBlank() → null`).
+  /// - [allergens]: `null` = ongewijzigd; `[]` = alle allergenen wissen.
+  /// - [birthDate]: ISO `YYYY-MM-DD`; `null` = ongewijzigd, `''` = wissen
+  ///   (zelfde tri-state-conventie als [name]).
+  Future<User> patchMe({
+    String? name,
+    List<Allergen>? allergens,
+    String? birthDate,
+  }) async {
+    final body = <String, dynamic>{
+      if (name != null) 'name': name,
+      if (allergens != null)
+        'allergens': allergens.map((a) => a.toJson()).toList(),
+      if (birthDate != null) 'birthDate': birthDate,
+    };
+    final json =
+        await _api.call('PATCH', '/auth/me', body: body) as Map<String, dynamic>;
+    final updated = User.fromJson(json);
+    final current = session.result;
+    if (current != null) {
+      session.apply(LoginResult(user: updated, households: current.households));
+    }
+    return updated;
   }
 
   /// `POST /auth/me/password` (API.md §3): wachtwoord wijzigen.

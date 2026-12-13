@@ -25,6 +25,8 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.UUID;
 
@@ -118,17 +120,18 @@ public class AuthService {
         return toUserResponse(findUser(userId));
     }
 
+    /**
+     * Profiel-wijziging (API.md §3, v0.1.13): naam, avatarRef, allergenen,
+     * geboortedatum. <b>E-mail wijzigen gaat hier níét meer via</b> — die
+     * loopt uitsluitend door de verificatie-flow
+     * ({@link EmailChangeService}: aanvraag → code/link → confirm),
+     * want het nieuwe adres moet eerst bestaan-checken én verifieerd
+     * worden voordat de login-identiteit verandert.
+     */
     @Transactional
     public UserResponse patchMe(String userId, PatchMeRequest req) {
         User user = findUser(userId);
 
-        if (req.email() != null && !req.email().isBlank()) {
-            String email = normalizeEmail(req.email());
-            if (!email.equalsIgnoreCase(user.getEmail()) && users.existsByEmail(email)) {
-                throw new ApiException(409, "CONFLICT", "Dit e-mailadres is al in gebruik.");
-            }
-            user.changeEmail(email);
-        }
         if (req.name() != null) {
             user.setName(req.name().isBlank() ? null : req.name().trim());
         }
@@ -141,6 +144,20 @@ public class AuthService {
                             a.allergenId() == null || a.allergenId().isBlank() ? null : a.allergenId(),
                             a.customText() == null || a.customText().isBlank() ? null : a.customText().trim()))
                     .toList());
+        }
+        // Geboortedatum: null = ongewijzigd, leeg = wissen, anders ISO YYYY-MM-DD
+        // (zelfde tri-state-conventie als name/avatarRef).
+        if (req.birthDate() != null) {
+            if (req.birthDate().isBlank()) {
+                user.setBirthDate(null);
+            } else {
+                try {
+                    user.setBirthDate(LocalDate.parse(req.birthDate().trim()));
+                } catch (DateTimeParseException e) {
+                    throw new ApiException(400, "VALIDATION_ERROR",
+                            "Geboortedatum is ongeldig (verwacht formaat: YYYY-MM-DD).");
+                }
+            }
         }
         users.save(user);
         return toUserResponse(user);
@@ -288,6 +305,7 @@ public class AuthService {
                 user.getAvatarRef(),
                 user.getAllergens().stream()
                         .map(a -> new AllergenDto(a.getAllergenId(), a.getCustomText()))
-                        .toList());
+                        .toList(),
+                user.getBirthDate());
     }
 }

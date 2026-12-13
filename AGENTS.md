@@ -60,6 +60,34 @@ Lees dit bestand vóórdat je code wijzigt.
 
 ## Bouw & draaien
 
+> **Shell: géén PowerShell — gebruik bash (WSL).** De outer-shell is
+> PowerShell 5.1 en breek commando's met spaces-in-paths, `$variabelen` en
+> geneste quotes (het split/de-expandeert ze). Alle shell-commando's
+> (mvn, docker, test, scripts) lopen daarom via bash in WSL; inline
+> `bash -c '...'` mag alleen voor eenvoudige one-liners zonder spaties in
+> paden — voor alles anders: **schrijf een scriptje en voer dat uit**
+> (scriptbestanden worden niet door de outer-shell geparst).
+>
+> **Maven:** `bash scripts/run-mvn.sh <service> [args]`
+> (bv. `bash scripts/run-mvn.sh auth-service verify`). Het script cd't naar
+> de servicedir en roept `scripts/run-mvn.bat` via `cmd.exe` aan, want:
+> - de JDK is een **Windows**-JDK (Eclipse Temurin 21 =
+>   `C:\Program Files\Eclipse Adoptium\jdk-21.0.13.10002-hotspot`, alleen
+>   `java.exe` — WSL resolveert `java` daar níet automatisch);
+> - de Windows-omgeving heeft een **kapotte JAVA_HOME**
+>   (`Microsoft/jdk-17.0.21.21-hotspot` — bestaat niet), dus de .bat zet
+>   JAVA_HOME zelf, per proces;
+> - het POSIX `mvn`-script (`/mnt/c/Maven/bin/mvn`) werkt níet onder WSL:
+>   het roept de Windows-`java.exe` op met WSL-paths die die niet kan lezen.
+>
+> **Flutter:** `bash scripts/run-flutter.sh frontend <args>`
+> (bv. `... analyze`, `... test`, `... pub get`). De Flutter SDK is een
+> **Windows**-SDK (`C:\dev\flutter`, alleen `dart.exe`/`flutter.bat`) → de
+> bash-shims werken niet; `flutter.bat` via `cmd.exe` wel.
+>
+> Docker draait in WSL (`/var/run/docker.sock`) — Testcontainers werken
+> rechtstreeks.
+
 ```bash
 cd backend/<service> && mvn verify             # per service (8 onafhankelijke modules, géén root pom)
 cd infra   && docker compose up --build -d     # volledige stack (netwerken: kitchensync-internal / kitchensync-edge)

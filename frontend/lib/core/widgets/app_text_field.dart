@@ -15,6 +15,8 @@ class AppTextField extends StatelessWidget {
     this.keyboardType,
     this.textInputAction,
     this.maxLines = 1,
+    this.readOnly = false,
+    this.onTap,
     this.autofillHints,
     this.suffixIcon,
     this.onSuffixIconTap,
@@ -34,6 +36,15 @@ class AppTextField extends StatelessWidget {
   final TextInputType? keyboardType;
   final TextInputAction? textInputAction;
   final int maxLines;
+
+  /// `true` = waarde alleen via de suffix-action/extern veranderen
+  /// (bv. de geboortedatum: tap → datepicker).
+  final bool readOnly;
+
+  /// Tap op het veld (ook op de label/decoratie): de kanonieke manier om
+  /// een read-only veld aan een dialoog te koppelen. Niet via een
+  /// omringende `InkWell` — die verliest de gesture-arena van het veld.
+  final VoidCallback? onTap;
   final Iterable<String>? autofillHints;
   final ValueChanged<String>? onSubmitted;
   final ValueChanged<String>? onChanged;
@@ -46,6 +57,8 @@ class AppTextField extends StatelessWidget {
       keyboardType: keyboardType,
       textInputAction: textInputAction,
       maxLines: maxLines,
+      readOnly: readOnly,
+      onTap: onTap,
       autofillHints: autofillHints,
       onSubmitted: onSubmitted,
       onChanged: onChanged,

@@ -38,7 +38,12 @@ import java.util.Set;
  * {@code POST /auth/password-reset/verify-code} (v0.1.8 — code + e-mailadres
  * zijn de check, de server munt de token),
  * {@code GET /auth/password-reset/{token}/status} (v0.1.5 — de token zelf is de
- * machtiging) en {@code /actuator/**} (healthchecks).
+ * machtiging),
+ * {@code POST /auth/email-change/confirm},
+ * {@code POST /auth/email-change/verify-code} (v0.1.13 — code + e-mailadres
+ * zijn de check, de server munt de token),
+ * {@code GET /auth/email-change/{token}/status} (v0.1.13 — de token zelf is
+ * de machtiging) en {@code /actuator/**} (healthchecks).
  * Services zien <b>nooit</b> {@code Authorization} of de refresh-token
  * (AGENTS.md: token-strippen).
  */
@@ -52,7 +57,12 @@ public class AuthWebFilter implements WebFilter {
             "/auth/invitations/accept",
             "/auth/password-reset/request",
             "/auth/password-reset/confirm",
-            "/auth/password-reset/verify-code");
+            "/auth/password-reset/verify-code",
+            // E-mailadres wijzigen via verificatie (API.md v0.1.13):
+            // de machtiging is de token (deep link) of code + e-mailadres.
+            // POST /auth/me/email-change blijft auth'd (userId = X-User-Id).
+            "/auth/email-change/confirm",
+            "/auth/email-change/verify-code");
 
     /**
      * Publieke statuscheck (API.md v0.1.5). De token is base64url zonder
@@ -61,6 +71,10 @@ public class AuthWebFilter implements WebFilter {
      */
     private static final String RESET_STATUS_PREFIX = "/auth/password-reset/";
     private static final String RESET_STATUS_SUFFIX = "/status";
+
+    /** Publieke statuscheck e-mail-wijziging (API.md v0.1.13; zelfde patroon). */
+    private static final String EMAIL_CHANGE_STATUS_PREFIX = "/auth/email-change/";
+    private static final String EMAIL_CHANGE_STATUS_SUFFIX = "/status";
 
     private final JwtVerifier verifier;
     private final RefreshClient refreshClient;
@@ -81,7 +95,10 @@ public class AuthWebFilter implements WebFilter {
                 || (method.equals("POST") && PUBLIC_POST_PATHS.contains(path))
                 || (method.equals("GET")
                         && path.startsWith(RESET_STATUS_PREFIX)
-                        && path.endsWith(RESET_STATUS_SUFFIX))) {
+                        && path.endsWith(RESET_STATUS_SUFFIX))
+                || (method.equals("GET")
+                        && path.startsWith(EMAIL_CHANGE_STATUS_PREFIX)
+                        && path.endsWith(EMAIL_CHANGE_STATUS_SUFFIX))) {
             return chain.filter(exchange);
         }
 

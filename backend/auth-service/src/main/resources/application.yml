@@ -41,6 +41,9 @@ auth:
   password-reset:
     ttl: ${RESET_TTL:PT1H}
     base-url: ${BASE_URL:http://localhost:3000}
+  email-change:
+    ttl: ${EMAIL_CHANGE_TTL:PT1H}
+    base-url: ${BASE_URL:http://localhost:3000}
 
 management:
   endpoints:

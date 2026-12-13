@@ -212,6 +212,10 @@ class AuthFlowGatewayTest {
                 Map.of("token", "t", "newPassword", "wachtwoord123"));
         // API.md §3 v0.1.8: de 6-cijferige code + e-mailadres zijn de machtiging (publiek).
         routes.put("/auth/password-reset/verify-code", Map.of("email", "x@y.be", "code", "123456"));
+        // API.md §3 v0.1.13: e-mail-wijziging via verificatie — de publieke
+        // bevestigingsroutes (de aanvraag /auth/me/email-change blijft auth'd).
+        routes.put("/auth/email-change/confirm", Map.of("token", "t"));
+        routes.put("/auth/email-change/verify-code", Map.of("newEmail", "x@y.be", "code", "123456"));
         for (Map.Entry<String, Map<String, Object>> route : routes.entrySet()) {
             JsonNode echoed = post(route.getKey(), route.getValue());
             assertThat(echoed).isNotNull();
@@ -235,6 +239,28 @@ class AuthFlowGatewayTest {
         // Alleen /{token}/status is publiek: andere GET-paden onder
         // /auth/password-reset/ vereisen nog steeds een sessie.
         client.get().uri("/auth/password-reset/someToken123")
+                .exchange()
+                .expectStatus().isUnauthorized()
+                .expectBody()
+                .jsonPath("$.code").isEqualTo("UNAUTHENTICATED");
+    }
+
+    @Test
+    void emailChangeStatusIsPublicWithoutToken() throws Exception {
+        // API.md §3 v0.1.13: GET /auth/email-change/{token}/status is publiek
+        // (zelfde machtigingspatroon als de reset-status).
+        JsonNode echoed = get("/auth/email-change/someToken123/status", Map.of());
+        assertThat(echoed).isNotNull();
+        assertThat(lowerCasedHeaders(echoed.path("headers")).containsKey("authorization")).isFalse();
+    }
+
+    @Test
+    void emailChangeRequestStaysProtected() {
+        // POST /auth/me/email-change is auth'd (userId = X-User-Id uit de
+        // gateway): zonder token blijft het 401.
+        client.post().uri("/auth/me/email-change")
+                .header("Content-Type", "application/json")
+                .bodyValue(Map.of("newEmail", "x@y.be"))
                 .exchange()
                 .expectStatus().isUnauthorized()
                 .expectBody()

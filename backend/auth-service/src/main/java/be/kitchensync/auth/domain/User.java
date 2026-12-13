@@ -10,6 +10,7 @@ import jakarta.persistence.OrderColumn;
 import jakarta.persistence.Table;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -39,6 +40,10 @@ public class User {
     /** Ref naar file-service (avatar). */
     @Column(length = 200)
     private String avatarRef;
+
+    /** Optionele geboortedatum (API.md §3 `PATCH /auth/me`); null = niet opgegeven. */
+    @Column(name = "birth_date")
+    private LocalDate birthDate;
 
     @ElementCollection
     @CollectionTable(name = "user_allergens", joinColumns = @JoinColumn(name = "user_id"))
@@ -88,6 +93,15 @@ public class User {
 
     public void setAvatarRef(String avatarRef) {
         this.avatarRef = avatarRef;
+        this.updatedAt = Instant.now();
+    }
+
+    public LocalDate getBirthDate() {
+        return birthDate;
+    }
+
+    public void setBirthDate(LocalDate birthDate) {
+        this.birthDate = birthDate;
         this.updatedAt = Instant.now();
     }
 

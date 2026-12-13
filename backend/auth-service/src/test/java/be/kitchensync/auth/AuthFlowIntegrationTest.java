@@ -335,6 +335,37 @@ class AuthFlowIntegrationTest {
     }
 
     @Test
+    void patchMeSetClearsAndRejectsInvalidBirthDate() {
+        SeededUser user = seedUser();
+        HttpHeaders headers = json();
+        headers.set("X-User-Id", user.userId());
+
+        // 1. Instellen → 200, datum komt terug in GET /auth/me
+        ResponseEntity<Map> set = rest.exchange(url("/auth/me"), HttpMethod.PATCH,
+                new HttpEntity<>(Map.of("birthDate", "1987-03-15"), headers), Map.class);
+        assertThat(set.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(set.getBody().get("birthDate")).isEqualTo("1987-03-15");
+        ResponseEntity<Map> me = rest.exchange(url("/auth/me"), HttpMethod.GET,
+                new HttpEntity<>(headers), Map.class);
+        assertThat(me.getBody().get("birthDate")).isEqualTo("1987-03-15");
+
+        // 2. Wissen (leeg = clear, zelfde conventie als name/avatarRef) → null
+        ResponseEntity<Map> clear = rest.exchange(url("/auth/me"), HttpMethod.PATCH,
+                new HttpEntity<>(Map.of("birthDate", ""), headers), Map.class);
+        assertThat(clear.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(clear.getBody().get("birthDate")).isNull();
+
+        // 3. Onjuiste datum → 400 VALIDATION_ERROR, waarde blijft ongewijzigd
+        ResponseEntity<Map> bad = rest.exchange(url("/auth/me"), HttpMethod.PATCH,
+                new HttpEntity<>(Map.of("birthDate", "15-03-1987"), headers), Map.class);
+        assertThat(bad.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(bad.getBody().get("code")).isEqualTo("VALIDATION_ERROR");
+        ResponseEntity<Map> unchanged = rest.exchange(url("/auth/me"), HttpMethod.GET,
+                new HttpEntity<>(headers), Map.class);
+        assertThat(unchanged.getBody().get("birthDate")).isNull();
+    }
+
+    @Test
     void changePasswordThenLoginWithNewPassword() {
         SeededUser user = seedUser();
 

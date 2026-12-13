@@ -1155,3 +1155,311 @@ Contract v0.1.11 (API.md §4 + changelog) + `AI_use.md`.
 Nog te doen (aparte features): recepten-CRUD, globale catalogus (seed),
 fork, foto-galerij, en de app-side: allergen-pictogrammen/emoji +
 tooltip-UI die `examples` consumeert (gebruikersprofiel).
+
+---
+
+## Feature 22 — Profielscherm: geboortedatum + allergen-deselecteren + subtitle-voorbeelden (API v0.1.12) (2026-12-12)
+
+**AI (OpenCode/Qwen):**
+- **Backend (auth-service):** optionele geboortedatum op het account:
+  `User.birthDate` (`LocalDate`, kolom `birth_date`, nullable —
+  `ddl-auto: update` maakt de kolom, bestaande data onaangetast),
+  `PATCH /auth/me` accepteert `birthDate` als **string** met de
+  tri-state-conventie die `name`/`avatarRef` al gebruiken
+  (ontbrend/`null` = ongewijzigd, `""` = wissen, anders ISO
+  `YYYY-MM-DD` → `400 VALIDATION_ERROR` bij onjuiste datum),
+  `GET /auth/me` retourneert `birthDate` (ISO of `null`).
+- **Tests:** `AuthFlowIntegrationTest.patchMeSetClearsAndRejectsInvalidBirthDate`
+  (set → teruglezen via GET, clear naar null, onjuiste datum → 400 +
+  waarde ongewijzigd). `mvn verify` **61/61 groen**.
+- **Frontend:**
+  - `User.birthDate` (ISO-string) + `patchMe(birthDate:)` in
+    `AuthService`; `app.dart`: `flutter_localizations` + `nl` voor de
+    native datepicker; `AppTextField.readOnly` toegevoegd.
+  - `profile_page.dart`: geboortedatum-veld (read-only, tap →
+    `showDatePicker`, `dd/mm/jjjj`-weergave, "Wissen"-knop; diff +
+    tri-state save); allergen-secctie herschreven.
+  - `allergen_picker_dialog.dart` herschreven: was alleen **"toevoegen"**
+    (geen deselecteren mogelijk — zie bug-melding mens); nu toggle:
+    aan/afvinken van masterlist-items, **retourneert de volledige nieuwe
+    selectie**; voorbeelden (`examples`) nu als **subtitle** onder de naam
+    in plaats van long-press-tooltip; "Klaar" disabled zolang niets
+    gewijzigd is, "Annuleren" = ongewijzigd.
+- **Docs:** `docs/API.md` §3 (GET + PATCH `birthDate`) + changelog
+  **v0.1.12**; `AGENTS.md` (shell-regel: bash/WSL i.p.v. PowerShell,
+  runners `scripts/run-mvn.{sh,bat}` + `scripts/run-flutter.sh`); dit bestand.
+- **Shell-infra (bug-melding mens: "geen PowerShell troubles meer"):**
+  PowerShell 5.1 split `$env:`/quotes/spaces-in-paths in inline commando's
+  → alles via bash; de JDK en Flutter SDK zijn **Windows**-installaties
+  (`java.exe`/`flutter.bat`, geen POSIX-binaries) en de Windows-omgeving
+  heeft een kapotte `JAVA_HOME` → `scripts/run-mvn.sh` (cd +
+  `cmd.exe run-mvn.bat` die JAVA_HOME zelf zet) en
+  `scripts/run-flutter.sh` (`cmd.exe flutter.bat`).
+  `scripts/fix-flutter-crlf.sh`: CRLF→LF in de bash-scripts van de
+  Flutter-SDK (`bin/*.sh` — DOS line-endings; `shared.sh` faalde onder
+  WSL — nodig gebleken tijdens het debuggen van de shims; de SDK-scripts
+  zijn buiten de repo en veranderen niet).
+
+**Mens:**
+- Instructie: "werk verder aan de profielpagina, ik wil hier ook optioneel
+  de geboortedatum (staat nog niet op backend). In de keuzelijst voor
+  allergenen kan ik wel selecteren maar niet deselecteren. Bij allergenen
+  subtitle met voorbeelden in plaats van tooltip".
+- Instructie: "gebruik bash met gitbash voor alle commando's en testen die
+  anders powershell gebruiken, zet dit ook in agent.md — geen powershell
+  troubles meer".
+
+**Status:** auth-service `mvn verify` **61/61 groen** (incl. nieuwe
+birthDate-test). Frontend `flutter analyze`: geen errors (5 vooraf
+bestaande infos/warnings, niet door deze feature). `flutter test`
+**68/68 groen**. Contract v0.1.12 (API.md §3 + changelog) + `AI_use.md`.
+E2E op de levende stack nog niet gelopen (backend-
+contract + frontend-UI afgezonderd geverifieerd) → gelopen in Feature 23.
+
+---
+
+## Feature 23 — Profielscherm: allergen-iconen + profieltests afwerken + E2E (2026-12-12)
+
+**AI (OpenCode/Qwen):**
+- **Allergen-iconen (nieuw widget, frontend):**
+  `frontend/lib/features/settings/widgets/allergen_icon.dart`
+  (`AllergenIcon`): één herkenbaar emoji per EU-14-slug (slugs = de
+  `id`-waarden uit `AllergenCatalog` in de recipe-service — de enige bron;
+  het emoji-map is daar 1-op-1 mee gesynchroniseerd) en een neutraal
+  `Icons.health_and_safety`-fallback-icoon voor eigen allergieën
+  (`customText`) en onbekende slugs. Statische
+  `AllergenIcon.emojiFor(Allergen)` (unit-testbaar, geen BuildContext).
+  Aangesloten op de allergen-chips (`Chip.avatar`) in `profile_page.dart`
+  én de rijen in `allergen_picker_dialog.dart` (leading icoon, selectie-
+  check verplaatst naar `trailing`).
+- **Eigen allergieën ook in de picker (`allergen_picker_dialog.dart`):**
+  `customText`-allergieën uit het profiel staan nu bovenaan de
+  kieslijst in sectie "Mijn eigen allergieën" (daaronder de EU-14
+  sectie "Standaardlijst (EU-14)") en kunnen daar **afgehaakt** worden
+  (zelfde toggle-logica als masterlist-items; de rij blijft zichtbaar
+  met ongecheckte status, dus terugzetten kan zonder herintypen).
+  Zoeken filtert beide secties. "Toevoegen" van een al bekende eigen
+  allergie (case-insensitief) maakt géén duplicaat maar herselecteert
+  de bestaande rij. (Vóórheen: eigen allergieën waren in de dialoog
+  alleen via de profiel-chips te verwijderen.)
+- **Tests voor de iconen (nieuw):**
+  `frontend/test/allergen_icon_test.dart` — elke EU-14-slug heeft een
+  emoji, eigen allergie / onbekende slug → fallback, plus een widget-test
+  die het emoji + fallback-icoon in de tree vindt.
+- **Drie echte bugs gevonden + gefixed in `profile_page.dart`:**
+  1. *InkWell om het read-only geboortedatumveld* verloor de
+     gesture-arena van het TextField → taps op "Geboortedatum"
+     raakten niet in tests (en potentieel ook op-apparaat). Fix:
+     `AppTextField` kreeg een optionele `onTap`-parameter
+     (doorgegeven aan `TextField.onTap`); het veld gebruikt nu
+     `onTap: _pickBirthDate` direct.
+  2. `DateTime.toIso8601String()` gaf een full datetime
+     (`1987-03-20T00:00:00.000`) → server `400 VALIDATION_ERROR`
+     (backend verwacht ISO `YYYY-MM-DD`, `LocalDate.parse`). Fix:
+     `_birthDateIso` formeert handmatig `YYYY-MM-DD`.
+  3. *Bewaren-knop stond ín de scrollbare ListView* → op een kort
+     viewport onderin het scherm en tests tapten op een ontbrekend
+     widget. Fix: vaste `bottomNavigationBar` (SafeArea) — altijd
+     bereikbaar, ook op smalle apparaten.
+  4. *Wijzigingen in het naamveld werden niet herkend* (bug-melding
+     mens): typen in een `TextEditingController` meldt alleen aan het
+     eigen `TextField` — de pagina herbouwt niet, dus de diff-bepaling
+     en de "Bewaren"/"Geen wijzigingen"-button bleven op de oude
+     staat staan (naam-veld had helemaal géén `onChanged`; e-mail-veld
+     herbouwde alleen bij een actieve foutmelding). Fix: `onChanged`
+     op **beide** velden die altijd `setState` roept. De eerdere tests
+     vingen het niet: ze hadden voor het "Bewaren"-tap altijd al een
+     `setState` (picker/wissen/datepicker) → nieuwe regressietests
+     "Naam wijzigen" en "E-mail wijzigen" (typen zonder andere
+     actie → button moet direct actief worden; save stuurt alleen
+     het gewijzigde veld).
+- **Profieltests (9 in `profile_page_test.dart`), alle groen:**
+  toon-geboortedatum + chips, kiesdialoog-subtitle + icoon per rij
+  + eigen-allergie-rij in de dialoog, deselecteren + Klaar = nieuwe
+  selectie, **eigen allergie afvinken via de dialoog** → Klaar verwijdert
+  de chip en save stuurt de resterende lijst, Klaar-disabled/Annuleren,
+  Wissen → save stuurt `birthDate: ""`, datepicker → save stuurt ISO,
+   **Naam wijzigen** / **E-mail wijzigen** (regressie bug 4: typen
+   alleen maakt "Bewaren" direct actief, zonder dat elders al een
+   `setState` heeft plaatsgevonden).
+  Test-omgevingseisen die hierin gebakken zitten (niet terugdraaien):
+  - `tester.view.physicalSize = Size(800, 1200)` (portret) — de
+    default 800×600 is te kort voor het hele scherm.
+  - De Material-3 datepicker heeft **géén TextButtons**: drijf met
+    `find.text('20')` / `find.text('OK')`, niet
+    `find.widgetWithText(TextButton, …)`.
+- **E2E (nieuw script):** `scripts/e2e-birthdate.sh` — het volledige
+  geboortedatum-contract (API.md §3) via de levende gateway
+  (register → login → huishouden → `GET /auth/me` →
+  `PATCH birthDate` zetten / onjuist formaat → `400` / wissen) +
+  allergen-masterlist-regressie (Feature 21, 14 items).
+  Resultaat: **14/14 groen**. Twee script-bugs die dat weerhielden:
+  - De `json`-helper mapte JSON-`null` → lege string (niet
+    te onderscheiden van een onleesbare body) → alle null-checks
+    faalden. Nu: `null` → de tekst `'None'`, onleesbare body →
+    `<JSON-PARSE-FAIL>`.
+  - Register-assertie eiste exact `201`, maar
+    `AuthController.register` is een plain `@PostMapping` zonder
+    status-annotatie → de echte code is **200** (API.md §3 schrijft
+    ook geen 201 voor). Assertie aangepast aan het werkelijke
+    contract (niet de server "gemaakt").
+  - Eerder (eerste run): een overgebleven argument in de `api`/`call`-
+    helpers passeerde een los `x` als HTTP-methode → login/register
+    `500`. Opgeruimd bij de herschrijving.
+- **Levende-stack-constatering:** het auth-service Docker-image dat
+  draaide was vóór Feature 22 gebouwd (birthDate-kolm/DTO er nog
+  niet in) → `PATCH birthDate` werd genegeerd en `GET` retourneerde
+  het veld niet. `docker compose up --build -d auth-service`
+  (infra/docker-compose.yml) → daarna alle E2E-stappen groen.
+  **Opslag:** bij het aanpassen van een service herbouwen voor
+  contracttests op de levende stack.
+
+**Mens:**
+- Instructie: "ga verder met de profielpagina" → keus "beide + testen
+  verder afwerken", daarna aangescherpt: **"sla de avatar even over,
+  testen + iconen"**.
+- Instructie: "fix eerst de vorige fouten en ga dan verder" (de
+  faillende profieltests, zie bugs 1–3 hierboven).
+- Instructie: "zelf toegevoegde allergenen moeten ook in de picker
+  komen" (eigen allergieën zichtbaar + afvinkbaar in de kiesdialoog).
+- Bug-melding: "Wijzigingen in het veld naam worden niet herkend"
+  (zie bug 4: `onChanged` ontbrak → pagina herbouwde niet bij typen).
+
+**Uitgesteld (expliciet):** avatar-upload op de profielpagina —
+opdrachtelijk "even overgeslagen"; niet gestart.
+
+**Status:** E2E `scripts/e2e-birthdate.sh` **14/14 groen** op de levende
+stack (gateway `:8080`). Frontend `flutter test` **81/81 groen**
+(9 profile + 4 allergen_icon + bestaande). `flutter analyze`: geen
+errors, 5 vooraf bestaande infos/warnings (ongewijzigd). Contract
+ongewijzigd (geboortedatum = v0.1.12 uit Feature 22); iconen zijn
+puur frontend (geen API-impact → geen changelog-bump).
+Auth-service `mvn verify` blijft 61/61 groen (geen backend-verandering
+in deze feature; alleen het al bestaande contract geverifieerd).
+
+## Feature 24 — E-mailadres wijzigen via verificatie-flow (code + link) (API v0.1.13) (2026-12-13)
+
+**AI (OpenCode/Qwen):**
+
+*Backend (voltooi vóór deze sessie — hier voor volledigheid samengevat):*
+- `EmailChangeToken` entity (tabel `email_change_requests`) +
+  `EmailChangeTokenRepository` (zoek op `tokenHash`/`confirmTokenHash`/
+  `codeHash`; `deleteAllByUserIdAndUsedAtIsNull` — max één actieve
+  wijziging per user) + `EmailChangeProperties` (`auth.email-change.*`:
+  base-url + TTL).
+- `EmailChangeService`: `request` (eigen adres `400`, al in gebruik
+  `409`, anders record + mail), `verifyCode` (e-mailbinding; munt
+  high-entropy token), `confirm` (re-check "adres intussen ingepakt"
+  → `409`; `changeEmail` + `revokeAllForUser`), `status` (read-only).
+  SHA-256-hashes van token én code; `CreatedChange` record (test-only:
+  de echte code/token komen uit de e-mail).
+- `EmailChangeController`: 4 endpoints + `MessageResponse`/
+  `TokenResponse` records; template `email-change.text` + subject in
+  `mail-templates.properties`.
+- `AuthService.patchMe`: **e-mail-tak verwijderd** (e-mail wijzigt nu
+  uitsluitend via de verificatie-flow).
+- Gateway `AuthWebFilter`: `POST /auth/email-change/confirm` +
+  `POST /auth/email-change/verify-code` unsecure;
+  `GET /auth/email-change/{token}/status` unsecure (prefix/suffix).
+  `POST /auth/me/email-change` blijft auth'd (userId = `X-User-Id`).
+- Integratietest `EmailChangeFlowIntegrationTest` (15 tests,
+  Testcontainers): request/verify/confirm/status, sessie-intrekking,
+  patchMe-regressie (email mag niet meer via `PATCH /auth/me`).
+  Resultaat: auth-service **80/80** groen, api-gateway **27/27** groen.
+
+*Frontend (deze sessie):*
+- **`profile_page.dart` gefixt (compileerde niet meer na de
+  e-mail-cleanup):** `_save()`/diff-logica (`_emailChanged`) stuurde
+  `email` door naar `patchMe` (die heeft de parameter niet meer).
+  E-mail eruit uit diff/save; het e-mailveld is nu **read-only**
+  (`AppTextField.readOnly`) met een aparte **"Wijzigen"**-actie die
+  `EmailChangeDialog.show()` opent. Na `true` (bevestigd): snackbar +
+  het veld toont het nieuwe adres (de sessie is al bijgewerkt door
+  `AuthService.confirmEmailChange`, dat `me()` haalt). De
+  `onChanged`-`setState`-fix (bug 4, Feature 23) en de
+  `bottomNavigationBar` zijn intact.
+- **`EmailChangeDialog` (nieuw, `features/settings/widgets/`):**
+  2-staps dialoog — stap 0 nieuw adres (directe `409`/`400`-feedback
+  uit de server in de dialoog), stap 1 code uit de e-mail →
+  `verifyEmailChangeCode` + `confirmEmailChange`. `show()` retourneert
+  `true` (bevestigd) / `null` (annuleren/fout).
+- **Deep link (nieuw, `features/auth/data/email_change_link.dart`):**
+  kopie van `ResetLink` voor het patroon
+  `{BASE_URL}/verify-email/{token}`; `tokenFromUri` regex
+  `verify-email/{token}` (+ `?token=`-fallback); `open`/`clear`
+  ChangeNotifier. Unit-getest in `email_change_link_test.dart`.
+- **Routing (`app.dart`):** `_RootPage` checkt nu `resetLink` én
+  `emailChangeLink` **vóór** de sessie-routing; `emailChangeLink.token
+  != null` → `EmailChangePage`. `main.dart`: `initDeepLinks` voor beide
+  link-types.
+- **`EmailChangePage` (nieuw, `features/auth/pages/`):** nabootst
+  `ResetPasswordPage` — read-only statuscheck in `initState`
+  (`checkEmailChangeStatus`, `404/410/409` → ErrorBox vóór invoer/actie),
+  bevestigingsknop → `confirmEmailChange(token)` (sessie-update zit erin)
+  → snackbar + `onDone` → `emailChangeLink.clear()`.
+- **Tests (`profile_page_test.dart` herschreven + nieuw):**
+  de faillende test "E-mail wijzigen (zonder fout)" (verwachtte `patchMe`
+  met `email`) is vervangen door 5 `EmailChangeDialog`-flow-tests met de
+  MockClient-valse-gateway (geëxtend met de 4 e-mail-change endpoints +
+  `GET /auth/me`-sessie-update):
+  - e-mail read-only; een "gewijzigd" veld activeert géén "Bewaren";
+  - dialoog: ongeldig adres → lokale fout, géén aanvraag-call;
+  - dialoog: adres al in gebruik (`409`) → Nederlandse server-fout,
+    géén code-stap;
+  - dialoog: te korte code → lokale validatie; onjuiste code → `404`
+    (NL); "Ander adres / opnieuw versturen" → terug naar stap 0;
+  - dialoog: succesvolle flow (aanvraag → code → bevestiging) →
+    dialoog sluit, snackbar, veld toont het nieuwe adres; call-volgorde
+    (`POST /auth/me/email-change` → `POST /auth/email-change/verify-code`
+    → `POST /auth/email-change/confirm` → `GET /auth/me`) en body's
+    (nieuw adres, code, gemitte token) geassert; géén `PATCH /auth/me`
+    met `email`.
+  - Nieuw: `email_change_link_test.dart` (deep-link parsing +
+    open/clear, 7 tests).
+- **Bug fix (bestaand, blokkeerde alle widget-tests):**
+  `AppLogo` (`core/widgets/app_logo.dart`) had een `Row` (logo +
+  naam/tagline) die op smalle viewports **overloopt** (de test-font
+  is ~2× breder dan een echte font; het loginscherm staat in een
+  `ConstrainedBox(maxWidth: 420)`). → `FittedBox(BoxFit.scaleDown)`
+  om de `Row`: schaalt in op smalle schermen, schaalt nooit omhoog op
+  brede. Zonder deze fix faalden **alle** tests die het loginscherm
+  pumpen (`AppLogo`-overflow).
+- **E2E (nieuw script):** `scripts/e2e-email-change.sh` — het volledige
+  e-mailchange-contract via de levende gateway (`:8080`):
+  register → login → huishouden → request bestaand adres `409` ·
+  request eigen adres `400` · request vrij adres `202` + message ·
+  code uit **Mailpit** (`:8025`) · onbekende code `404` · juiste code
+  `200` + token · `status(token)` `204` · `confirm` `204` ·
+  `GET /auth/me` → e-mail gewijzigd · dubbele confirm `409` ·
+  login oude e-mail `401` / nieuwe e-mail `200`.
+  Resultaat: **23/23 groen**. Mailpit-API-leercurve: de detail-endpoint
+  is `GET /api/v1/message/{ID}` (enkelvoudig, niet `/messages/{ID}`)
+  met een `Text`-veld (plain body); ontvangers zijn een lijst van
+  `{Address, Name}`-objecten (niet strings).
+
+**Mens:**
+- Instructie: "e-mail wijzigen via verificatie (code + link)" — de flow
+  moet de wachtwoord-reset nabootsen, maar met (1) verificatie naar
+  het **nieuwe** adres en (2) echte bestaan-check op het nieuwe adres
+  (directe `409`). De e-mail is de login-identiteit → bevestiging
+  trekt alle sessies in.
+- Architectuurkeuze (mens): 2-staps dialoog op het profielscherm
+  (nieuw adres → code) én een deep-link-pad
+  (`{BASE_URL}/verify-email/{token}`) — zelfde machtigingsvorm,
+  éénmalig bevestigbaar.
+
+**Uitgesteld (expliciet):** avatar-upload op de profielpagina
+(Feature 23, "even overgeslagen").
+
+**Status:** Backend voltooi + groen: auth-service `mvn verify`
+**80/80**, api-gateway `mvn verify` **27/27** (incl.
+`EmailChangeFlowIntegrationTest` 15 tests). Frontend:
+`flutter test` **92/92 groen** (incl. 5 nieuwe
+`EmailChangeDialog`-flow-tests + `email_change_link_test.dart` +
+herstel `AppLogo`-overflow die alle widget-tests blokkeerde).
+`flutter analyze`: **geen errors**, 4 vooraf bestaande
+infos/warnings (ongewijzigd). E2E `scripts/e2e-email-change.sh`
+**23/23 groen** op de levende stack (gateway `:8080`, code uit
+Mailpit `:8025`). Contract v0.1.13 in `docs/API.md` (nieuw
+§3-blok "E-mailadres wijzigen (v0.1.13)" met 4 endpoints + `PATCH
+/auth/me` e-mail eruit + gateway §10 publieke routes + changelog).

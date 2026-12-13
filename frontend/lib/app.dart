@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'package:frontend/core/data/app_theme.dart';
+import 'package:frontend/features/auth/data/email_change_link.dart';
 import 'package:frontend/features/auth/data/reset_link.dart';
+import 'package:frontend/features/auth/pages/email_change_page.dart';
 import 'package:frontend/features/auth/pages/login_page.dart';
 import 'package:frontend/features/auth/pages/reset_password_page.dart';
 import 'package:frontend/features/auth/pages/setup_page.dart';
@@ -19,14 +22,24 @@ import 'package:frontend/features/settings/pages/settings_page.dart';
 ///
 /// **Wachtwoord-reset (v0.1.4):** [ResetLink.token] aanwezig → [ResetPasswordPage],
 /// ongeacht inlogstatus; na succes/annuleren valt de app terug op de normale routing.
+///
+/// **E-mailwijziging (v0.1.13):** [EmailChangeLink.token] aanwezig →
+/// [EmailChangePage] (analoog), na bevestiging/annuleren terug naar de normale
+/// routing.
 class MyApp extends StatelessWidget {
-  /// [resetLink] is optioneel: zonder deep link (bv. tests) is de
-  /// wachtwoord-reset-flow gewoon niet actief.
-  MyApp({super.key, required this.auth, ResetLink? resetLink})
-      : resetLink = resetLink ?? ResetLink();
+  /// [resetLink] en [emailChangeLink] zijn optioneel: zonder deep link
+  /// (bv. tests) zijn de bijbehorende flows gewoon niet actief.
+  MyApp({
+    super.key,
+    required this.auth,
+    ResetLink? resetLink,
+    EmailChangeLink? emailChangeLink,
+  })  : resetLink = resetLink ?? ResetLink(),
+        emailChangeLink = emailChangeLink ?? EmailChangeLink();
 
   final AuthService auth;
   final ResetLink resetLink;
+  final EmailChangeLink emailChangeLink;
 
   @override
   Widget build(BuildContext context) {
@@ -43,7 +56,19 @@ class MyApp extends StatelessWidget {
           colorScheme: ColorScheme.fromSeed(seedColor: Colors.indigo, brightness: Brightness.dark),
         ),
         themeMode: mode,
-        home: _RootPage(auth: auth, resetLink: resetLink),
+        // MaterialLocalizations: native datepickers (geboortedatum profiel)
+        // met Nederlandse maand-/knopnamen.
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        supportedLocales: const [Locale('nl')],
+        home: _RootPage(
+          auth: auth,
+          resetLink: resetLink,
+          emailChangeLink: emailChangeLink,
+        ),
       ),
     );
   }
@@ -51,16 +76,23 @@ class MyApp extends StatelessWidget {
 
 /// Bepaalt het startscherm op basis van de live [SessionState]:
 /// - reset-link actief → [ResetPasswordPage] (vóór alles, v0.1.4);
+/// - e-mailverificatielink actief → [EmailChangePage] (vóór alles, v0.1.13);
 /// - geen sessie → login;
 /// - sessie zonder actief huishouden (setup) → setup-scherm;
 /// - sessie met actief huishouden → het app-scherm.
 ///
-/// [ListenableBuilder] herbouwt zodra de sessie óf de reset-link verandert.
+/// [ListenableBuilder] herbouwt zodra de sessie, de reset-link óf de
+/// e-mailverificatielink verandert.
 class _RootPage extends StatelessWidget {
-  const _RootPage({required this.auth, required this.resetLink});
+  const _RootPage({
+    required this.auth,
+    required this.resetLink,
+    required this.emailChangeLink,
+  });
 
   final AuthService auth;
   final ResetLink resetLink;
+  final EmailChangeLink emailChangeLink;
 
   @override
   Widget build(BuildContext context) {
@@ -76,21 +108,37 @@ class _RootPage extends StatelessWidget {
             onDone: () => resetLink.clear(),
           );
         }
-        // Normale routing op basis van de sessie.
+        // E-mailverificatielink (v0.1.13), analoog, vóór de sessie-routing.
         return ListenableBuilder(
-          listenable: auth.session,
+          listenable: emailChangeLink,
           builder: (context, _) {
-            final session = auth.session;
-            if (!session.isLoggedIn) {
-              return LoginPage(auth: auth);
+            final emailToken = emailChangeLink.token;
+            if (emailToken != null) {
+              return EmailChangePage(
+                auth: auth,
+                initialToken: emailToken,
+                onDone: () => emailChangeLink.clear(),
+              );
             }
-            if (session.currentHousehold == null) {
-              return SetupPage(auth: auth);
-            }
-            return SettingsPage(auth: auth);
+            // Normale routing op basis van de sessie.
+            return _sessionRoute();
           },
         );
       },
     );
   }
+
+  Widget _sessionRoute() => ListenableBuilder(
+        listenable: auth.session,
+        builder: (context, _) {
+          final session = auth.session;
+          if (!session.isLoggedIn) {
+            return LoginPage(auth: auth);
+          }
+          if (session.currentHousehold == null) {
+            return SetupPage(auth: auth);
+          }
+          return SettingsPage(auth: auth);
+        },
+      );
 }

@@ -1,6 +1,6 @@
 # KitchenSync API-contract
 
-Versie: **0.1.11** · Datum: 2026-12-12
+Versie: **0.1.13** · Datum: 2026-12-13
 Dit document is het **enkele bron van waarheid** voor de API. Frontend (Flutter) en backend
 bouwen beide hierop; wijzigingen alleen via dit bestand + changelog onderaan.
 
@@ -115,8 +115,8 @@ Gateway-gedrag (per request, in deze volgorde):
 | POST | `/auth/register` | `{email, password}` → user (zonder huishoudenlidmaatschap). `409` bij bestaande e-mail. |
 | POST | `/auth/login` | `{email, password}` → `{accessToken, refreshToken, user, households[]}`. **Exact 1** huishouden → tokens voor dat huishouden (`isCurrent=true`). **0 of 2+** → **setup-tokens** (zonder huishouden, §2.1) en `households[]` met `isCurrent=false` — de app vraagt dan of de user een huishouden aanmaakt (`POST /auth/households`), een uitnodiging accepteert (`POST /auth/invitations/accept`), of bij meerdere huishoudens er één kiest (`POST /auth/switch`). `401` bij onbekend e-mailadres of onjuist wachtwoord. |
 | POST | `/auth/logout` | (auth) Invalideert de refresh-sessie van het actieve huishouden — of de **setup-sessie** als de user geen actief huishouden heeft. |
-| GET | `/auth/me` | (auth) Profiel incl. e-mail, `avatarRef`, eigen allergenen. |
-| PATCH | `/auth/me` | (auth) Eigen e-mail-wijziging / avatarRef / allergenen (`allergens: [{allergenId?, customText?}]`). |
+| GET | `/auth/me` | (auth) Profiel incl. e-mail, `avatarRef`, eigen allergenen en optionele geboortedatum `birthDate` (`YYYY-MM-DD` of `null`). |
+| PATCH | `/auth/me` | (auth) Naam / avatarRef / allergenen (`allergens: [{allergenId?, customText?}]`) / geboortedatum. **E-mail wijzigen zit hier níét meer in (v0.1.13)** — een adreswijziging verloopt uitsluitend via de verificatie-flow, zie "E-mailadres wijzigen" hieronder. `birthDate` (ISO `YYYY-MM-DD` als string): **`null`/ontbrend = ongewijzigd, `""` = wissen** (zelfde conventie als `name`/`avatarRef`); ongeldige datum → `400 VALIDATION_ERROR`. |
 | POST | `/auth/me/password` | (auth) `{oldPassword, newPassword}` wachtwoord wijzigen. `400` `VALIDATION_ERROR` als nieuw = oud (zinloze wijziging). |
 | GET | `/auth/households` | (auth) Huishoudens waarin de user lid is: `[{householdId, name, role, isCurrent}]` (lijst kan **leeg** zijn in de setup-fase; `isCurrent` is `false` als er geen actief huishouden is). |
 | POST | `/auth/switch` | (auth) `{householdId}` → **nieuwe** token-pair voor dat huishouden (lidmaatschap vereist). Werk zowel vanuit een setup-sessie (kiezen uit meerdere) als vanuit een huishoudensgebonden sessie (terugschakelen). |
@@ -138,6 +138,30 @@ Gateway-gedrag (per request, in deze volgorde):
 | POST | `/auth/password-reset/confirm` | (publiek) `{token, newPassword}` → `204`. De `token` is de link-token (deep link/QR) of de **gemitte code-token** (v0.1.8, retour van `verify-code`); beide worden op dezelfde manier gevalideerd. Regels: onbekend token → `404` · verlopen → `410 GONE` · al gebruikt → `409 CONFLICT` · wachtwoord <8 tekens → `400 VALIDATION_ERROR`. Succes = nieuw wachtwoord actief, record gebruikt, **alle refresh-sessies van de user ingetrokken**. De app logt daarna in met het nieuwe wachtwoord. |
 | POST | `/auth/password-reset/verify-code` | (publiek, v0.1.8) `{email, code}`: de 6-cijferige code **én** het e-mailadres samen vormen de check. De server accepteert de code als ze geldig is en **tot dit adres hoort** (een code van een ander adres faalt met dezelfde `404` — géén leak). Retour `200` met de **gemitte token** (high-entropy) die de app voor `confirm` gebruikt. Fouten: lege code of <6 cijfers → `400 VALIDATION_ERROR` · onbekende code of code van ander adres → `404` · verlopen → `410 GONE` · al gebruikt → `409 CONFLICT`. |
 | GET | `/auth/password-reset/{token}/status` | (publiek, v0.1.5, v0.1.9) Read-only statuscheck: `204` als de token geldig is — de token is de link-token (deep link/QR) **óf de gemitte code-token** (v0.1.9: beide worden herkend, zelfde regels als `confirm`). Fouten identiek aan `confirm`: onbekend → `404` · verlopen → `410 GONE` · al gebruikt → `409 CONFLICT` (zelfde Nederlandse `message`). **Geen body, geen effect** — de token wordt niet opgebruikt. De app valideert ermee de machtiging **vóórdat de gebruiker een nieuw wachtwoord intypt**. |
+
+### E-mailadres wijzigen (v0.1.13)
+
+> Beveiliging: de e-mail is de **login-identiteit** — een adreswijziging
+> verloopt daarom uitsluitend via verificatie, nooit via `PATCH /auth/me`.
+> De verificatie gaat naar het **nieuwe** adres: wie het nieuwe adres niet
+> kan inlezen, kan het wijzigen niet afdwingen. In tegenstelling tot de
+> reset-flow is er wél een **echte bestaan-check** op het nieuwe adres:
+> het account staat er direct op dat het adres al in gebruik is
+> (`409 CONFLICT`), zodat de user niet voor niets een code intypt.
+> Een wijzigingsrecord is eenmalig, verlopen (TTL, config `auth.email-change.*`)
+> of gebruikt, en in de DB alleen de **SHA-256-hashes** van de link-token
+> én de 6-cijferige code. Een succesvolle bevestiging trekt **alle**
+> refresh-sessies van de user in (op elk apparaat opnieuw inloggen —
+> exact zoals bij de wachtwoord-reset). De 6-cijferige code heeft lage
+> entropie: ze vormt samen met het nieuwe adres de check waarmee de
+> server een high-entropy token munt (zelfde machtigingsvorm als de link).
+
+| Methode | Path | Omschrijving |
+|---|---|---|
+| POST | `/auth/me/email-change` | (auth, v0.1.13) `{newEmail}` → aanvraag. Regels: eigen adres → `400 VALIDATION_ERROR` · adres al in gebruik → `409 CONFLICT` (bewuste afwijking van de anti-lek-regel van de reset-flow) · anders: wijzigingsrecord (link-token 256-bit + 6-cijferige code, TTL, in de DB alleen de SHA-256-hashes; een nieuw request vervangt het actieve record) + e-mail via de **mail-service** (intern, §9) met de link `{BASE_URL}/verify-email/{token}` én de **code**. Retour `202` met `message` (Nederlandse app-toonbare melding; e-mail-falen laat het request niet mislukken). |
+| POST | `/auth/email-change/verify-code` | (publiek, v0.1.13) `{newEmail, code}`: de 6-cijferige code **én** het nieuwe e-mailadres samen vormen de check (zelfde binding-patroon als `password-reset/verify-code`, v0.1.8). De server accepteert de code als ze geldig is en **tot dit adres hoort** (code van ander adres → zelfde `404`, géén leak). Retour `200` met de **gemitte token** (high-entropy) die de app voor `confirm` gebruikt. Fouten: onbekende code of code van ander adres → `404 RESOURCE_NOT_FOUND` · al gebruikt → `409 CONFLICT` · verlopen → `410 GONE`. |
+| POST | `/auth/email-change/confirm` | (publiek, v0.1.13) `{token}` → `204`. De `token` is de link-token (deep link `{BASE_URL}/verify-email/{token}`) óf de **gemitte code-token** (retour van `verify-code`); beide worden op dezelfde manier gevalideerd. Regels: onbekend token → `404` · verlopen → `410 GONE` · al gebruikt → `409 CONFLICT` · adres intussen al in gebruik (re-check op het moment van bevestiging) → `409 CONFLICT`. Succes = e-mailadres gewijzigd, record gebruikt, **alle refresh-sessies van de user ingetroken** (de e-mail is de login-identiteit → op elk apparaat opnieuw inloggen). |
+| GET | `/auth/email-change/{token}/status` | (publiek, v0.1.13) Read-only statuscheck: `204` als de token geldig is — de token is de link-token **óf de gemitte code-token** (zelfde regels als `confirm`). Fouten identiek aan `confirm`: onbekend → `404` · verlopen → `410 GONE` · al gebruikt → `409 CONFLICT` (zelfde Nederlandse `message`). **Geen body, geen effect** — de token wordt niet opgebruikt. De app valideert ermee de machtiging **vóórdat de gebruiker bevestigt** (zelfde aanpak als `password-reset/{token}/status`, v0.1.5). |
 
 ### Huishouden & lidmaatschap
 
@@ -367,7 +391,14 @@ afgegeven.
   `POST /auth/password-reset/verify-code` (v0.1.8 — code + e-mailadres zijn
   de check, de server munt de token),
   `GET /auth/password-reset/{token}/status`
-  (v0.1.5 — de token zelf is de machtiging). Alles anders vereist een geldige sessie.
+  (v0.1.5 — de token zelf is de machtiging),
+  `POST /auth/email-change/verify-code` (v0.1.13 — code + nieuw adres zijn
+  de check, de server munt de token),
+  `POST /auth/email-change/confirm` (v0.1.13),
+  `GET /auth/email-change/{token}/status` (v0.1.13 — de token zelf is de
+  machtiging). `POST /auth/me/email-change` blijft **auth'd** (de aanvraag
+  is account-gebonden: userId = `X-User-Id` uit de sessie, nooit uit de
+  body). Alles anders vereist een geldige sessie.
 - **Rate limiting**: in-memory fixed window, default **120 req/min per user** (fallback per IP),
   header `X-RateLimit-Remaining`; `429 + Retry-After` bij overschrijding.
   (Bewuste keuze: geen Redis — één gateway-instance in deze deploy.)
@@ -405,6 +436,45 @@ Client: bij `401` → sessie verlopen → login-scherm. Bij stream-herstel: eers
 
 ## Changelog
 
+- **0.1.13** (2026-12-13) — **E-mailadres wijzigen via verificatie (§3).**
+  Nieuwe blokkende flow, 1-op-1 naar de wachtwoord-reset (v0.1.8), met twee
+  bewust andere regels: (1) de e-mail is de **login-identiteit** → de
+  verificatie gaat naar het **nieuwe** adres en een succesvolle bevestiging
+  trekt **alle** refresh-sessies in (op elk apparaat opnieuw inloggen);
+  (2) in tegenstelling tot de reset-flow (anti-lek) is er wél een **echte
+  bestaan-check**: nieuw adres al in gebruik → direct `409 CONFLICT`,
+  eigen adres → `400 VALIDATION_ERROR`.
+  - `POST /auth/me/email-change` (auth): `{newEmail}` → `202` + `message`;
+    wijzigingsrecord (link-token 256-bit + 6-cijferige code, TTL, in de DB
+    alleen de SHA-256-hashes) + e-mail via de relay (template
+    `email-change`: link `{BASE_URL}/verify-email/{token}` + code).
+  - `POST /auth/email-change/verify-code` (publiek): `{newEmail, code}` —
+    code én nieuw adres vormen samen de check (code van ander adres →
+    zelfde `404`, géén leak); op succes `200` met de **gemitte token**.
+  - `POST /auth/email-change/confirm` (publiek): `{token}` → `204`;
+    link-token óf gemitte code-token (één record, éénmalig); re-check bij
+    bevestiging: adres intussen ingepakt → `409`; e-mail gewijzigd + alle
+    refresh-sessies van de user ingetroken.
+  - `GET /auth/email-change/{token}/status` (publiek): read-only
+    statuscheck (`204` geldig · `404` onbekend · `410 GONE` verlopen ·
+    `409` al gebruikt; geen effect) — de app valideert de link vóórdat de
+    gebruiker bevestigt (zelfde aanpak als de reset-status, v0.1.5).
+  - **`PATCH /auth/me` verliest de e-mail** (vóór: `email` kon mee; nu:
+    naam/avatarRef/allergenen/`birthDate` alleen). Frontend: het
+    e-mailveld op het profielscherm is read-only; wijzigen via een
+    2-staps dialoog (nieuw adres → code) of via de verificatielink
+    (deep link `…/verify-email/{token}` → bevestigingsscherm).
+  - Gateway: `verify-code` + `confirm` + `status` unsecure;
+    `POST /auth/me/email-change` blijft auth'd.
+- **0.1.12** (2026-12-12) — **Geboortedatum in het gebruikersprofiel (§3).**
+  `GET /auth/me` bevat nu een optionele `birthDate`
+  (`YYYY-MM-DD` of `null`) naast e-mail/naam/`avatarRef`/allergenen.
+  `PATCH /auth/me` accepteert `birthDate` als **string** met de
+  tri-state-conventie die `name`/`avatarRef` al gebruiken:
+  ontbrend of `null` = ongewijzigd, `""` = wissen, anders een ISO-datum —
+  ongeldige datum → `400 VALIDATION_ERROR`. Auth-service: kolom
+  `birth_date` op `users` (JPA `ddl-auto: update`); kolom is nullable en
+  optioneel (geen bestaande data verandert).
 - **0.1.11** (2026-12-12) — **Allergen-masterlist operationeel (recipe-service §4).**
   `GET /recipes/allergens` is nu implementeerbaar: recipe-service seedt bij
   opstart de **EU-14** allergenen in MongoDB (idempotent; bestaande items
