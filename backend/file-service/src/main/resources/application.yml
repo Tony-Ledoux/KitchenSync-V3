@@ -19,6 +19,14 @@ file:
   allowed-content-types: image/jpeg,image/png
   max-bytes: 8388608
 
+kitchensync:
+  catalog:
+    # Seedt bij opstart de 30 catalogus-tegels op public/catalog/ (API.md §4/§7).
+    # Dev-default: aan. Tests zetten deze expliciet op false (zie
+    # FileApiIntegrationTest) omdat die een exacte key-telling verwachten.
+    photos:
+      seed: ${CATALOG_PHOTOS_SEED:true}
+
 management:
   endpoints:
     web:

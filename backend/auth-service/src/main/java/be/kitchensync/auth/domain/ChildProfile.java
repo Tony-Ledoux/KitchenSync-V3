@@ -42,7 +42,8 @@ public class ChildProfile {
     @ElementCollection
     @CollectionTable(name = "child_allergens", joinColumns = @JoinColumn(name = "child_id"))
     @OrderColumn(name = "ord")
-    private List<AllergenRef> allergens = new ArrayList<>();
+    @Column(name = "allergen_id", length = 36)
+    private List<String> allergens = new ArrayList<>();
 
     @Column(nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
@@ -54,7 +55,7 @@ public class ChildProfile {
     }
 
     public ChildProfile(String id, String householdId, String name,
-                        LocalDate birthDate, List<AllergenRef> allergens) {
+                        LocalDate birthDate, List<String> allergens) {
         this.id = id;
         this.householdId = householdId;
         this.name = name;
@@ -97,11 +98,11 @@ public class ChildProfile {
         this.updatedAt = Instant.now();
     }
 
-    public List<AllergenRef> getAllergens() {
+    public List<String> getAllergens() {
         return allergens;
     }
 
-    public void setAllergens(List<AllergenRef> allergens) {
+    public void setAllergens(List<String> allergens) {
         this.allergens = allergens == null ? new ArrayList<>() : new ArrayList<>(allergens);
         this.updatedAt = Instant.now();
     }

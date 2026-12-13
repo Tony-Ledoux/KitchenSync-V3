@@ -1,10 +1,8 @@
 package be.kitchensync.auth.service;
 
-import be.kitchensync.auth.domain.AllergenRef;
 import be.kitchensync.auth.domain.ChildProfile;
 import be.kitchensync.auth.repository.ChildProfileRepository;
 import be.kitchensync.auth.web.ApiException;
-import be.kitchensync.auth.web.dto.AllergenDto;
 import be.kitchensync.auth.web.dto.ChildDto;
 import be.kitchensync.auth.web.dto.CreateChildRequest;
 import be.kitchensync.auth.web.dto.PatchChildRequest;
@@ -86,15 +84,8 @@ public class ChildProfileService {
 
     // ── Mapping ────────────────────────────────────────────────────────
 
-    private List<AllergenRef> toRefs(List<AllergenDto> dtos) {
-        if (dtos == null) {
-            return List.of();
-        }
-        return dtos.stream()
-                .map(a -> new AllergenRef(
-                        a.allergenId() == null || a.allergenId().isBlank() ? null : a.allergenId(),
-                        a.customText() == null || a.customText().isBlank() ? null : a.customText().trim()))
-                .toList();
+    private List<String> toRefs(List<String> ids) {
+        return AuthService.normalizeIdList(ids);
     }
 
     private ChildDto toDto(ChildProfile child) {
@@ -102,9 +93,11 @@ public class ChildProfileService {
                 child.getId(),
                 child.getName(),
                 child.getBirthDate(),
-                child.getAllergens().stream()
-                        .map(a -> new AllergenDto(a.getAllergenId(), a.getCustomText()))
-                        .toList(),
+                // Lazy-collectie binnen de transactie kopiëren (anders
+                // LazyInitializationException bij de JSON-serialisatie);
+                // normalizeIdList: oude NULL-`allergen_id`-rijen (vóór
+                // v0.1.14) lekken géén null de API in.
+                List.copyOf(AuthService.normalizeIdList(child.getAllergens())),
                 child.getScheduleRef());
     }
 }

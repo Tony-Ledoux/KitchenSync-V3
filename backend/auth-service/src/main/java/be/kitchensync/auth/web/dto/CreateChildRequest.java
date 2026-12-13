@@ -9,6 +9,6 @@ import java.util.List;
 public record CreateChildRequest(
         @NotBlank String name,
         LocalDate birthDate,
-        List<AllergenDto> allergens
+        List<String> allergens
 ) {
 }

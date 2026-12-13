@@ -1,15 +1,14 @@
 # stock-service
 
-Inventaris. Beheert de **globale productcatalogus** (ge-seed, met allergen-tags),
-de **opslaglocaties** (IJZKAST / DIEPVRIEZER / KAST / ANDER + naam) en de
-**huishouden-voorraad** — catalogus- of custom-items, met vervaldata, restjes en
-consume-boeking.
+Inventaris. Beheert de **opslaglocaties** (IJZKAST / DIEPVRIEZER / KAST / ANDER + naam)
+en de **huishouden-voorraad** — catalogus- of custom-items, met vervaldata, restjes en
+consume-boeking. De **globale productcatalogus** woont bij **recipe-service**
+(API.md §4, v0.1.15 — `GET /recipes/products`); deze service heeft er géén client naar.
 
 Woont op **Postgres**.
 
 ## Endpoints (zie `docs/API.md` §6)
 
-- `GET /stock/catalog?search=&page=&size=` — globale catalogus
 - `GET/POST /stock/locations` · `PATCH/DELETE /stock/locations/{id}`
 - `GET/POST /stock/inventory` · `PATCH/DELETE /stock/inventory/{id}`
 - `POST /stock/inventory/{id}/consume` — boeking tijdens kookflow

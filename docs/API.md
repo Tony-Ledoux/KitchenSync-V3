@@ -1,6 +1,6 @@
 # KitchenSync API-contract
 
-Versie: **0.1.13** · Datum: 2026-12-13
+Versie: **0.1.16** · Datum: 2026-12-13
 Dit document is het **enkele bron van waarheid** voor de API. Frontend (Flutter) en backend
 bouwen beide hierop; wijzigingen alleen via dit bestand + changelog onderaan.
 
@@ -115,8 +115,8 @@ Gateway-gedrag (per request, in deze volgorde):
 | POST | `/auth/register` | `{email, password}` → user (zonder huishoudenlidmaatschap). `409` bij bestaande e-mail. |
 | POST | `/auth/login` | `{email, password}` → `{accessToken, refreshToken, user, households[]}`. **Exact 1** huishouden → tokens voor dat huishouden (`isCurrent=true`). **0 of 2+** → **setup-tokens** (zonder huishouden, §2.1) en `households[]` met `isCurrent=false` — de app vraagt dan of de user een huishouden aanmaakt (`POST /auth/households`), een uitnodiging accepteert (`POST /auth/invitations/accept`), of bij meerdere huishoudens er één kiest (`POST /auth/switch`). `401` bij onbekend e-mailadres of onjuist wachtwoord. |
 | POST | `/auth/logout` | (auth) Invalideert de refresh-sessie van het actieve huishouden — of de **setup-sessie** als de user geen actief huishouden heeft. |
-| GET | `/auth/me` | (auth) Profiel incl. e-mail, `avatarRef`, eigen allergenen en optionele geboortedatum `birthDate` (`YYYY-MM-DD` of `null`). |
-| PATCH | `/auth/me` | (auth) Naam / avatarRef / allergenen (`allergens: [{allergenId?, customText?}]`) / geboortedatum. **E-mail wijzigen zit hier níét meer in (v0.1.13)** — een adreswijziging verloopt uitsluitend via de verificatie-flow, zie "E-mailadres wijzigen" hieronder. `birthDate` (ISO `YYYY-MM-DD` als string): **`null`/ontbrend = ongewijzigd, `""` = wissen** (zelfde conventie als `name`/`avatarRef`); ongeldige datum → `400 VALIDATION_ERROR`. |
+| GET | `/auth/me` | (auth) Profiel incl. e-mail, `avatarRef`, allergenen (`allergens: [allergenId]` — masterlist-ids, §4), **te vermijden producten** `avoidProducts: [productId]` (v0.1.16 — **globale** product-ids uit `GET /recipes/products?scope=global`, §4; ondoorzichtig bewaard, net als allergenen) en optionele geboortedatum `birthDate` (`YYYY-MM-DD` of `null`). |
+| PATCH | `/auth/me` | (auth) Naam / avatarRef / allergenen (`allergens: [allergenId]` — eenvoudige lijst met **masterlist-ids** uit `GET /recipes/allergens`; v0.1.14: "eigen allergieën" (`customText`) bestaan níét meer; `null` = ongewijzigd, `[]` = wissen) / **te vermijden producten** `avoidProducts: [productId]` (v0.1.16 — **globale** product-ids uit `GET /recipes/products?scope=global`, §4; dezelfde tri-state: `null`/ontbrend = ongewijzigd, `[]` = alle wissen; de ids worden ondoorzichtig bewaard en **niet** gevalideerd tegen recipe-service, zelfde conventie als `allergens`) / geboortedatum. **E-mail wijzigen zit hier níét meer in (v0.1.13)** — een adreswijziging verloopt uitsluitend via de verificatie-flow, zie "E-mailadres wijzigen" hieronder. `birthDate` (ISO `YYYY-MM-DD` als string): **`null`/ontbrend = ongewijzigd, `""` = wissen** (zelfde conventie als `name`/`avatarRef`); ongeldige datum → `400 VALIDATION_ERROR`. |
 | POST | `/auth/me/password` | (auth) `{oldPassword, newPassword}` wachtwoord wijzigen. `400` `VALIDATION_ERROR` als nieuw = oud (zinloze wijziging). |
 | GET | `/auth/households` | (auth) Huishoudens waarin de user lid is: `[{householdId, name, role, isCurrent}]` (lijst kan **leeg** zijn in de setup-fase; `isCurrent` is `false` als er geen actief huishouden is). |
 | POST | `/auth/switch` | (auth) `{householdId}` → **nieuwe** token-pair voor dat huishouden (lidmaatschap vereist). Werk zowel vanuit een setup-sessie (kiezen uit meerdere) als vanuit een huishoudensgebonden sessie (terugschakelen). |
@@ -204,13 +204,32 @@ Recipe {
   id, householdId?,            // null = globaal (alleen-lezen)
   name, description?,
   photoRefs: [{ref, createdAt}], mainPhotoRef?,   // refs → file-service
-  ingredients: [{catalogItemId?, customName?, quantity, unit}],
+  ingredients: [{productId?, customName?, quantity, unit}],   // productId → Product (§4)
   steps: [string],
   portions, prepMinutes?, cookMinutes?,
   originRecipeId?,             // herkomstlink bij fork van globaal recept
   createdAt, updatedAt
 }
 Allergen { id, name, examples: [string] }   // globale masterlist (ge-seed: EU-14)
+Product {                    // productcatalogus (v0.1.15; vóór: CatalogItem in §6)
+  id,                        // UUIDv4 (huishoud-eigen) — globale producten: deterministische UUID
+  global: bool,              // true = ge-seed, alleen-lezen (householdId == null)
+  householdId?,              // null = globaal; anders = huishoud-eigen (edit/deletable)
+  name,
+  category,                  // id van ProductCategory (masterlist hieronder)
+  unit,                      // basis-eenheid (standaard voor recepten/voorraad)
+  units?: [{name, baseAmount, baseUnit}],   // verpakkingsvarianten met conversie naar basis (bv. kaas: "pakje" = 250 gram = 10 sneetjes)
+  allergens: [allergenId],   // EU-14-slugs (masterlist hieronder)
+  photoRef?,                 // ref → file-service (globale: `files/public/catalog/{slug}.png`, ge-seed)
+  storage?: {                // opslagregels = **voorstel** voor de vervaldatum in de UI
+    preferred: KAST|IJSKAST|DIEPVRIEZER|ANDER,
+    closed:  {locatietype: "EXP" | ISO-8601-duration},   // gesloten product, per locatie
+    open?:   {locatietype: ISO-8601-duration}            // na openen, per locatie (ontbrend = géén open-toestand)
+  },
+  deleted: bool,             // soft-delete (alleen huishoud-eigen; globale producten worden niet gedeleted)
+  createdAt, updatedAt
+}
+ProductCategory { id, name }   // globale masterlist (ge-seed: 10 categorieën)
 ```
 
 > **Allergen-ids zijn leesbare slugs** (bv. `gluten`, `sesam`, `melk`),
@@ -218,6 +237,23 @@ Allergen { id, name, examples: [string] }   // globale masterlist (ge-seed: EU-1
 > ge-seed, en leesbare ids zijn deterministisch over omgevingen en
 > mensleesbaar in profiel- en receptdata. `examples` = voorbeelden die de
 > app als **tooltip** toont (bv. bij `noten`: "Amandel, Hazelnoot, …").
+
+> **Storage-regels** (`Product.storage`, v0.1.15): `closed` = houdbaarheid
+> van het **gesloten** product per locatietype, `open` = na **openen**.
+> `"EXP"` = tot de fabrieksvervaldatum; ISO-8601-duration (bv. `P7D`,
+> `PT24H`) = aftellen vanaf plaatsing (closed) resp. opening (open). De
+> fabrieksvervaldatum geldt altijd als bovenlimiet:
+> `effectiefVerval = min((open?openDatum:plaatsingsDatum) + duur, fabrieksverval)`.
+> Een afwezig locatietype = "mag hier niet" (geen voorstel).
+> **Ontdooien/herinvriezen hoort níét in de productdata** — dat is
+> per-item-geschiedenis in de voorraad (§6), niet in de masterdata.
+
+> **Product-ids (UUIDs) worden bij het schrijven nooit gevalideerd** tegen
+> elkaar: profielen, recepten en voorraad slaan de id op als ondoorzichtig
+> (zelfde conventie als allergenen); de app mapt id → naam via de
+> catalogus-API. Eén lokale check wél: `category` bij
+> `POST /recipes/products` moet een bestaande masterlist-categorie zijn
+> (anders `400 VALIDATION_ERROR`).
 
 | Methode | Path | Omschrijving |
 |---|---|---|
@@ -230,6 +266,21 @@ Allergen { id, name, examples: [string] }   // globale masterlist (ge-seed: EU-1
 | PATCH | `/recipes/{id}` | (lid, eigen recept) Wijzigen. |
 | DELETE | `/recipes/{id}` | (lid, eigen recept) Verwijderen (foto's blijven in storage tot GC). |
 | PUT | `/recipes/{id}/photos` | (lid) `{photoRefs, mainPhotoRef}` galerij bijwerken (na upload via file-service). |
+
+#### Productcatalogus (v0.1.15; vóór: `CatalogItem` + `GET /stock/catalog` in §6)
+
+```
+ProductPage = { content: [Product], totalElements, totalPages, page, size }   // §1
+```
+
+| Methode | Path | Omschrijving |
+|---|---|---|
+| GET | `/recipes/products?search=&category=&scope=&page=&size=` | (auth) Productcatalogus: **globale + eigen huishoud-producten** (soft-gedelete uitgesloten). `category` = ProductCategory-id; `search` = case-insensitieve naam-match; **`scope=global`** = uitsluitend globale producten, **`scope=household`** = uitsluitend eigen huishoud-producten (v0.1.16; onbekende waarde → `400 VALIDATION_ERROR` — de pagina-aantallen blijven zo correct voor een scoped picker; het profiel heeft géén `householdId`, dus de "te vermijden producten"-picker stuurt altijd `scope=global`). Zonder `X-Household-Id` = alleen globale. |
+| POST | `/recipes/products` | (lid) Nieuw **huishoud-eigen** product: `{name, category, unit, units?, allergens?, photoRef?, storage?}` (`householdId` alleen via header). Onbekende `category` → `400 VALIDATION_ERROR`. |
+| GET | `/recipes/products/{id}` | (auth) Één product (globaal of eigen huishouden; andermans/niet-bestaand → `404`, anti-lek). |
+| PATCH | `/recipes/products/{id}` | (lid, **eigen** product) Wijzigen; tri-state: `null` = ongewijzigd, `""` = wissen (string-velden), lege lijst/map = wissen alle elementen. Globaal product → `404` (alleen-lezen). |
+| DELETE | `/recipes/products/{id}` | (lid, **eigen** product) **Soft-delete** (`deleted: true`; opgeslagen referenties — profiel, recepten, voorraad — drijven niet). Globaal product → `404`. |
+| GET | `/recipes/product-categories` | (auth) Categorie-masterlist `[{id, name}]` (ge-seed: 10 categorieën) — voor snelle filter/picker in de app. |
 
 ## 5. planning-service (`/planning`) — Postgres
 
@@ -252,7 +303,7 @@ MealRating {
   id, householdId, mealId, userId, rating (1..5), comment?   // 1 per user per maaltijd
 }
 ShoppingItem {
-  id, householdId, name, quantity?, unit?, catalogItemId?,
+  id, householdId, name, quantity?, unit?, productId?,   // productId → Product (§4)
   checked: bool, checkedBy?, createdAt, sourceMealId?
 }
 ```
@@ -268,10 +319,10 @@ ShoppingItem {
 | POST | `/planning/meals/{id}/complete` | (lid) Status `DONE`, `completedBy/At`. |
 | POST | `/planning/meals/{id}/rating` | (lid) `{rating: 1..5, comment?}` — upsert per user. |
 | GET | `/planning/meals/{id}/ratings` | (lid) Alle ratings van die maaltijd. |
-| GET | `/planning/meals/{id}/missing-items` | (lid) Recept-ingredienten (× personen) vs. voorraad (via stock-service, incl. restjes op naam-match) → `[{needed, have, missing, catalogItemId?}]`. |
+| GET | `/planning/meals/{id}/missing-items` | (lid) Recept-ingredienten (× personen) vs. voorraad (via stock-service, incl. restjes op naam-match) → `[{needed, have, missing, productId?}]`. |
 | POST | `/planning/meals/{id}/to-shopping` | (lid) Ontbrekende items (minus al op de lijst) → `ShoppingItem[]`. |
 | GET | `/planning/shoppinglist` | (lid) Actieve boodschappenlijst. |
-| POST | `/planning/shoppinglist/items` | (lid) `{name, quantity?, unit?, catalogItemId?}`. |
+| POST | `/planning/shoppinglist/items` | (lid) `{name, quantity?, unit?, productId?}`. |
 | PATCH | `/planning/shoppinglist/items/{id}` | (lid) `{checked, name?, quantity?}` afvinken/wijzigen. |
 | DELETE | `/planning/shoppinglist/items/{id}` | (lid) Verwijderen. |
 | DELETE | `/planning/shoppinglist` | (lid) Hele (afgevinkte) lijst legen. |
@@ -285,15 +336,12 @@ ShoppingItem {
 ### Modellen
 
 ```
-CatalogItem {            // GLOBAAL, geen tenant
-  id, name, unit, allergens: [allergenId], photoRef?
-}
 StorageLocation {        // per tenant
   id, householdId, type: IJSKAST|DIEPVRIEZER|KAST|ANDER, name
 }
 InventoryItem {          // per tenant
   id, householdId, locationId,
-  catalogItemId?,                    // verwijst naar catalogus
+  productId?,                        // verwijst naar Product (§4, v0.1.15; vóór: CatalogItem hier)
   customName?, customUnit?,          // óf: eigen (huishoud-privé) item
   quantityText,                      // vrije tekst ("2 porties", "0,5 ui")
   expiresAt?,                        // vervaldatum (LocalDate)
@@ -304,13 +352,12 @@ InventoryItem {          // per tenant
 
 | Methode | Path | Omschrijving |
 |---|---|---|
-| GET | `/stock/catalog?search=&page=&size=` | (auth) Globale productencatalogus (allergenen + foto). |
 | GET | `/stock/locations` | (lid) Opslaglocaties. |
 | POST | `/stock/locations` | (lid) `{type, name}`. |
 | PATCH | `/stock/locations/{id}` | (lid) Wijzigen. |
 | DELETE | `/stock/locations/{id}` | (lid) Verwijderen (alleen als leeg, anders `409`). |
 | GET | `/stock/inventory?locationId=&expiringWithin=7d&search=` | (lid) Voorraad; filters: locatie, spoedig verloop, tekst. |
-| POST | `/stock/inventory` | (lid) `{locationId, catalogItemId? | customName?+customUnit?, quantityText, expiresAt?}`. |
+| POST | `/stock/inventory` | (lid) `{locationId, productId? | customName?+customUnit?, quantityText, expiresAt?}`. |
 | PATCH | `/stock/inventory/{id}` | (lid) Aantal/locatie/verval wijzigen. |
 | DELETE | `/stock/inventory/{id}` | (lid) Verwijderen. |
 | POST | `/stock/inventory/{id}/consume` | (lid) `{quantityText?}` — boeking tijdens kookflow; volledig verbruiken (default) of hoeveelheid. |
@@ -320,7 +367,9 @@ InventoryItem {          // per tenant
 ## 7. file-service (`/files`) — RustFS
 
 - Upload: `multipart/form-data`, **JPG/PNG, max 8 MB**. Content-type ≠ beeld → `415`.
-- Paden: `public/catalog/{uuid}.{ext}` (globale catalogus, vrij leesbaar) en
+- Paden: `public/catalog/{naam}.{ext}` (globale catalogus, vrij leesbaar — v0.1.15:
+  de 30 ge-seedde producttegels liggen op `public/catalog/{slug}.png`, exact de
+  `photoRef` die §4 opslaat; een upload met scope `catalog` krijgt een UUID) en
   `{householdId}/recipes|products|avatars/{uuid}.{ext}` (tenant-gescopet).
 - Tenant-check bij download: `X-Household-Id` moet met het pad matchen; mismatch → **404** (niet 403).
 - De service slaat **geen** metadata in een eigen DB: de eigenaarsrefs wonen bij de domein-services.
@@ -345,7 +394,7 @@ De service slaat key/URL **nooit** op en logt ze **nooit**. Geen header → `400
 |---|---|---|
 | GET | `/ai/models` | (lid) Proxy → `{base}/models` (met key). `[{id, owned_by?}]` voor de dropdown. Fout provider-side → `502 LLM_UPSTREAM_ERROR` met Nederlands `message`. |
 | POST | `/ai/suggest-menu` | (lid) `{weekFrom, presentProfiles?}` → context-gathering (planning: aanwezigheid + scores + allergenen; stock: voorraad + restjes; recipe: beschikbare recepten) → LLM met JSON-schema → **gevalideerd** `MenuSuggestion`: `{days: [{date, recipeId, reason?, warnings[]}], missingItems: [...]}`. App kan in 1 tap inplannen. |
-| POST | `/ai/generate-recipe` | (lid) `{description?, avoidAllergens: [id|customText], useFromStock: [catalogItemId], portions?}` → LLM → **gevalideerd** `Recipe`-object (conform §4, ingredienten op naam gematcht met de catalogus waar mogelijk, anders `customName`). App toont als **voorstel** en slaat op via `POST /recipes`. |
+| POST | `/ai/generate-recipe` | (lid) `{description?, avoidAllergens: [allergenId], useFromStock: [productId], portions?}` → LLM → **gevalideerd** `Recipe`-object (conform §4, ingredienten op naam gematcht met de catalogus waar mogelijk, anders `customName`). App toont als **voorstel** en slaat op via `POST /recipes`. |
 
 Validatie-regel: elk veld dat niet aan het schema voldoet wordt weggegooid of `null` gemaakt;
 een recept zonder naam/ingredienten → `422 LLM_OUTPUT_INVALID` ("Het model leverde onvolledig resultaat — probeer opnieuw").
@@ -436,6 +485,80 @@ Client: bij `401` → sessie verlopen → login-scherm. Bij stream-herstel: eers
 
 ## Changelog
 
+- **0.1.16** (2026-12-13) — **Feature 27, stap 3: "te vermijden producten" in het volwassenenprofiel (§3, §4).**
+  - **§3 `GET /auth/me`:** nieuw veld `avoidProducts: [productId]` —
+    **globale** product-ids uit de catalogus (§4, v0.1.15). Ongevalideerde,
+    ondoorzichtig bewaarde ids, zelfde conventie als `allergens` (de toonbare
+    naam haalt de app uit de catalogus).
+  - **§3 `PATCH /auth/me`:** `avoidProducts` met dezelfde tri-state als
+    `allergens`: `null`/ontbrend = ongewijzigd, `[]` = alle wissen. DB
+    (auth-service, Postgres): element collection `user_avoid_products`
+    (spiegel van `user_allergens`); geen migratie nodig voor bestaande
+    rijen (lijst ontbrend = leeg).
+  - **§4 `GET /recipes/products`:** nieuwe query-param
+    **`scope=global|household`** (vóór: altijd globale + eigen huishoud
+    samen). `scope=global` = uitsluitend ge-seedde producten;
+    `scope=household` = uitsluitend eigen (onder `X-Household-Id`; zonder
+    header = lege resultaat, géén fout); onbekende waarde →
+    `400 VALIDATION_ERROR`. Zodat pagina-aantallen correct blijven voor
+    een scoped picker.
+  - **Frontend (Flutter):** nieuw profielgedeelte "Te vermijden producten"
+    onder Allergieën (chips + "Producten beheren") met een nieuwe
+    bottom-sheet picker: **server-side zoek** (`?search=`, debounce 350 ms)
+    + **paginatie** (scrollen laadt volgende pagina; `totalElements` in
+    footer) + categoriefilters (`GET /recipes/product-categories`).
+    Alleen `scope=global` — huishoud-producten horen niet in het profiel.
+    `patchMe` stuurt `avoidProducts` alleen bij wijziging.
+  - **Niet mee:** `avoidProducts` op kindprofielen (bewust uitgesteld;
+    `ChildProfile`/`MemberDto` ongewijzigd) en `avoidProducts` in
+    `POST /ai/generate-recipe` (stap 4, zie `AI_use.md`).
+- **0.1.15** (2026-12-13) — **Productcatalogus verplaatst: stock-service → recipe-service (§6 → §4).**
+  De catalogus is domeindata van het voedsel (allergenen, recepten) en hoort
+  dus bij recipe-service; stock-service blijft een pure tenant-service met
+  **géén** client naar recipe-service. Feature 27 ("te vermijden producten")
+  bouwt de profiel-picker op deze product-ids.
+  - **Nieuw in §4:** modellen `Product` + `ProductCategory` (ge-seed:
+    30 producten in 10 categorieën, met EU-14-allergenen, eenheid +
+    verpakkingsvarianten `units[]`, foto-ref, opslagregels `storage`
+    = voorstel voor de vervaldatum; globale producten deterministische
+    UUIDs, alleen-lezen) en 6 endpoints: `GET/POST /recipes/products`,
+    `GET/PATCH/DELETE /recipes/products/{id}`,
+    `GET /recipes/product-categories`. Tenancy: lijst = globale + eigen
+    huishouden; PATCH/DELETE alleen eigen; **globaal of andermans = `404`**
+    (anti-lek); DELETE = **soft-delete** (referenties drijven niet);
+    onbekende `category` bij POST → `400 VALIDATION_ERROR`.
+  - **Gevallen uit §6:** model `CatalogItem` en endpoint
+    `GET /stock/catalog`. Verwijzingen naar de catalogus in §4 (recept-
+    ingredienten), §5 (boodschappenlijst, missing-items) en §6 (voorraad)
+    heten nu `productId` (vóór: `catalogItemId`) en wijzen naar §4.
+  - **§7:** de 30 catalogus-foto's zijn ge-seedde tegels op
+    `public/catalog/{slug}.png` (file-service zet ze bij opstart,
+    idempotent; de `photoRef` van de ge-seedde producten wijst daarop).
+  - **Niet mee:** `avoidProducts` in het profiel + de "te vermijden"-picker
+    (Feature 27, stap 3) — stap 1 ("eigen allergieën" afgeschaft) en
+    stap 2 (deze catalogus) staan hierboven.
+- **0.1.14** (2026-12-13) — **"Eigen allergieën" (vrije tekst) afgeschaft (§3, §8).**
+  Allergenen in het profiel zijn nu uitsluitend **masterlist-ids**
+  (`GET /recipes/allergens`, EU-14) — het `customText`-veld bestaat niet
+  meer. Allergenen waren al masterlist-gebaseerd (Feature 21); de
+  vrij-tekst-uitbreiding werd afgeschaft vóórdat Feature 27 de
+  "te vermijden producten"-keus opbouwt (een tweede picker op
+  **product**-ids, zie `AI_use.md`).
+  - `GET /auth/me` + `PATCH /auth/me`: `allergens` is nu een eenvoudige
+    **string-lijst** van masterlist-ids (`["gluten", "sesam"]`) i.p.v.
+    `[{allergenId?, customText?}]`. `null` = ongewijzigd, `[]` = alle
+    allergenen wissen (onveranderd). Lege/blank waarden worden
+    genegeerd. De toonbare naam haalt de app uit de masterlist.
+  - `GET /auth/households/{id}/members` + kindprofielen: zelfde
+    vereenvoudigde lijst (`MemberDto`/`ChildDto`).
+  - `POST /ai/generate-recipe`: `avoidAllergens: [allergenId]` (vóór:
+    `[id|customText]`).
+  - DB (auth-service): de `custom_text`-kolom in `user_allergens` /
+    `child_allergens` wordt niet meer gebruikt; de tabellen houden één
+    kolom `allergen_id`. (Gehistoriseerde `custom_text`-waarden worden
+    bij de volgende `PATCH` weggeschreven; een expliciete
+    data-migratie is niet nodig omdat de kolommen nullable waren en
+    alleen `allergen_id` voor de app betekenisvol is.)
 - **0.1.13** (2026-12-13) — **E-mailadres wijzigen via verificatie (§3).**
   Nieuwe blokkende flow, 1-op-1 naar de wachtwoord-reset (v0.1.8), met twee
   bewust andere regels: (1) de e-mail is de **login-identiteit** → de

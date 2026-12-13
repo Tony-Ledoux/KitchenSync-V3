@@ -23,8 +23,10 @@ import 'package:frontend/features/auth/widgets/app_avatar.dart';
 import 'package:frontend/features/files/services/file_service.dart';
 import 'package:frontend/features/settings/pages/profile_page.dart';
 import 'package:frontend/features/settings/services/allergen_master_service.dart';
+import 'package:frontend/features/settings/services/product_catalog_service.dart';
 import 'package:frontend/features/settings/widgets/allergen_picker_dialog.dart';
 import 'package:frontend/features/settings/widgets/avatar_picker_sheet.dart';
+import 'package:frontend/features/settings/widgets/product_picker_sheet.dart';
 import 'package:frontend/app.dart';
 
 http.Response _json(int status, Object body) => http.Response(
@@ -40,10 +42,9 @@ Map<String, dynamic> _userJson() {
     'name': 'Tony Lievens',
     'avatarRef': null,
     'birthDate': '1987-03-15',
-    'allergens': [
-      {'allergenId': 'gluten'},
-      {'customText': 'Lactose-intolerantie'},
-    ],
+    // Allergenen = masterlist-ids (API v0.1.14); 'ei' is géén EU-14-slug
+    // in [AllergenIcon] → toont het fallback-icoon (zoals in productie).
+    'allergens': ['gluten', 'ei'],
   };
 }
 
@@ -64,18 +65,106 @@ final List<Map<String, dynamic>> _masterList = [
   {'id': 'ei', 'name': 'Ei', 'examples': ['Kip', 'Gans']},
 ];
 
+// ── Productcatalogus (API.md §4, v0.1.16) ─────────────────────────────
+/// Globale producten (de profiel-picker mag alleen deze selecteren):
+/// 3 noemens + 40 vulproducts (sorteervolgorde = Aardappelen, Kaas,
+/// Rijst, Vulproduct 1, 10, …, 40, … — index 40 = `Vulproduct 40`,
+/// dus op **pagina 1** bij size 25; ideaal voor de paginatie-test).
+final List<Map<String, dynamic>> _catalogGlobal = [
+  {'id': 'p-rijst', 'global': true, 'name': 'Rijst', 'category': 'granen', 'photoRef': null},
+  {'id': 'p-aardappel', 'global': true, 'name': 'Aardappelen', 'category': 'groente', 'photoRef': null},
+  {'id': 'p-kaas', 'global': true, 'name': 'Kaas', 'category': 'zuivel', 'photoRef': null},
+  ...List.generate(40, (i) => {
+        'id': 'p-pad${i + 1}',
+        'global': true,
+        'name': 'Vulproduct ${i + 1}',
+        'category': 'groente',
+        'photoRef': null,
+      }),
+];
+
+/// Eigen huishoud-product: mag in `GET /recipes/products` zonder scope
+/// voorkomen, maar **niet** in de profiel-picker (`scope=global`).
+final List<Map<String, dynamic>> _catalogHousehold = [
+  {'id': 'p-eigen', 'global': false, 'name': 'Eigen mozzarella', 'category': 'zuivel', 'photoRef': null},
+];
+
+/// Categorie-masterlist voor de filter-chips.
+final List<Map<String, dynamic>> _catalogCategories = [
+  {'id': 'groente', 'name': 'Groenten & groente'},
+  {'id': 'granen', 'name': 'Granen'},
+  {'id': 'zuivel', 'name': 'Zuivel'},
+];
+
+/// Simuleert de server-side `GET /recipes/products`-logica:
+/// `scope` (global/household/allebei), `search` (case-insensitieve
+/// naam-match), `category` en `page`/`size`-paginatie — hetzelfde
+/// contract als de recipe-service, inclusief `totalElements`/`totalPages`.
+http.Response _productsResponse(http.Request request) {
+  final q = request.url.queryParameters;
+  final scope = q['scope'];
+  var items = <Map<String, dynamic>>[
+    if (scope != 'household') ..._catalogGlobal,
+    if (scope != 'global') ..._catalogHousehold,
+  ];
+  final search = (q['search'] ?? '').trim().toLowerCase();
+  if (search.isNotEmpty) {
+    items = items
+        .where((p) => (p['name'] as String).toLowerCase().contains(search))
+        .toList();
+  }
+  final category = q['category'];
+  if (category != null && category.isNotEmpty) {
+    items = items.where((p) => p['category'] == category).toList();
+  }
+  items.sort((a, b) => (a['name'] as String).compareTo(b['name'] as String));
+  final page = int.tryParse(q['page'] ?? '0') ?? 0;
+  final size = int.tryParse(q['size'] ?? '20') ?? 20;
+  final total = items.length;
+  final start = page * size;
+  final end = start + size > total ? total : start + size;
+  return _json(200, {
+    'content': start >= total ? <Map<String, dynamic>>[] : items.sublist(start, end),
+    'totalElements': total,
+    'totalPages': size > 0 ? (total / size).ceil() : 0,
+    'page': page,
+    'size': size,
+  });
+}
+
 AuthService _buildAuth(http.Client client, TokenStore store) =>
     AuthService(ApiClient(client: client, store: store));
 
-/// Login → instellingen → profielscherm.
-Future<void> _openProfile(WidgetTester tester, http.Client client) async {
+/// Login → instellingen → profielscherm. [userJson] = het profiel dat de
+/// valse login retourneert (default: [_userJson]).
+Future<void> _openProfile(
+  WidgetTester tester,
+  List<http.Request> calls, {
+  Map<String, dynamic>? userJson,
+}) async {
   // Test-surface als portret-smartphone (de default 800×600 is een
   // "kort" venster): dan past het volledige profielscherm erin en staan
   // geen knoppen onderin de lazy-viewport.
   addTearDown(tester.view.reset);
   tester.view.physicalSize = const Size(800, 1200);
   tester.view.devicePixelRatio = 1.0;
-  await tester.pumpWidget(MyApp(auth: _buildAuth(client, TokenStore(InMemoryTokenBackend()))));
+  final user = userJson ?? _userJson();
+  final handle = _mockGateway(calls);
+  final gateway = MockClient((request) async {
+    // Login-interceptie: dezelfde payload, maar met [userJson] als user
+    // (de rest van de flow — allergenen, producten, patch — gaat door
+    // naar de meegegeven valse gateway, inclusief de calls-log).
+    if (request.method == 'POST' && request.url.path == '/auth/login') {
+      calls.add(request);
+      return _json(200, {..._loginPayload(), 'user': user});
+    }
+    // Handler rechtstreeks aanroepen, **niet** `client.send(request)`:
+    // MockClient `finalize`-t het request-object bij elke send en een
+    // request mag maar één keer gefinaliseerd worden (StateError bij
+    // dubbele finalize).
+    return handle(request);
+  });
+  await tester.pumpWidget(MyApp(auth: _buildAuth(gateway, TokenStore(InMemoryTokenBackend()))));
   await tester.enterText(find.byType(TextField).at(0), 'tonyl@voorbeeld.be');
   await tester.enterText(find.byType(TextField).at(1), 'wachtwoord123');
   await tester.tap(find.widgetWithText(FilledButton, 'Inloggen'));
@@ -99,7 +188,14 @@ Map<String, dynamic>? _lastPatchMeBody(List<http.Request> calls) {
 
 /// Valse gateway voor de (app-flow) tests: login, allergen-masterlist,
 /// `PATCH /auth/me` (echo) + de e-mailwijzigings-flow (v0.1.13).
-http.Client _mockGateway(List<http.Request> calls) => MockClient((request) async {
+///
+/// Leverd een **handler-functie** (geen `MockClient`) op, zodat de test-flow
+/// de handler rechtstreeks kan aanroepen. `MockClient.send()` roept
+/// `request.finalize()` aan en een request mag maar één keer gefinaliseerd
+/// worden — een nested `client.send(request)` gooit daarom een `StateError`.
+Future<http.Response> Function(http.Request request) _mockGateway(
+        List<http.Request> calls) =>
+    (request) async {
       calls.add(request);
       final path = request.url.path;
       if (request.method == 'POST' && path == '/auth/login') {
@@ -107,6 +203,14 @@ http.Client _mockGateway(List<http.Request> calls) => MockClient((request) async
       }
       if (request.method == 'GET' && path == '/recipes/allergens') {
         return _json(200, _masterList);
+      }
+      // Productcatalogus (v0.1.16): de profielpagina haalt bij het
+      // openen de chip-namen op, de picker laadt live met search/page.
+      if (request.method == 'GET' && path == '/recipes/products') {
+        return _productsResponse(request);
+      }
+      if (request.method == 'GET' && path == '/recipes/product-categories') {
+        return _json(200, _catalogCategories);
       }
       if (request.method == 'PATCH' && path == '/auth/me') {
         return _json(200, {
@@ -169,7 +273,7 @@ http.Client _mockGateway(List<http.Request> calls) => MockClient((request) async
         });
       }
       return _json(404, {'code': 'NOT_FOUND', 'message': 'Niet gevonden.'});
-    });
+    };
 
 // ── Avatar-testinfra (API.md §7) ─────────────────────────────────────
 // De avatar-tests pompen de profielpagina **direct** (niet via MyApp)
@@ -197,10 +301,23 @@ const List<int> _kAvatarPng = <int>[
 
 /// Valse gateway voor de avatar-flow: `POST /files` (upload),
 /// `PATCH /auth/me` (echo), `DELETE`/`GET /files/{path…}`.
-http.Client _avatarClient(List<http.Request> calls) =>
-    MockClient((http.Request request) async {
+/// Handler-functie (zie [mockGateway] waarom geen `MockClient`).
+Future<http.Response> Function(http.Request request) _avatarClient(
+        List<http.Request> calls) =>
+    (http.Request request) async {
       calls.add(request);
       final path = request.url.path;
+      // De profielpagina haalt bij het openen de allergen-masterlist op
+      // voor de chip-namen (id → naam).
+      if (request.method == 'GET' && path == '/recipes/allergens') {
+        return _json(200, _masterList);
+      }
+      if (request.method == 'GET' && path == '/recipes/products') {
+        return _productsResponse(request);
+      }
+      if (request.method == 'GET' && path == '/recipes/product-categories') {
+        return _json(200, _catalogCategories);
+      }
       if (request.method == 'POST' && path == '/files') {
         // De multipart-body bevat de form-velden + de file-part.
         final body = utf8.decode(request.bodyBytes, allowMalformed: true);
@@ -234,16 +351,19 @@ http.Client _avatarClient(List<http.Request> calls) =>
             headers: {'content-type': 'image/png'});
       }
       return _json(404, {'code': 'NOT_FOUND', 'message': 'Onbekend.'});
-    });
+    };
 
 /// Directe profielpagina (zonder login-flow) met fake gateway.
+/// [handler] = de valse-gateway-handler (zie [avatarClient]); wordt hier
+/// in een `MockClient` gewikkeld — er is géén nested-`send`, dus
+/// double-finalize kan hier niet optreden.
 Future<void> openProfileDirect(
   WidgetTester tester,
-  http.Client client, {
+  Future<http.Response> Function(http.Request request) handler, {
   User? user,
   Future<List<int>?> Function(AvatarSource) pickAvatar = _pickAvatarCancelled,
 }) async {
-  final auth = _buildAuth(client, TokenStore(InMemoryTokenBackend()));
+  final auth = _buildAuth(MockClient(handler), TokenStore(InMemoryTokenBackend()));
   // Sessie vooraf vullen — de pagina zelf logt niet in.
   auth.session.apply(LoginResult(
     user: user ?? User.fromJson(_userJson()),
@@ -269,6 +389,7 @@ Future<void> openProfileDirect(
             auth: auth,
             user: auth.session.result!.user,
             allergens: AllergenMasterService(auth.api),
+            products: ProductCatalogService(auth.api),
             files: files,
             pickAvatar: pickAvatar,
           ),
@@ -299,29 +420,30 @@ void main() {
       'Profielscherm toont geboortedatum (dd/mm/jjjj) + allergenchips',
       (tester) async {
     final calls = <http.Request>[];
-    await _openProfile(tester, _mockGateway(calls));
+    await _openProfile(tester, calls);
 
     expect(find.text('Geboortedatum'), findsOneWidget);
     expect(find.text('15/03/1987'), findsOneWidget);
-    // Chips: masterlist-slug + eigen term.
-    expect(find.text('gluten'), findsOneWidget);
-    expect(find.text('Lactose-intolerantie'), findsOneWidget);
-    // Pictogrammen in de chips: gluten = 🌾; eigen allergie = fallback-icoon.
-    // (Gescopet: de 'Allergieën'-sectiekop gebruikt hetzelfde icoon.)
-    final glutenChip = find.widgetWithText(Chip, 'gluten');
+    // Chips: naam uit de masterlist (id → naam); onbekende id toont de slug.
+    expect(find.text('Gluten'), findsOneWidget);
+    expect(find.text('Ei'), findsOneWidget);
+    // Pictogrammen in de chips: 'gluten' = 🌾; 'ei' is géén EU-14-slug →
+    // fallback-icoon. (Gescopet: de 'Allergieën'-sectiekop gebruikt
+    // hetzelfde icoon.)
+    final glutenChip = find.widgetWithText(Chip, 'Gluten');
     expect(find.descendant(of: glutenChip, matching: find.text('🌾')),
         findsOneWidget);
-    final lactoseChip = find.widgetWithText(Chip, 'Lactose-intolerantie');
+    final eiChip = find.widgetWithText(Chip, 'Ei');
     expect(
         find.descendant(
-            of: lactoseChip, matching: find.byIcon(Icons.health_and_safety)),
+            of: eiChip, matching: find.byIcon(Icons.health_and_safety)),
         findsOneWidget);
   });
 
   testWidgets('Naam wijzigen → "Bewaren" wordt actief; save stuurt alleen name',
       (tester) async {
     final calls = <http.Request>[];
-    await _openProfile(tester, _mockGateway(calls));
+    await _openProfile(tester, calls);
 
     // Zonder wijziging: button disabled ("Geen wijzigingen").
     expect(find.widgetWithText(FilledButton, 'Geen wijzigingen'),
@@ -355,7 +477,7 @@ void main() {
       'E-mail is read-only; een "gewijzigd" e-mailveld activeert géén "Bewaren"',
       (tester) async {
     final calls = <http.Request>[];
-    await _openProfile(tester, _mockGateway(calls));
+    await _openProfile(tester, calls);
 
     // E-mailveld is read-only (v0.1.13: wijziging uitsluitend via de
     // verificatie-flow).
@@ -375,7 +497,7 @@ void main() {
   testWidgets('Dialoog: ongeldig nieuw adres → fout, géén aanvraag-call',
       (tester) async {
     final calls = <http.Request>[];
-    await _openProfile(tester, _mockGateway(calls));
+    await _openProfile(tester, calls);
 
     await tester.tap(find.widgetWithText(TextButton, 'Wijzigen'));
     await tester.pumpAndSettle();
@@ -401,7 +523,7 @@ void main() {
   testWidgets('Dialoog: adres al in gebruik (409) → Nederlandse fout, géén code-stap',
       (tester) async {
     final calls = <http.Request>[];
-    await _openProfile(tester, _mockGateway(calls));
+    await _openProfile(tester, calls);
 
     await tester.tap(find.widgetWithText(TextButton, 'Wijzigen'));
     await tester.pumpAndSettle();
@@ -423,7 +545,7 @@ void main() {
   testWidgets('Dialoog: onjuiste code (404) → fout in stap 1; terug naar adres mogelijk',
       (tester) async {
     final calls = <http.Request>[];
-    await _openProfile(tester, _mockGateway(calls));
+    await _openProfile(tester, calls);
 
     await tester.tap(find.widgetWithText(TextButton, 'Wijzigen'));
     await tester.pumpAndSettle();
@@ -467,7 +589,7 @@ void main() {
       'Dialoog: succesvolle flow — aanvraag → code → bevestiging; e-mail bijgewerkt',
       (tester) async {
     final calls = <http.Request>[];
-    await _openProfile(tester, _mockGateway(calls));
+    await _openProfile(tester, calls);
 
     await tester.tap(find.widgetWithText(TextButton, 'Wijzigen'));
     await tester.pumpAndSettle();
@@ -532,41 +654,40 @@ void main() {
   testWidgets('Kiesdialoog: voorbeelden staan als subtitle onder de naam',
       (tester) async {
     final calls = <http.Request>[];
-    await _openProfile(tester, _mockGateway(calls));
+    await _openProfile(tester, calls);
 
     await tester.tap(find.widgetWithText(OutlinedButton, 'Allergenen beheren'));
     await tester.pumpAndSettle();
 
     // Naam + subtitle-voorbeelden (geen long-press-tooltip meer).
-    expect(find.text('Gluten'), findsOneWidget);
-    expect(find.text('Borrel, Tarwe, Rogge'), findsOneWidget);
-    expect(find.text('Ei'), findsOneWidget);
-    // Eigen allergieën staan ook in de dialoog (eigen sectie + rij).
+    // (Gescopet op de dialoog: de chips op het scherm erachter tonen
+    // dezelfde namen.)
     final dialog = find.byType(AllergenPickerDialog);
     expect(
-        find.descendant(
-            of: dialog, matching: find.text('Mijn eigen allergieën')),
+        find.descendant(of: dialog, matching: find.text('Gluten')),
         findsOneWidget);
     expect(
-        find.descendant(
-            of: dialog, matching: find.text('Lactose-intolerantie')),
+        find.descendant(of: dialog, matching: find.text('Borrel, Tarwe, Rogge')),
         findsOneWidget);
-    // Pictogram per rij (in de dialoog): 'gluten' = 🌾; 'ei' én de eigen
-    // allergie zijn géén EU-14-slug → fallback-icoon (2×). (Gescopet op
-    // de dialoog: de chip op het scherm erachter heeft ook een pictogram.)
-    expect(find.descendant(of: dialog, matching: find.text('🌾')),
+    expect(
+        find.descendant(of: dialog, matching: find.text('Ei')),
+        findsOneWidget);
+    // Pictogram per rij (in de dialoog): 'gluten' = 🌾; 'ei' is géén
+    // EU-14-slug → fallback-icoon.
+    expect(
+        find.descendant(of: dialog, matching: find.text('🌾')),
         findsOneWidget);
     expect(
         find.descendant(
             of: dialog, matching: find.byIcon(Icons.health_and_safety)),
-        findsNWidgets(2));
+        findsOneWidget);
   });
 
   testWidgets(
       'Filter: leeg veld toont alles; typen filtert live; leegmaken toont alles weer',
       (tester) async {
     final calls = <http.Request>[];
-    await _openProfile(tester, _mockGateway(calls));
+    await _openProfile(tester, calls);
 
     await tester.tap(find.widgetWithText(OutlinedButton, 'Allergenen beheren'));
     await tester.pumpAndSettle();
@@ -574,22 +695,17 @@ void main() {
     final dialog = find.byType(AllergenPickerDialog);
     final search = find.widgetWithText(AppTextField, 'Zoeken in de lijst');
 
-    // Leeg filterveld = géén filter: eigen allergieën én volledige masterlist.
-    expect(find.descendant(of: dialog, matching: find.text('Mijn eigen allergieën')),
-        findsOneWidget);
+    // Leeg filterveld = géén filter: de volledige masterlist.
     expect(find.descendant(of: dialog, matching: find.text('Gluten')),
         findsOneWidget);
     expect(find.descendant(of: dialog, matching: find.text('Ei')), findsOneWidget);
 
-    // Typen filtert live (per toetsdruk) — zowel eigen als masterlijst.
+    // Typen filtert live (per toetsdruk).
     await tester.enterText(search, 'glu');
     await tester.pump();
     expect(find.descendant(of: dialog, matching: find.text('Gluten')),
         findsOneWidget);
     expect(find.descendant(of: dialog, matching: find.text('Ei')), findsNothing);
-    // 'Lactose-intolerantie' bevat geen 'glu' → eigen sectie verdwijnt.
-    expect(find.descendant(of: dialog, matching: find.text('Mijn eigen allergieën')),
-        findsNothing);
 
     // Géén match → expliciete melding (géén lege lijst zonder uitleg).
     await tester.enterText(search, 'zzz');
@@ -607,8 +723,6 @@ void main() {
     expect(find.descendant(of: dialog, matching: find.text('Gluten')),
         findsOneWidget);
     expect(find.descendant(of: dialog, matching: find.text('Ei')), findsOneWidget);
-    expect(find.descendant(of: dialog, matching: find.text('Mijn eigen allergieën')),
-        findsOneWidget);
   });
 
   testWidgets(
@@ -650,7 +764,7 @@ void main() {
                 alignment: Alignment.bottomCenter,
                 child: AllergenPickerDialog(
                   service: AllergenMasterService(api),
-                  selected: [Allergen(allergenId: 'gluten')],
+                  selected: ['gluten'],
                 ),
               ),
             ),
@@ -695,13 +809,17 @@ void main() {
   testWidgets('Kiesdialoog: afvinken (deselecteren) + Klaar = nieuwe selectie',
       (tester) async {
     final calls = <http.Request>[];
-    await _openProfile(tester, _mockGateway(calls));
+    await _openProfile(tester, calls);
 
     await tester.tap(find.widgetWithText(OutlinedButton, 'Allergenen beheren'));
     await tester.pumpAndSettle();
 
     // 'Gluten' is al geselecteerd (check) — afvinken haalt hem weg.
-    await tester.tap(find.text('Gluten'));
+    // (Gescopet op de dialoog: de chip op het scherm erachter toont
+    // dezelfde naam.)
+    final dialog = find.byType(AllergenPickerDialog);
+    await tester.tap(
+        find.descendant(of: dialog, matching: find.text('Gluten')));
     await tester.pump();
     // 'Klaar' nu actief (selectie != profiel).
     final klaar = tester.widget<FilledButton>(
@@ -711,13 +829,12 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Klaar'));
     await tester.pumpAndSettle();
 
-    // De master-chip is weg, de eigen term blijft (die kun je alleen via de
-    // chip verwijderen).
-    expect(find.text('gluten'), findsNothing);
-    expect(find.text('Lactose-intolerantie'), findsOneWidget);
+    // De 'Gluten'-chip is weg, 'Ei' blijft.
+    expect(find.text('Gluten'), findsNothing);
+    expect(find.text('Ei'), findsOneWidget);
 
     // Bewaren (vaste onderbalk) stuurt alleen de gewijzigde lijst
-    // (name/email/birthDate ongewijzigd).
+    // (name/email/birthDate ongewijzigd) — als eenvoudige id-lijst.
     await tester.tap(find.widgetWithText(FilledButton, 'Bewaren'));
     await tester.pumpAndSettle();
 
@@ -727,26 +844,25 @@ void main() {
     expect(body.containsKey('email'), isFalse);
     expect(body.containsKey('birthDate'), isFalse);
     expect(body['allergens'], hasLength(1));
-    expect(body['allergens'],
-        [{'customText': 'Lactose-intolerantie'}]);
+    expect(body['allergens'], ['ei']);
   });
 
   testWidgets(
-      'Kiesdialoog: eigen allergie afvinken → Klaar verwijdert; save stuurt rest',
+      'Kiesdialoog: allergeen afvinken → Klaar verwijdert; save stuurt rest',
       (tester) async {
     final calls = <http.Request>[];
-    await _openProfile(tester, _mockGateway(calls));
+    await _openProfile(tester, calls);
 
     await tester.tap(find.widgetWithText(OutlinedButton, 'Allergenen beheren'));
     await tester.pumpAndSettle();
 
-    // De eigen allergie staat in de dialoog (rij, al geselecteerd) —
-    // een tap deactiveert hem.
-    final lactoseRow = find.descendant(
+    // 'Ei' staat in de dialoog (rij, al geselecteerd) — een tap
+    // deactiveert hem.
+    final eiRow = find.descendant(
         of: find.byType(AllergenPickerDialog),
-        matching: find.widgetWithText(ListTile, 'Lactose-intolerantie'));
-    expect(lactoseRow, findsOneWidget);
-    await tester.tap(lactoseRow);
+        matching: find.widgetWithText(ListTile, 'Ei'));
+    expect(eiRow, findsOneWidget);
+    await tester.tap(eiRow);
     await tester.pump();
 
     // 'Klaar' nu actief (selectie != profiel).
@@ -757,25 +873,25 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Klaar'));
     await tester.pumpAndSettle();
 
-    // Master-chip blijft; de eigen allergie is uit het profiel gehaald.
-    expect(find.text('gluten'), findsOneWidget);
-    expect(find.text('Lactose-intolerantie'), findsNothing);
+    // 'Gluten'-chip blijft; 'Ei' is uit het profiel gehaald.
+    expect(find.text('Gluten'), findsOneWidget);
+    expect(find.text('Ei'), findsNothing);
 
-    // Bewaren stuurt alleen de resterende lijst.
+    // Bewaren stuurt alleen de resterende lijst (id-lijst).
     await tester.tap(find.widgetWithText(FilledButton, 'Bewaren'));
     await tester.pumpAndSettle();
 
     final body = _lastPatchMeBody(calls);
     expect(body, isNotNull);
     expect(body!['allergens'], hasLength(1));
-    expect(body['allergens'], [{'allergenId': 'gluten'}]);
+    expect(body['allergens'], ['gluten']);
   });
 
   testWidgets(
       'Kiesdialoog: Klaar is disabled zonder wijziging; Annuleren wijzigt niets',
       (tester) async {
     final calls = <http.Request>[];
-    await _openProfile(tester, _mockGateway(calls));
+    await _openProfile(tester, calls);
 
     await tester.tap(find.widgetWithText(OutlinedButton, 'Allergenen beheren'));
     await tester.pumpAndSettle();
@@ -786,9 +902,14 @@ void main() {
     expect(klaar.onPressed, isNull);
 
     // Toe- en weer-afvinken = terug bij het originele profiel → nog steeds disabled.
-    await tester.tap(find.text('Ei'));
+    // (Gescopet op de dialoog: de chip op het scherm erachter toont
+    // dezelfde naam.)
+    final dialog = find.byType(AllergenPickerDialog);
+    final eiRow =
+        find.descendant(of: dialog, matching: find.text('Ei'));
+    await tester.tap(eiRow);
     await tester.pump();
-    await tester.tap(find.text('Ei'));
+    await tester.tap(eiRow);
     await tester.pump();
     klaar = tester.widget<FilledButton>(
         find.widgetWithText(FilledButton, 'Klaar'));
@@ -797,15 +918,15 @@ void main() {
     // Annuleren → profiel ongewijzigd (beide chips er nog).
     await tester.tap(find.widgetWithText(TextButton, 'Annuleren'));
     await tester.pumpAndSettle();
-    expect(find.text('gluten'), findsOneWidget);
-    expect(find.text('Lactose-intolerantie'), findsOneWidget);
+    expect(find.text('Gluten'), findsOneWidget);
+    expect(find.text('Ei'), findsOneWidget);
     expect(_lastPatchMeBody(calls), isNull);
   });
 
   testWidgets('Wissen leegt de geboortedatum; save stuurt birthDate: ""',
       (tester) async {
     final calls = <http.Request>[];
-    await _openProfile(tester, _mockGateway(calls));
+    await _openProfile(tester, calls);
 
     expect(find.text('15/03/1987'), findsOneWidget);
     await tester.tap(find.widgetWithText(TextButton, 'Wissen'));
@@ -827,7 +948,7 @@ void main() {
   testWidgets('Datepicker: nieuwe datum kiezen → save stuurt ISO-datum',
       (tester) async {
     final calls = <http.Request>[];
-    await _openProfile(tester, _mockGateway(calls));
+    await _openProfile(tester, calls);
 
     // Tap op het (read-only) veld opent de datepicker.
     await tester.tap(find.text('Geboortedatum'));
@@ -873,8 +994,17 @@ void main() {
     expect(find.text('Kies uit galerij'), findsOneWidget);
     expect(find.text('Maak een foto'), findsOneWidget);
     expect(find.text('Avatar wissen'), findsNothing);
-    // Nog geen calls (de dialoog zelf doet niets).
-    expect(calls, isEmpty);
+    // Enige calls = de ophalingen bij het openen van de pagina (allergen-
+    // en product-namen voor de chips); de dialoog zelf doet niets.
+    expect(
+        calls.where((r) => r.url.path == '/recipes/allergens'), hasLength(1));
+    expect(
+        calls.where((r) => r.url.path == '/recipes/products'), hasLength(1));
+    expect(
+        calls.where((r) =>
+            r.url.path != '/recipes/allergens' &&
+            r.url.path != '/recipes/products'),
+        isEmpty);
   });
 
   testWidgets('Met bestaande avatar toont de dialoog "Avatar wissen"',
@@ -943,7 +1073,17 @@ void main() {
     await tester.tap(find.widgetWithText(ListTile, 'Kies uit galerij'));
     await tester.pumpAndSettle();
 
-    expect(calls, isEmpty);
+    // Enige calls = de ophalingen bij het openen van de pagina (allergen-
+    // en product-namen); de geannuleerde keuzeflow zelf doet géén calls.
+    expect(
+        calls.where((r) => r.url.path == '/recipes/allergens'), hasLength(1));
+    expect(
+        calls.where((r) => r.url.path == '/recipes/products'), hasLength(1));
+    expect(
+        calls.where((r) =>
+            r.url.path != '/recipes/allergens' &&
+            r.url.path != '/recipes/products'),
+        isEmpty);
     // De dialoog is dichtgegaan.
     expect(find.text('Kies uit galerij'), findsNothing);
   });
@@ -998,7 +1138,9 @@ void main() {
       'Upload-fout (413 van de server) → server-melding, géén PATCH',
       (tester) async {
     final calls = <http.Request>[];
-    final client = MockClient((http.Request request) async {
+    // Lokale functie (niet closure-assignatie; linter
+    // `prefer_function_declarations_over_variables`).
+    Future<http.Response> handler(http.Request request) async {
       calls.add(request);
       if (request.method == 'POST' && request.url.path == '/files') {
         return _json(413, {
@@ -1007,9 +1149,9 @@ void main() {
         });
       }
       return _json(404, {'code': 'NOT_FOUND', 'message': 'Onbekend.'});
-    });
+    }
     await openProfileDirect(
-        tester, client, pickAvatar: _pickAvatarPng);
+        tester, handler, pickAvatar: _pickAvatarPng);
 
     await tester.tap(find.byType(AppAvatar));
     await tester.pumpAndSettle();
@@ -1075,5 +1217,185 @@ void main() {
       isNotNull,
       reason: 'de loader (FileService.avatarBytes) moet zijn doorgegeven',
     );
+  });
+
+  // ── Te vermijden producten (API.md §3, v0.1.16) ─────────────────────
+
+  testWidgets(
+      'Producten picker: toevoegen via sheet → save stuurt alleen avoidProducts',
+      (tester) async {
+    final calls = <http.Request>[];
+    await _openProfile(tester, calls);
+
+    // De nieuwe sectie + leeg-état.
+    expect(find.text('Te vermijden producten'), findsOneWidget);
+    expect(find.text('Geen producten te vermijden.'), findsOneWidget);
+
+    // Picker openen (bottom sheet, server-side lijst).
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Producten beheren'));
+    await tester.pumpAndSettle();
+
+    final sheet = find.byType(ProductPickerSheet);
+    // Eerste pagina (size 25) staat er; eigen huishoud-product niet
+    // (de picker gebruikt `scope=global` — het profiel kent geen
+    // huishouden).
+    expect(
+        find.descendant(of: sheet, matching: find.text('Rijst')),
+        findsOneWidget);
+    expect(
+        find.descendant(of: sheet, matching: find.text('Eigen mozzarella')),
+        findsNothing);
+    // De lijst is inderdaad met `scope=global` opgehaald (niet
+    // client-side gefilterd).
+    expect(
+      calls.any((r) =>
+          r.method == 'GET' &&
+          r.url.path == '/recipes/products' &&
+          r.url.queryParameters['scope'] == 'global'),
+      isTrue,
+    );
+
+    // 'Rijst' selecteren → 'Klaar'.
+    await tester.tap(find.descendant(of: sheet, matching: find.text('Rijst')));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Klaar'));
+    await tester.pumpAndSettle();
+
+    // Chip met de catalogus-naam (id → naam) op het profielscherm.
+    expect(find.widgetWithText(Chip, 'Rijst'), findsOneWidget);
+
+    // Bewaren: alleen het gewijzigde veld in de PATCH-body.
+    await tester.tap(find.widgetWithText(FilledButton, 'Bewaren'));
+    await tester.pumpAndSettle();
+    final body = _lastPatchMeBody(calls);
+    expect(body, isNotNull);
+    expect(body!.keys, ['avoidProducts']);
+    expect(body['avoidProducts'], ['p-rijst']);
+  });
+
+  testWidgets(
+      'Producten picker: server-side zoek vindt ook producten op latere pagina\'s',
+      (tester) async {
+    final calls = <http.Request>[];
+    await _openProfile(tester, calls);
+
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Producten beheren'));
+    await tester.pumpAndSettle();
+    final sheet = find.byType(ProductPickerSheet);
+
+    // 'Vulproduct 40' staat op **pagina 1** (index 40 bij size 25) —
+    // niet in de eerste pagina — maar de server-side zoek vindt hem.
+    // Alleen echte `Text`-widgets matchen: de zoekbox bevat na invoer
+    // dezelfde tekst (EditableText).
+    final row = find.descendant(
+        of: sheet,
+        matching: find.byWidgetPredicate(
+            (w) => w is Text && w.data == 'Vulproduct 40'));
+    expect(row, findsNothing);
+
+    final search = find.descendant(
+        of: sheet, matching: find.byType(TextField));
+    await tester.enterText(search, 'Vulproduct 40');
+    // Debounce (350 ms) laten afglopen, daarna de request afhandelen.
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+
+    // Exact één resultaat; de oorspronkelijke eerste-pagina-items weg.
+    expect(row, findsOneWidget);
+    expect(
+        find.descendant(of: sheet, matching: find.text('Rijst')),
+        findsNothing);
+    // De zoekterm is als query-param meegestuurd (server-side, niet een
+    // client-filter over de geladen pagina's).
+    expect(
+      calls.any((r) =>
+          r.method == 'GET' &&
+          r.url.path == '/recipes/products' &&
+          r.url.queryParameters['search'] == 'Vulproduct 40'),
+      isTrue,
+    );
+  });
+
+  testWidgets(
+      'Producten picker: scrollen laadt de volgende pagina (paginatie)',
+      (tester) async {
+    final calls = <http.Request>[];
+    await _openProfile(tester, calls);
+
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Producten beheren'));
+    await tester.pumpAndSettle();
+    final sheet = find.byType(ProductPickerSheet);
+
+    // Eerste pagina is geladen (size 25): 'Vulproduct 1' (index 3) erin,
+    // 'Vulproduct 40' (index 40) nog niet.
+    expect(
+        find.descendant(of: sheet, matching: find.text('Vulproduct 1')),
+        findsOneWidget);
+    expect(
+        find.descendant(of: sheet, matching: find.text('Vulproduct 40')),
+        findsNothing);
+
+    // Scrollen tot het item van pagina 1 zichtbaar is — de sheet moet
+    // onderaan doorladen (page=1) in plaats van een dead-end te tonen.
+    // Expliciete scrollable: er staan twee Scrollables in de sheet
+    // (categorierij + productlijst) — de productlijst is de laatste.
+    await tester.scrollUntilVisible(
+      find.descendant(
+        of: sheet,
+        matching: find.byWidgetPredicate(
+            (w) => w is Text && w.data == 'Vulproduct 40'),
+      ),
+      120,
+      scrollable: find.descendant(
+          of: sheet, matching: find.byType(Scrollable).last),
+      maxScrolls: 30,
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+        find.descendant(
+          of: sheet,
+          matching: find.byWidgetPredicate(
+              (w) => w is Text && w.data == 'Vulproduct 40'),
+        ),
+        findsOneWidget);
+    // Er zijn nu twee paginavernummers aangevraagd: 0 en 1.
+    final pages = calls
+        .where((r) =>
+            r.method == 'GET' && r.url.path == '/recipes/products')
+        .map((r) => r.url.queryParameters['page'])
+        .toSet();
+    expect(pages, containsAll(<String>['0', '1']));
+  });
+
+  testWidgets(
+      'Te vermijden producten: chip verwijderen → save stuurt lege lijst (wissen)',
+      (tester) async {
+    final calls = <http.Request>[];
+    // Profiel met één bestaand te-avoid-product.
+    await _openProfile(
+      tester,
+      calls,
+      userJson: {..._userJson(), 'avoidProducts': ['p-kaas']},
+    );
+
+    // Chip met de catalogus-naam (id `p-kaas` → 'Kaas').
+    final chip = find.widgetWithText(Chip, 'Kaas');
+    expect(chip, findsOneWidget);
+
+    // Verwijderen (afvink-icoon) → leeg-état.
+    // (default-chip-verwijdericoon = `Icons.cancel`, niet `Icons.close`)
+    await tester.tap(
+        find.descendant(of: chip, matching: find.byIcon(Icons.cancel)));
+    await tester.pump();
+    expect(find.text('Geen producten te vermijden.'), findsOneWidget);
+
+    // Bewaren: `avoidProducts: []` = wissen (API.md §3, v0.1.16).
+    await tester.tap(find.widgetWithText(FilledButton, 'Bewaren'));
+    await tester.pumpAndSettle();
+    final body = _lastPatchMeBody(calls);
+    expect(body, isNotNull);
+    expect(body!.keys, ['avoidProducts']);
+    expect(body['avoidProducts'], isEmpty);
   });
 }

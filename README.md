@@ -19,12 +19,13 @@ Eén user kan lid zijn van meerdere huishoudens; elk huishouden heeft gezamenlij
 
   ├─ auth-service     (Postgres)  accounts · huishoudens (tenants) · lidmaatschap ·
   │                               kindprofielen · uitnodigingen (e-mail) · JWT-issue
-  ├─ recipe-service   (MongoDB)   allergen-masterlist · globale receptcatalogus (seed) ·
+  ├─ recipe-service   (MongoDB)   allergen-masterlist · productcatalogus (30×10, seed) ·
+  │                               globale receptcatalogus (seed) ·
   │                               huishouden-recepten (fork + herkomstlink) · foto-galerij
   ├─ planning-service (Postgres)  weekplan · aanwezigheidsroosters · meal-ratings ·
   │                               boodschappenlijst + SSE · AI-voorstel-context
-  ├─ stock-service    (Postgres)  globale productcatalogus · opslaglocaties ·
-  │                               inventaris (catalogus óf custom) · restjes · consume-boeking
+  ├─ stock-service    (Postgres)  opslaglocaties · inventaris (catalogus óf custom) ·
+  │                               restjes · consume-boeking
   ├─ file-service     (RustFS)    media-upload/download (JPG/PNG ≤8MB) · tenant-check op pad
   ├─ ai-service                   LLM-proxy: /models · /suggest-menu · /generate-recipe
   │                               (OpenAI-compatibel, BYO-key, JSON-validatie)

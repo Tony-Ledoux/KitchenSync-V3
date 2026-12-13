@@ -417,7 +417,7 @@ class HouseholdIntegrationTest {
                 new HttpEntity<>(Map.of(
                         "name", "Lotte",
                         "birthDate", "2019-04-12",
-                        "allergens", List.of(Map.of("customText", "Noot"))), h), Map.class);
+                        "allergens", List.of("noten")), h), Map.class);
         assertThat(created.getStatusCode()).isEqualTo(HttpStatus.OK);
         String childId = (String) created.getBody().get("childId");
         assertThat(created.getBody().get("name")).isEqualTo("Lotte");

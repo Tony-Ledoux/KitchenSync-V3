@@ -1,7 +1,6 @@
 package be.kitchensync.auth.service;
 
 import be.kitchensync.auth.config.AuthJwtProperties;
-import be.kitchensync.auth.domain.AllergenRef;
 import be.kitchensync.auth.domain.Household;
 import be.kitchensync.auth.domain.HouseholdRole;
 import be.kitchensync.auth.domain.Membership;
@@ -11,7 +10,6 @@ import be.kitchensync.auth.repository.HouseholdRepository;
 import be.kitchensync.auth.repository.MembershipRepository;
 import be.kitchensync.auth.repository.UserRepository;
 import be.kitchensync.auth.web.ApiException;
-import be.kitchensync.auth.web.dto.AllergenDto;
 import be.kitchensync.auth.web.dto.ChangePasswordRequest;
 import be.kitchensync.auth.web.dto.CreateHouseholdRequest;
 import be.kitchensync.auth.web.dto.HouseholdDto;
@@ -121,8 +119,9 @@ public class AuthService {
     }
 
     /**
-     * Profiel-wijziging (API.md §3, v0.1.13): naam, avatarRef, allergenen,
-     * geboortedatum. <b>E-mail wijzigen gaat hier níét meer via</b> — die
+     * Profiel-wijziging (API.md §3, v0.1.13/v0.1.16): naam, avatarRef,
+     * allergenen, te-avoid-producten, geboortedatum.
+     * <b>E-mail wijzigen gaat hier níét meer via</b> — die
      * loopt uitsluitend door de verificatie-flow
      * ({@link EmailChangeService}: aanvraag → code/link → confirm),
      * want het nieuwe adres moet eerst bestaan-checken én verifieerd
@@ -139,11 +138,13 @@ public class AuthService {
             user.setAvatarRef(req.avatarRef().isBlank() ? null : req.avatarRef());
         }
         if (req.allergens() != null) {
-            user.setAllergens(req.allergens().stream()
-                    .map(a -> new AllergenRef(
-                            a.allergenId() == null || a.allergenId().isBlank() ? null : a.allergenId(),
-                            a.customText() == null || a.customText().isBlank() ? null : a.customText().trim()))
-                    .toList());
+            user.setAllergens(normalizeIdList(req.allergens()));
+        }
+        // Te-avoid-producten (v0.1.16): null = ongewijzigd, [] = wissen.
+        // De product-ids worden ondoorzichtig opgeslagen (zelfde conventie
+        // als allergenen) — géén cross-service-validatie.
+        if (req.avoidProducts() != null) {
+            user.setAvoidProducts(normalizeIdList(req.avoidProducts()));
         }
         // Geboortedatum: null = ongewijzigd, leeg = wissen, anders ISO YYYY-MM-DD
         // (zelfde tri-state-conventie als name/avatarRef).
@@ -298,14 +299,33 @@ public class AuthService {
     }
 
     private static UserResponse toUserResponse(User user) {
+        // List.copyOf: de lazy JPA-collectie **binnen** de transactie
+        // kopiëren — anders serialiseert Jackson de PersistentList na
+        // transactie-einde → LazyInitializationException.
+        // normalizeIdList: oude `custom_text`-rijen (vóór v0.1.14)
+        // hebben `allergen_id = NULL` — die null's lekken niet de API in.
         return new UserResponse(
                 user.getId(),
                 user.getEmail(),
                 user.getName(),
                 user.getAvatarRef(),
-                user.getAllergens().stream()
-                        .map(a -> new AllergenDto(a.getAllergenId(), a.getCustomText()))
-                        .toList(),
+                List.copyOf(normalizeIdList(user.getAllergens())),
+                List.copyOf(normalizeIdList(user.getAvoidProducts())),
                 user.getBirthDate());
+    }
+
+    /**
+     * Masterlist-/product-ids normaliseren (API.md §3 v0.1.14/v0.1.16):
+     * alleen de (ge-trimmede, niet-lege) ids blijven staan — voor zowel
+     * allergenen (EU-14-slugs) als te-avoid-producten (product-ids).
+     */
+    static List<String> normalizeIdList(List<String> ids) {
+        if (ids == null) {
+            return List.of();
+        }
+        return ids.stream()
+                .filter(a -> a != null && !a.isBlank())
+                .map(String::trim)
+                .toList();
     }
 }

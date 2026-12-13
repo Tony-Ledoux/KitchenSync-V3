@@ -11,7 +11,6 @@ import be.kitchensync.auth.repository.MembershipRepository;
 import be.kitchensync.auth.repository.RefreshSessionRepository;
 import be.kitchensync.auth.repository.UserRepository;
 import be.kitchensync.auth.web.ApiException;
-import be.kitchensync.auth.web.dto.AllergenDto;
 import be.kitchensync.auth.web.dto.ChildDto;
 import be.kitchensync.auth.web.dto.MemberDto;
 import be.kitchensync.auth.web.dto.MembersResponse;
@@ -148,9 +147,11 @@ public class HouseholdService {
                 user.getEmail(),
                 user.getName(),
                 membership.getRole().name(),
-                user.getAllergens().stream()
-                        .map(a -> new AllergenDto(a.getAllergenId(), a.getCustomText()))
-                        .toList(),
+                // Lazy-collectie binnen de transactie kopiëren (anders
+                // LazyInitializationException bij de JSON-serialisatie);
+                // normalizeIdList: oude NULL-`allergen_id`-rijen (vóór
+                // v0.1.14) lekken géén null de API in.
+                List.copyOf(AuthService.normalizeIdList(user.getAllergens())),
                 membership.getAddedAt());
     }
 
@@ -159,9 +160,7 @@ public class HouseholdService {
                 child.getId(),
                 child.getName(),
                 child.getBirthDate(),
-                child.getAllergens().stream()
-                        .map(a -> new AllergenDto(a.getAllergenId(), a.getCustomText()))
-                        .toList(),
+                List.copyOf(AuthService.normalizeIdList(child.getAllergens())),
                 child.getScheduleRef());
     }
 }

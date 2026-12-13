@@ -323,15 +323,51 @@ class AuthFlowIntegrationTest {
 
         HttpHeaders patchHeaders = json();
         patchHeaders.set("X-User-Id", user.userId());
-        List<Map<String, String>> allergens = List.of(
-                Map.of("customText", "Gluten"),
-                Map.of("allergenId", "alg0001", "customText", "Lactose"));
+        List<String> allergens = List.of("gluten", "melk");
 
         ResponseEntity<Map> patched = rest.exchange(url("/auth/me"), HttpMethod.PATCH,
                 new HttpEntity<>(Map.of("name", "Tony", "allergens", allergens), patchHeaders), Map.class);
         assertThat(patched.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(patched.getBody().get("name")).isEqualTo("Tony");
         assertThat((List<?>) patched.getBody().get("allergens")).hasSize(2);
+    }
+
+    @Test
+    void patchMeSetsClearsAndNormalizesAvoidProducts() {
+        SeededUser user = seedUser();
+
+        HttpHeaders headers = json();
+        headers.set("X-User-Id", user.userId());
+
+        // 1. Instellen: product-ids (onder andere een met omringende
+        //    whitespace — die wordt ge-trimmed) → 200, terug in GET /auth/me.
+        ResponseEntity<Map> set = rest.exchange(url("/auth/me"), HttpMethod.PATCH,
+                new HttpEntity<>(Map.of(
+                        "avoidProducts", List.of("prod-kaas", " prod-melk ")), headers), Map.class);
+        assertThat(set.getStatusCode()).isEqualTo(HttpStatus.OK);
+        // @SuppressWarnings: JSON-lijst → List<String> (waarden zijn strings).
+        @SuppressWarnings("unchecked") List<String> saved = (List<String>) set.getBody().get("avoidProducts");
+        assertThat(saved).containsExactly("prod-kaas", "prod-melk");
+        ResponseEntity<Map> me = rest.exchange(url("/auth/me"), HttpMethod.GET,
+                new HttpEntity<>(headers), Map.class);
+        @SuppressWarnings("unchecked") List<String> reloaded = (List<String>) me.getBody().get("avoidProducts");
+        assertThat(reloaded).containsExactly("prod-kaas", "prod-melk");
+
+        // 2. Wissen (leeg = clear, zelfde conventie als allergens/birthDate)
+        ResponseEntity<Map> clear = rest.exchange(url("/auth/me"), HttpMethod.PATCH,
+                new HttpEntity<>(Map.of("avoidProducts", List.of()), headers), Map.class);
+        assertThat(clear.getStatusCode()).isEqualTo(HttpStatus.OK);
+        @SuppressWarnings("unchecked") List<String> cleared = (List<String>) clear.getBody().get("avoidProducts");
+        assertThat(cleared).isEmpty();
+
+        // 3. `null`/afwezig = ongewijzigd: opnieuw instellen, dan een
+        //    patch ZONDER het veld → de lijst blijft staan.
+        rest.exchange(url("/auth/me"), HttpMethod.PATCH,
+                new HttpEntity<>(Map.of("avoidProducts", List.of("prod-rijst")), headers), Map.class);
+        ResponseEntity<Map> untouched = rest.exchange(url("/auth/me"), HttpMethod.PATCH,
+                new HttpEntity<>(Map.of("name", "Tony"), headers), Map.class);
+        @SuppressWarnings("unchecked") List<String> untouchedList = (List<String>) untouched.getBody().get("avoidProducts");
+        assertThat(untouchedList).containsExactly("prod-rijst");
     }
 
     @Test

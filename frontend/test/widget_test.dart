@@ -42,11 +42,12 @@ Map<String, dynamic> _householdEntry(
   String id,
   String name, {
   bool current = false,
+  String role = 'OWNER',
 }) {
   return {
     'householdId': id,
     'name': name,
-    'role': 'OWNER',
+    'role': role,
     'isCurrent': current,
   };
 }
@@ -251,8 +252,256 @@ void main() {
     expect(find.text('Instellingen'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Huis B'), 200);
     expect(find.text('Huis B'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('actief'), 200);
-    expect(find.text('actief'), findsOneWidget);
+    // Boom-UI: de actieve rij toont 'Jouw rol: Eigenaar · actief'.
+    final actiefRij = 'Jouw rol: Eigenaar · actief';
+    await tester.scrollUntilVisible(find.text(actiefRij), 200);
+    expect(find.text(actiefRij), findsOneWidget);
+  });
+
+  testWidgets(
+      'Nieuw huishouden (settings): aanmaken → POST /auth/households → '
+      'nieuw huishouden is actief', (tester) async {
+    var createCalls = 0;
+    Map<String, dynamic>? seenBody;
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (request.method == 'POST' && path == '/auth/login') {
+        return _json(200, _loginPayload([
+          _householdEntry('h1', 'Huis A', current: true),
+        ]));
+      }
+      if (request.method == 'POST' && path == '/auth/households') {
+        createCalls++;
+        seenBody = jsonDecode(request.body) as Map<String, dynamic>;
+        // Login-payload: het nieuwe huishouden is direct actief.
+        return _json(200, _loginPayload([
+          _householdEntry('h1', 'Huis A'),
+          _householdEntry('h9', 'Huis B', current: true),
+        ]));
+      }
+      return _json(404, {'code': 'NOT_FOUND', 'message': 'Niet gevonden.'});
+    });
+    final auth = _buildAuth(client, _freshStore());
+    await tester.pumpWidget(MyApp(auth: auth));
+
+    // Inloggen.
+    await tester.enterText(find.byType(TextField).at(0), 'tonyl@voorbeeld.be');
+    await tester.enterText(find.byType(TextField).at(1), 'wachtwoord123');
+    await tester.tap(find.widgetWithText(FilledButton, 'Inloggen'));
+    await tester.pumpAndSettle();
+
+    // Huishoudens-boom: het actieve huishouden staat uitgeklapt met
+    // de huishoudensspecifieke tiles; inactieve huishoudens dichtgeklapt.
+    await tester.scrollUntilVisible(find.text('Kindprofielen'), 300);
+    expect(find.text('Kindprofielen'), findsOneWidget);
+    expect(find.text('Uitnodigingen'), findsOneWidget);
+    expect(find.text('Opslaglocaties'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Nieuw huishouden aanmaken'), 300);
+    await tester.ensureVisible(find.text('Nieuw huishouden aanmaken'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(InkWell, 'Nieuw huishouden aanmaken'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nieuw huishouden aanmaken'), findsWidgets);
+
+    // Naam invullen + aanmaken.
+    await tester.enterText(
+        find.widgetWithText(AppTextField, 'Naam van het huishouden'), 'Huis B');
+    await tester.tap(find.widgetWithText(FilledButton, 'Aanmaken'));
+    await tester.pumpAndSettle();
+
+    // Call verstuurd met de naam; het nieuwe huishouden is nu actief
+    // (sessie aangevuld uit het login-payload) + succes-snackbar.
+    expect(createCalls, 1);
+    expect(seenBody, {'name': 'Huis B'});
+    expect(find.text('Huishouden "Huis B" aangemaakt — je bent er nu OWNER van.'),
+        findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Kindprofielen'), 300);
+    // Huis A is nu inactief (dichtgeklapt → géén sub-items); Huis B is
+    // actief → de sub-items staan precies één keer, onder Huis B.
+    expect(find.text('Kindprofielen'), findsOneWidget);
+    expect(find.text('Uitnodigingen'), findsOneWidget);
+    expect(find.text('Opslaglocaties'), findsOneWidget);
+    // Boom-UI: de actieve rij (Huis B) toont 'Jouw rol: Eigenaar · actief'.
+    await tester.scrollUntilVisible(find.text('Jouw rol: Eigenaar · actief'), 300);
+    expect(find.text('Jouw rol: Eigenaar · actief'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Nieuw huishouden (settings): lege naam → validatiefout, géén API-call',
+      (tester) async {
+    var createCalls = 0;
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (request.method == 'POST' && path == '/auth/login') {
+        return _json(200, _loginPayload([
+          _householdEntry('h1', 'Huis A', current: true),
+        ]));
+      }
+      if (request.method == 'POST' && path == '/auth/households') createCalls++;
+      return _json(404, {'code': 'NOT_FOUND', 'message': 'Niet gevonden.'});
+    });
+    final auth = _buildAuth(client, _freshStore());
+    await tester.pumpWidget(MyApp(auth: auth));
+
+    await tester.enterText(find.byType(TextField).at(0), 'tonyl@voorbeeld.be');
+    await tester.enterText(find.byType(TextField).at(1), 'wachtwoord123');
+    await tester.tap(find.widgetWithText(FilledButton, 'Inloggen'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(find.text('Nieuw huishouden aanmaken'), 300);
+    await tester.ensureVisible(find.text('Nieuw huishouden aanmaken'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(InkWell, 'Nieuw huishouden aanmaken'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Aanmaken'));
+    await tester.pump();
+
+    expect(find.text('Geef het huishouden een naam.'), findsOneWidget);
+    expect(createCalls, 0);
+    // Dialoog blijft open.
+    expect(find.text('Annuleren'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Huishouden verwijderen (OWNER): bevestigen → DELETE → '
+      'switch naar eerstvolgende huishouden', (tester) async {
+    final calls = <String>[];
+    Map<String, dynamic>? switchBody;
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      calls.add('${request.method} $path');
+      if (request.method == 'POST' && path == '/auth/login') {
+        return _json(200, _loginPayload([
+          _householdEntry('hA', 'Huis A', current: true),
+          _householdEntry('hB', 'Huis B', role: 'MEMBER'),
+        ]));
+      }
+      if (request.method == 'DELETE' && path == '/auth/households/hA') {
+        return http.Response('', 204);
+      }
+      if (request.method == 'POST' && path == '/auth/switch') {
+        switchBody = jsonDecode(request.body) as Map<String, dynamic>;
+        return _json(200, _loginPayload([
+          _householdEntry('hB', 'Huis B', current: true, role: 'MEMBER'),
+        ]));
+      }
+      return _json(404, {'code': 'NOT_FOUND', 'message': 'Niet gevonden.'});
+    });
+    final auth = _buildAuth(client, _freshStore());
+    await tester.pumpWidget(MyApp(auth: auth));
+
+    await tester.enterText(find.byType(TextField).at(0), 'tonyl@voorbeeld.be');
+    await tester.enterText(find.byType(TextField).at(1), 'wachtwoord123');
+    await tester.tap(find.widgetWithText(FilledButton, 'Inloggen'));
+    await tester.pumpAndSettle();
+
+    // OWNER van het actieve huishouden: de verwijderknop staat onder de
+    // huishoudensopties (Kindprofielen, …, Opslaglocaties).
+    await tester.scrollUntilVisible(find.text('Verwijder huishouden'), 300);
+    expect(find.text('Verwijder huishouden'), findsOneWidget);
+
+    // Bevestigingsdialoog → "Verwijderen" (de rode FilledButton).
+    await tester.ensureVisible(find.text('Verwijder huishouden'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(InkWell, 'Verwijder huishouden'));
+    await tester.pumpAndSettle();
+    expect(find.text('Huishouden verwijderen?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Verwijderen'));
+    await tester.pumpAndSettle();
+
+    // DELETE verstuurd, daarna switch naar het eerstvolgende (hB) — en
+    // géén andere switch-calls.
+    expect(calls, contains('DELETE /auth/households/hA'));
+    expect(calls.where((c) => c == 'POST /auth/switch'), hasLength(1));
+    expect(switchBody, {'householdId': 'hB'});
+    expect(
+        find.text(
+            'Huishouden "Huis A" verwijderd. Gewisseld naar "Huis B".'),
+        findsOneWidget);
+
+    // Nieuwe sessie: Huis B actief, maar deze user is er LID → de
+    // OWNER-knop is niet meer zichtbaar.
+    expect(auth.session.currentHousehold?.id, 'hB');
+    expect(find.text('Huis B'), findsWidgets);
+    expect(find.text('Huis A'), findsNothing);
+    expect(find.text('Verwijder huishouden'), findsNothing);
+  });
+
+  testWidgets(
+      'Eén huishouden (OWNER) verwijderen: bevestigen → DELETE → '
+      'setup-scherm (geen actief huishouden, géén switch)', (tester) async {
+    final calls = <String>[];
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      calls.add('${request.method} $path');
+      if (request.method == 'POST' && path == '/auth/login') {
+        return _json(200, _loginPayload([
+          _householdEntry('h1', 'Eenzaam Huishouden', current: true),
+        ]));
+      }
+      if (request.method == 'DELETE' && path == '/auth/households/h1') {
+        return http.Response('', 204);
+      }
+      return _json(404, {'code': 'NOT_FOUND', 'message': 'Niet gevonden.'});
+    });
+    final auth = _buildAuth(client, _freshStore());
+    await tester.pumpWidget(MyApp(auth: auth));
+
+    await tester.enterText(find.byType(TextField).at(0), 'tonyl@voorbeeld.be');
+    await tester.enterText(find.byType(TextField).at(1), 'wachtwoord123');
+    await tester.tap(find.widgetWithText(FilledButton, 'Inloggen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Instellingen'), findsOneWidget);
+
+    await tester.scrollUntilVisible(find.text('Verwijder huishouden'), 300);
+    await tester.ensureVisible(find.text('Verwijder huishouden'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(InkWell, 'Verwijder huishouden'));
+    await tester.pumpAndSettle();
+    expect(find.text('Huishouden verwijderen?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Verwijderen'));
+    await tester.pumpAndSettle();
+
+    // DELETE is verstuurd; zonder resterende huishoudens géén switch
+    // (de sessie is zelf op het lege huishoudenslijst gezet).
+    expect(calls, contains('DELETE /auth/households/h1'));
+    expect(calls, isNot(contains('POST /auth/switch')));
+
+    // Actief huishouden = null → MyApp toont het setup-scherm.
+    expect(auth.session.isLoggedIn, isTrue);
+    expect(auth.session.currentHousehold, isNull);
+    expect(auth.session.result?.households, isEmpty);
+    expect(find.text('Begin met een huishouden'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Lid (niet OWNER) ziet géén verwijderknop onder het actieve huishouden',
+      (tester) async {
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (request.method == 'POST' && path == '/auth/login') {
+        return _json(200, _loginPayload([
+          _householdEntry('h1', 'Huis van Iemand Anders',
+              current: true, role: 'MEMBER'),
+        ]));
+      }
+      return _json(404, {'code': 'NOT_FOUND', 'message': 'Niet gevonden.'});
+    });
+    final auth = _buildAuth(client, _freshStore());
+    await tester.pumpWidget(MyApp(auth: auth));
+
+    await tester.enterText(find.byType(TextField).at(0), 'tonyl@voorbeeld.be');
+    await tester.enterText(find.byType(TextField).at(1), 'wachtwoord123');
+    await tester.tap(find.widgetWithText(FilledButton, 'Inloggen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Instellingen'), findsOneWidget);
+
+    // Het actieve huishouden is wél uitgeklapt (sub-items zichtbaar),
+    // maar de OWNER-actie ontbreekt.
+    await tester.scrollUntilVisible(find.text('Kindprofielen'), 300);
+    expect(find.text('Kindprofielen'), findsOneWidget);
+    expect(find.text('Verwijder huishouden'), findsNothing);
   });
 
   testWidgets('Wachtwoord wijzigen: succes (204) → dialoog sluit + bevestiging',

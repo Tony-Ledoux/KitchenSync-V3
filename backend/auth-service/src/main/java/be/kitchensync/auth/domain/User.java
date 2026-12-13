@@ -48,7 +48,21 @@ public class User {
     @ElementCollection
     @CollectionTable(name = "user_allergens", joinColumns = @JoinColumn(name = "user_id"))
     @OrderColumn(name = "ord")
-    private List<AllergenRef> allergens = new ArrayList<>();
+    @Column(name = "allergen_id", length = 36)
+    private List<String> allergens = new ArrayList<>();
+
+    /**
+     * Te vermijden producten (API.md §3, v0.1.16): product-ids uit de
+     * productcatalogus (recipe-service, §4). Het profiel is huishoudens-onafhankelijk
+     * (geen {@code householdId}) → in de praktijk alleen <b>globale</b>
+     * product-ids; de ids worden ondoorzichtig opgeslagen en nooit
+     * gevalideerd (zelfde conventie als {@link #allergens}).
+     */
+    @ElementCollection
+    @CollectionTable(name = "user_avoid_products", joinColumns = @JoinColumn(name = "user_id"))
+    @OrderColumn(name = "ord")
+    @Column(name = "product_id", length = 36)
+    private List<String> avoidProducts = new ArrayList<>();
 
     @Column(nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
@@ -105,12 +119,21 @@ public class User {
         this.updatedAt = Instant.now();
     }
 
-    public List<AllergenRef> getAllergens() {
+    public List<String> getAllergens() {
         return allergens;
     }
 
-    public void setAllergens(List<AllergenRef> allergens) {
+    public void setAllergens(List<String> allergens) {
         this.allergens = allergens == null ? new ArrayList<>() : new ArrayList<>(allergens);
+        this.updatedAt = Instant.now();
+    }
+
+    public List<String> getAvoidProducts() {
+        return avoidProducts;
+    }
+
+    public void setAvoidProducts(List<String> avoidProducts) {
+        this.avoidProducts = avoidProducts == null ? new ArrayList<>() : new ArrayList<>(avoidProducts);
         this.updatedAt = Instant.now();
     }
 

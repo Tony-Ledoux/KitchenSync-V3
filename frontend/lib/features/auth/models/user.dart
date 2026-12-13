@@ -16,31 +16,10 @@ extension HouseholdRoleX on HouseholdRole {
       };
 }
 
-/// Allergene van een gebruiker (API: `{allergenId?, customText?}` —
-/// `allergenId` verwijst naar de recipe-service masterlist, `customText`
-/// naar een eigen term; minstens één veld is gevuld).
-class Allergen {
-  const Allergen({this.allergenId, this.customText});
-
-  final String? allergenId;
-  final String? customText;
-
-  /// Toonbare naam (eigen term voorkeur, anders de masterlist-id).
-  String get label => (customText ?? allergenId ?? '').trim();
-
-  Map<String, dynamic> toJson() {
-    final json = <String, dynamic>{
-      if (allergenId != null) 'allergenId': allergenId,
-      if (customText != null) 'customText': customText,
-    };
-    return json;
-  }
-
-  factory Allergen.fromJson(Map<String, dynamic> json) => Allergen(
-        allergenId: json['allergenId'] as String?,
-        customText: json['customText'] as String?,
-      );
-}
+/// Allergenen van een gebruiker (API v0.1.14: `allergens: [allergenId]`) —
+/// een lijst met **masterlist-ids** uit de recipe-service
+/// (`GET /recipes/allergens`, EU-14). De toonbare naam haalt de UI uit de
+/// masterlist; "eigen allergieën" (vrije tekst) bestaan niet meer.
 
 /// Een accounthouder (API: `user` uit login/register, `GET /auth/me`).
 class User {
@@ -49,7 +28,8 @@ class User {
     required this.email,
     this.name,
     this.avatarRef,
-    this.allergens = const <Allergen>[],
+    this.allergens = const <String>[],
+    this.avoidProducts = const <String>[],
     this.birthDate,
   });
 
@@ -57,7 +37,13 @@ class User {
   final String email;
   final String? name;
   final String? avatarRef;
-  final List<Allergen> allergens;
+  final List<String> allergens;
+
+  /// Te vermijden producten (API.md §3, v0.1.16): product-ids uit de
+  /// productcatalogus (recipe-service, `GET /recipes/products`). Het
+  /// profiel is huishoudens-onafhankelijk → in de praktijk alleen
+  /// **globale** product-ids; de toonbare naam haalt de UI uit de catalogus.
+  final List<String> avoidProducts;
 
   /// Optionele geboortedatum, ISO `YYYY-MM-DD` (API.md §3); `null` = niet
   /// opgegeven.
@@ -80,7 +66,8 @@ class User {
     String? email,
     String? name,
     String? avatarRef,
-    List<Allergen>? allergens,
+    List<String>? allergens,
+    List<String>? avoidProducts,
     String? birthDate,
   }) {
     return User(
@@ -89,6 +76,7 @@ class User {
       name: name ?? this.name,
       avatarRef: avatarRef ?? this.avatarRef,
       allergens: allergens ?? this.allergens,
+      avoidProducts: avoidProducts ?? this.avoidProducts,
       birthDate: birthDate ?? this.birthDate,
     );
   }
@@ -99,8 +87,10 @@ class User {
         name: json['name'] as String?,
         avatarRef: json['avatarRef'] as String?,
         allergens: (json['allergens'] as List<dynamic>? ?? const [])
-            .whereType<Map<String, dynamic>>()
-            .map(Allergen.fromJson)
+            .whereType<String>()
+            .toList(),
+        avoidProducts: (json['avoidProducts'] as List<dynamic>? ?? const [])
+            .whereType<String>()
             .toList(),
         birthDate: json['birthDate'] as String?,
       );

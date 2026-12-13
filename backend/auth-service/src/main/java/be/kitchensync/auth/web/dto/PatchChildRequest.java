@@ -10,7 +10,7 @@ import java.util.List;
 public record PatchChildRequest(
         String name,
         LocalDate birthDate,
-        List<AllergenDto> allergens,
+        List<String> allergens,
         String scheduleRef
 ) {
 }

@@ -11,10 +11,16 @@ import 'package:frontend/features/auth/models/user.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
 import 'package:frontend/features/auth/widgets/app_avatar.dart';
 import 'package:frontend/features/files/services/file_service.dart';
+import 'package:frontend/features/settings/pages/child_profiles_page.dart';
+import 'package:frontend/features/settings/pages/members_page.dart';
 import 'package:frontend/features/settings/pages/profile_page.dart';
+import 'package:frontend/features/settings/pages/storage_locations_page.dart';
 import 'package:frontend/features/settings/services/allergen_master_service.dart';
+import 'package:frontend/features/settings/services/household_service.dart';
+import 'package:frontend/features/settings/services/product_catalog_service.dart';
 
 import '../widgets/change_password_dialog.dart';
+import '../widgets/create_household_dialog.dart';
 import '../widgets/settings_section.dart';
 import '../widgets/url_dialog.dart';
 
@@ -23,9 +29,14 @@ import '../widgets/url_dialog.dart';
 /// - **Verbinding** (altijd zichtbaar): backend-URL instellen en testen.
 ///   De URL wordt centraal bewaard in [ApiConfig] (de enige plek voor de
 ///   server-URL, conform AGENTS.md).
-/// - Account / Huishouden / Sessie: alleen als er een sessie is
-///   (user + huishoudens komen uit [AuthService.session], endpoints
-///   `docs/API.md` §3).
+/// - Account / Sessie: alleen als er een sessie is (user uit
+///   [AuthService.session], endpoints `docs/API.md` §3).
+/// - **Huishoudens** (een boom per huishouden): het **actieve**
+///   huishouden staat uitgeklapt met de huishoudensspecifieke instellingen
+///   (kindprofielen, uitnodigingen, opslaglocaties — die horen bij het
+///   huishouden, niet bij het account); inactieve huishoudens staan
+///   dichtgeklapt (tik = activeren via `POST /auth/switch`) plus
+///   "Nieuw huishouden aanmaken" (`POST /auth/households`).
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key, required this.auth});
 
@@ -44,15 +55,16 @@ class _SettingsPageState extends State<SettingsPage> {
   String? _checkMessage;
 
   bool _loggingOut = false;
+  bool _deletingHousehold = false;
 
   /// Avatar-opslag (API.md §7): uploaden, ophalen en verwijderen van
   /// avatar-bestanden — zowel hier (afbeelding tonen) als op het
   /// profielscherm (kies- én wijzigflow).
   late final FileService _files = FileService(widget.auth.api);
 
-  void _notYet(String what) {
-    AppSnackbar.showWarning(context, '"$what" komt in een volgend onderdeel.');
-  }
+  /// `DELETE /auth/households/{id}` (API.md §3, OWNER) — cascade-delete
+  /// van het actieve huishouden en al zijn data.
+  late final HouseholdService _households = HouseholdService(widget.auth.api);
 
   Future<void> _editServerUrl() async {
     final saved = await showDialog<bool>(
@@ -96,6 +108,38 @@ class _SettingsPageState extends State<SettingsPage> {
     });
   }
 
+  /// `GET/POST/PATCH/DELETE /auth/households/{id}/children` (API.md §3,
+  /// v0.1.1): kindprofielen van het **actieve** huishouden — het scherm
+  /// zelf werkt met het actieve huishouden uit de sessie (tenant-context
+  /// komt uit de gateway-headers, niet uit de body — AGENTS.md).
+  Future<void> _openChildProfiles() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ChildProfilesPage(auth: widget.auth),
+      ),
+    );
+  }
+
+  /// `…/members` + `…/invitations` (API.md §3, v0.1.1): leden,
+  /// uitnodigingen en owner-management van het **actieve** huishouden.
+  Future<void> _openMembers() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => MembersPage(auth: widget.auth),
+      ),
+    );
+  }
+
+  /// `/stock/locations` (API.md §6, stock-service): de opslaglocaties
+  /// (ijskast, vriezer, kast, …) van het **actieve** huishouden.
+  Future<void> _openStorageLocations() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => StorageLocationsPage(auth: widget.auth),
+      ),
+    );
+  }
+
   /// `PATCH /auth/me` (API.md §3): naam/e-mail/geboortedatum/allergenen wijzigen.
   /// Opent het profielscherm; na "Bewaren" is de sessie bijgewerkt en
   /// herbouwt dit scherm via de [SessionState].
@@ -108,6 +152,7 @@ class _SettingsPageState extends State<SettingsPage> {
           auth: widget.auth,
           user: user,
           allergens: AllergenMasterService(widget.auth.api),
+          products: ProductCatalogService(widget.auth.api),
           files: _files,
         ),
       ),
@@ -173,6 +218,21 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  /// `POST /auth/households` (API.md §3 v0.1.3): nieuw huishouden; retour =
+  /// login-payload met tokens voor het nieuwe huishouden (aanmaker = OWNER).
+  /// De dialoog doet de call en toont API-fouten; na succes is de sessie al
+  /// aangevuld (het nieuwe huishouden is actief) en toont dit scherm dat.
+  Future<void> _createHousehold() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => CreateHouseholdDialog(auth: widget.auth),
+    );
+    if (ok != true || !mounted) return;
+    final current = widget.auth.session.currentHousehold;
+    AppSnackbar.showSuccess(
+        context, 'Huishouden${current == null ? '' : ' "${current.name}"'} aangemaakt — je bent er nu OWNER van.');
+  }
+
   /// `POST /auth/switch` (API.md §3): nieuwe token-pair voor het gekozen
   /// huishouden — de sessie update en de app toont het nieuwe context.
   Future<void> _switchHousehold(Household household) async {
@@ -187,6 +247,82 @@ class _SettingsPageState extends State<SettingsPage> {
     } catch (_) {
       if (!mounted) return;
       AppSnackbar.showError(context, 'Wisselen mislukte. Probeer het opnieuw.');
+    }
+  }
+
+  /// `DELETE /auth/households/{id}` (API.md §3, OWNER): bevestigingsdialoog
+  /// vóór de cascade-delete van het actieve huishouden en al zijn data.
+  Future<void> _confirmDeleteHousehold() async {
+    final active = widget.auth.session.currentHousehold;
+    if (active == null) return;
+    final dialogContext = context;
+    await showDialog<void>(
+      context: dialogContext,
+      builder: (dialogCtx) => AlertDialog(
+        title: const Text('Huishouden verwijderen?'),
+        content: Text(
+            '"${active.name}" en al zijn data (recepten, voorraad, '
+            'kindprofielen, uitnodigingen, …) worden onomkeerbaar '
+            'verwijderd.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(),
+            child: const Text('Annuleren'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(dialogCtx).colorScheme.error,
+            ),
+            onPressed: () {
+              Navigator.of(dialogCtx).pop();
+              _deleteHousehold(active);
+            },
+            child: const Text('Verwijderen'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// De daadwerkelijke delete-flow (na bevestiging):
+  /// 1. `DELETE /auth/households/{id}` (OWNER; cascade, contract §3);
+  /// 2. nog huishoudens over → **eerstvolgende** uit de lijst activeren
+  ///    (`POST /auth/switch` → nieuwe tokens, sessie aangevuld);
+  /// 3. géén huishoudens meer → sessie valt terug op de setup-toestand:
+  ///    actief huishouden = `null` (geen householdId in de context) en
+  ///    [MyApp] toont het setup-scherm (aanmaken / uitnodiging accepteren).
+  Future<void> _deleteHousehold(Household active) async {
+    setState(() => _deletingHousehold = true);
+    try {
+      await _households.deleteHousehold(active.id);
+
+      final remaining = (widget.auth.session.result?.households ?? const [])
+          .where((h) => h.id != active.id)
+          .toList();
+      if (remaining.isNotEmpty) {
+        final next = remaining.first;
+        await widget.auth.switchHousehold(next.id);
+        if (!mounted) return;
+        AppSnackbar.showSuccess(context,
+            'Huishouden "${active.name}" verwijderd. Gewisseld naar "${next.name}".');
+        return;
+      }
+
+      // Geen huishoudens meer: actief huishouden wordt `null`
+      // (setup-sessie; MyApp routeert via SessionState).
+      final user = widget.auth.session.result?.user;
+      if (user != null) {
+        widget.auth.session
+            .apply(LoginResult(user: user, households: const []));
+      }
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _deletingHousehold = false);
+      AppSnackbar.showError(context, 'Verwijderen mislukte: ${e.message}');
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _deletingHousehold = false);
+      AppSnackbar.showError(context, 'Verwijderen mislukte. Probeer het opnieuw.');
     }
   }
 
@@ -292,42 +428,128 @@ class _SettingsPageState extends State<SettingsPage> {
               ],
             ),
 
-          // ── Huishoudens (alleen ingelogd) ─────────────────────────
+          // ── Huishoudens (alleen ingelogd): switch + nieuw aanmaken ──
           if (loggedIn)
             SettingsSection(
               title: 'Huishoudens',
               children: [
                 for (final h in allHouseholds) ...[
-                  SettingsTile(
-                    icon: Icons.home_outlined,
-                    label: h.name,
-                    subtitle: 'Jouw rol: ${h.role.label}',
-                    value: h.isCurrent ? 'actief' : null,
-                    trailing: h.isCurrent
-                        ? const Icon(Icons.check_circle, size: 18)
-                        : null,
-                    onTap: h.isCurrent
-                        ? null
-                        : () => _switchHousehold(h),
-                  ),
-                  const Divider(height: 1, indent: 16),
+                  if (h.isCurrent) ...[
+                    // Boomknoop: actief huishouden (uitgeklapt).
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 12),
+                      child: Row(
+                        children: [
+                          Icon(Icons.home,
+                              size: 22, color: theme.colorScheme.primary),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  h.name,
+                                  style: theme.textTheme.bodyMedium
+                                      ?.copyWith(fontWeight: FontWeight.w600),
+                                ),
+                                const SizedBox(height: 1),
+                                Text(
+                                  'Jouw rol: ${h.role.label} · actief',
+                                  style: theme.textTheme.bodySmall,
+                                ),
+                              ],
+                            ),
+                          ),
+                          const Icon(Icons.expand_more, size: 18),
+                        ],
+                      ),
+                    ),
+                    const Divider(height: 1, indent: 16),
+                    // Sub-items — alleen onder het actieve huishouden.
+                    Padding(
+                      padding: const EdgeInsets.only(left: 28),
+                      child: SettingsTile(
+                        icon: Icons.cake_outlined,
+                        label: 'Kindprofielen',
+                        subtitle:
+                            'Profielen zonder login, voor aanwezigheid en allergenen',
+                        onTap: _openChildProfiles,
+                      ),
+                    ),
+                    const Divider(height: 1, indent: 16),
+                    Padding(
+                      padding: const EdgeInsets.only(left: 28),
+                      child: SettingsTile(
+                        icon: Icons.groups_outlined,
+                        label: 'Uitnodigingen',
+                        subtitle: 'Leden uitnodigen, rollen en verwijderen',
+                        onTap: _openMembers,
+                      ),
+                    ),
+                    const Divider(height: 1, indent: 16),
+                    Padding(
+                      padding: const EdgeInsets.only(left: 28),
+                      child: SettingsTile(
+                        icon: Icons.inventory_2_outlined,
+                        label: 'Opslaglocaties',
+                        subtitle: 'IJskast, vriezer, kasten, …',
+                        onTap: _openStorageLocations,
+                      ),
+                    ),
+                    if (h.role == HouseholdRole.owner) ...[
+                      // Verwijderen = OWNER-actie (API.md §3: `DELETE
+                      // /auth/households/{id}`, cascade) — liddes zien de
+                      // knop niet.
+                      const Divider(height: 1, indent: 16),
+                      Padding(
+                        padding: const EdgeInsets.only(left: 28),
+                        child: SettingsTile(
+                          icon: Icons.delete_sweep_outlined,
+                          label: 'Verwijder huishouden',
+                          subtitle: _deletingHousehold
+                              ? 'Wordt verwijderd…'
+                              : 'Huishouden en al zijn data onomkeerbaar verwijderen',
+                          danger: true,
+                          trailing: _deletingHousehold
+                              ? const SizedBox.square(
+                                  dimension: 18,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : null,
+                          onTap: _deletingHousehold
+                              ? null
+                              : _confirmDeleteHousehold,
+                        ),
+                      ),
+                      const Divider(height: 1, indent: 16),
+                    ],
+                  ] else ...[
+                    // Boomknoop: inactief huishouden (dichtgeklapt —
+                    // tik = activeren via `POST /auth/switch`).
+                    SettingsTile(
+                      icon: Icons.home_outlined,
+                      label: h.name,
+                      subtitle:
+                          'Jouw rol: ${h.role.label} — tik om te activeren',
+                      onTap: () => _switchHousehold(h),
+                    ),
+                    const Divider(height: 1, indent: 16),
+                  ],
                 ],
                 SettingsTile(
-                  icon: Icons.groups_outlined,
-                  label: 'Leden beheren',
-                  subtitle: 'Uitnodigen, rollen en verwijderen',
-                  onTap: () => _notYet('Leden beheren'),
-                ),
-                const Divider(height: 1, indent: 16),
-                SettingsTile(
-                  icon: Icons.cake_outlined,
-                  label: 'Kindprofielen',
-                  subtitle: 'Profielen zonder login, voor aanwezigheid en allergenen',
-                  onTap: () => _notYet('Kindprofielen'),
+                  icon: Icons.add_home_outlined,
+                  label: 'Nieuw huishouden aanmaken',
+                  subtitle: 'Aanmaker wordt OWNER — je wisselt er direct naar over',
+                  onTap: _createHousehold,
                 ),
               ],
             ),
 
+          // Huishoudenspecifieke settings: kindprofielen en uitnodigingen
+          // horen bij het huishouden (API.md §3: `/auth/households/{id}/…`),
+          // niet bij het account — dus in een eigen sectie, gekoppeld aan
+          // het actieve huishouden.
           // ── Voorkeuren ────────────────────────────────────────────
           SettingsSection(
             title: 'Voorkeuren',

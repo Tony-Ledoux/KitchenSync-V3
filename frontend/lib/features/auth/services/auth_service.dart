@@ -229,12 +229,18 @@ class AuthService {
   ///   `''` (leeg) = avatar wissen; `null` = ongewijzigd (zelfde
   ///   tri-state-conventie als [name]).
   /// - [allergens]: `null` = ongewijzigd; `[]` = alle allergenen wissen.
+  ///   Lijst met **masterlist-ids** (API v0.1.14; `GET /recipes/allergens`).
+  /// - [avoidProducts]: `null` = ongewijzigd; `[]` = alle te-avoid-producten
+  ///   wissen. Lijst met **product-ids** uit de catalogus (API v0.1.16;
+  ///   `GET /recipes/products`) — in de praktijk alleen globale ids (het
+  ///   profiel kent geen huishouden).
   /// - [birthDate]: ISO `YYYY-MM-DD`; `null` = ongewijzigd, `''` = wissen
   ///   (zelfde tri-state-conventie als [name]).
   Future<User> patchMe({
     String? name,
     String? avatarRef,
-    List<Allergen>? allergens,
+    List<String>? allergens,
+    List<String>? avoidProducts,
     String? birthDate,
   }) async {
     // Null-aware elements: `null`-waarden worden uit de body gelaten
@@ -243,7 +249,9 @@ class AuthService {
       'name': ?name,
       'avatarRef': ?avatarRef,
       if (allergens != null)
-        'allergens': allergens.map((a) => a.toJson()).toList(),
+        'allergens': List<String>.of(allergens),
+      if (avoidProducts != null)
+        'avoidProducts': List<String>.of(avoidProducts),
       'birthDate': ?birthDate,
     };
     final json =

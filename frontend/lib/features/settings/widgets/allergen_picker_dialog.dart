@@ -2,14 +2,14 @@ import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
 import 'package:frontend/core/widgets/app_text_field.dart';
-import 'package:frontend/features/auth/models/user.dart';
 import 'package:frontend/features/settings/models/allergen_master.dart';
 import 'package:frontend/features/settings/services/allergen_master_service.dart';
 import 'package:frontend/features/settings/widgets/allergen_icon.dart';
 
-/// Allergeen-kiesdialoog (API.md §4 + §3) als **bottom sheet**: kiest uit de
-/// **masterlist** (EU-14, met voorbeelden als **subtitle** onder de naam) of
-/// voegt een **eigen allergie** (vrije tekst) toe.
+/// Allergeen-kiesdialoog (API.md §4, v0.1.14) als **bottom sheet**: kiest
+/// uit de **masterlist** (EU-14, met voorbeelden als **subtitle** onder de
+/// naam). Allergenen zijn alleen nog **masterlist-ids** — het
+/// vrij-tekstveld "eigen allergie" bestaat niet meer.
 ///
 /// Bottom sheet (niet AlertDialog) die **meeschuift met de virtual
 /// keyboard** op Android: de sheet staat een `viewInsets.bottom`-padding
@@ -24,12 +24,8 @@ import 'package:frontend/features/settings/widgets/allergen_icon.dart';
 ///
 /// Selecteren én **deselecteren** kan hier: een item aanklikken toogledt
 /// het (ook items die al in het profiel staan). Retourneert de
-/// **volledige nieuwe selectie** (`List<Allergen>?`); `null` = gesloten
-/// zonder wijzigingen ("Annuleren").
-///
-/// Eigen allergieën (customText) uit het profiel staan bovenaan de lijst
-/// (sectie "Mijn eigen allergieën") en kunnen daar eveneens afgehaakt
-/// worden; verwijderen kan ook via de chips op het profielscherm (X).
+/// **volledige nieuwe selectie** (`List<String>?` = allergen-ids);
+/// `null` = gesloten zonder wijzigingen ("Annuleren").
 class AllergenPickerDialog extends StatefulWidget {
   const AllergenPickerDialog({
     super.key,
@@ -40,9 +36,10 @@ class AllergenPickerDialog extends StatefulWidget {
   /// Bron van de masterlist (`GET /recipes/allergens`).
   final AllergenMasterService service;
 
-  /// De huidige selectie van het profiel. De dialoog begint ermee en
-  /// retourneert de volledige (mogelijk gewijzigde) selectie.
-  final List<Allergen> selected;
+  /// De huidige selectie van het profiel (masterlist-ids). De dialoog
+  /// begint ermee en retourneert de volledige (mogelijk gewijzigde)
+  /// selectie.
+  final List<String> selected;
 
   @override
   State<AllergenPickerDialog> createState() => _AllergenPickerDialogState();
@@ -50,29 +47,20 @@ class AllergenPickerDialog extends StatefulWidget {
 
 class _AllergenPickerDialogState extends State<AllergenPickerDialog> {
   final TextEditingController _search = TextEditingController();
-  final TextEditingController _custom = TextEditingController();
 
   List<AllergenMaster>? _master;
   Object? _loadError;
   bool _loading = true;
 
-  /// Werkselectie: begint bij [widget.selected], toogledt per tap.
-  late final List<Allergen> _selection = List.of(widget.selected);
+  /// Werkselectie (allergen-ids): begint bij [widget.selected], toogledt
+  /// per tap.
+  late final List<String> _selection = List.of(widget.selected);
 
-  /// Eigen allergieën die als rij in de lijst getoond worden: die uit het
-  /// profiel, plus alles wat tijdens deze dialoog toegevoegd is.
-  late final List<Allergen> _customs = widget.selected
-      .where((a) => a.customText != null)
-      .toList();
-
-  String? _customError;
-
-  /// Keys van de werkselectie (toggle-toestand + "Klaar"-bepaling).
-  Set<String> get _selectionKeys => _selection.map(AllergenKey.key).toSet();
+  Set<String> get _selectionKeys => _selection.toSet();
 
   bool get _changed {
     final now = _selectionKeys;
-    final then = widget.selected.map(AllergenKey.key).toSet();
+    final then = widget.selected.toSet();
     return now.length != then.length || now.difference(then).isNotEmpty;
   }
 
@@ -85,7 +73,6 @@ class _AllergenPickerDialogState extends State<AllergenPickerDialog> {
   @override
   void dispose() {
     _search.dispose();
-    _custom.dispose();
     super.dispose();
   }
 
@@ -107,51 +94,14 @@ class _AllergenPickerDialogState extends State<AllergenPickerDialog> {
   }
 
   /// Toggle: item uit het profiel aanklikken haalt het uit de selectie,
-  /// afvinken voegt het toe (geldt voor masterlist- én eigen allergieën).
-  void _toggle(Allergen a) {
-    final key = AllergenKey.key(a);
+  /// afvinken voegt het toe.
+  void _toggle(String id) {
     setState(() {
-      if (_selectionKeys.contains(key)) {
-        _selection.removeWhere((x) => AllergenKey.key(x) == key);
+      if (_selectionKeys.contains(id)) {
+        _selection.removeWhere((x) => x == id);
       } else {
-        _selection.add(a);
+        _selection.add(id);
       }
-    });
-  }
-
-  void _addCustom() {
-    final text = _custom.text.trim();
-    if (text.isEmpty) {
-      setState(
-        () => _customError = 'Vul een naam in, bijv. "Lactose" of "Kip".',
-      );
-      return;
-    }
-    final candidate = Allergen(customText: text);
-    // Al bekend (in het profiel of al toegevoegd): géén duplicaat maken —
-    // herselecteer de bestaande rij (case-insensitief op de customText).
-    String? knownKey;
-    for (final a in _customs) {
-      if (AllergenKey.key(a) == AllergenKey.key(candidate)) {
-        knownKey = AllergenKey.key(a);
-        break;
-      }
-    }
-    if (knownKey != null) {
-      setState(() {
-        if (!_selectionKeys.contains(knownKey)) {
-          _selection.add(candidate);
-        }
-        _custom.clear();
-        _customError = null;
-      });
-      return;
-    }
-    setState(() {
-      _selection.add(candidate);
-      _customs.add(candidate);
-      _custom.clear();
-      _customError = null;
     });
   }
 
@@ -161,53 +111,26 @@ class _AllergenPickerDialogState extends State<AllergenPickerDialog> {
     final master = _master ?? const <AllergenMaster>[];
     final query = _search.text.trim().toLowerCase();
 
-    /// Zoeken filtert zowel de eigen allergieën als de masterlist.
-    final customRows = query.isEmpty
-        ? _customs
-        : _customs
-              .where((a) => (a.customText ?? '').toLowerCase().contains(query))
-              .toList();
+    /// Zoeken filtert de masterlist op naam.
     final masterRows = query.isEmpty
         ? master
         : master.where((e) => e.name.toLowerCase().contains(query)).toList();
 
-    /// Rijen voor de kieslijst: eerst de eigen allergieën (indien aanwezig),
-    /// dan de EU-14 masterlist.
+    /// Rijen voor de kieslijst: de EU-14 masterlist.
     final rows = <Widget>[];
-    if (customRows.isNotEmpty) {
-      rows.add(_sectionHeader(context, 'Mijn eigen allergieën'));
-      for (final a in customRows) {
-        final selected = _selectionKeys.contains(AllergenKey.key(a));
-        rows.add(
-          _pickerRow(
-            context,
-            title: a.label,
-            allergen: a,
-            selected: selected,
-            onTap: () => _toggle(a),
-          ),
-        );
-      }
-    }
-    if (masterRows.isNotEmpty) {
-      if (rows.isNotEmpty) {
-        rows.add(_sectionHeader(context, 'Standaardlijst (EU-14)'));
-      }
-      for (final entry in masterRows) {
-        final selected = _selectionKeys.contains(
-          AllergenKey.key(Allergen(allergenId: entry.id)),
-        );
-        rows.add(
-          _pickerRow(
-            context,
-            title: entry.name,
-            subtitle: entry.examples.isEmpty ? null : entry.examples.join(', '),
-            allergen: Allergen(allergenId: entry.id),
-            selected: selected,
-            onTap: () => _toggle(Allergen(allergenId: entry.id)),
-          ),
-        );
-      }
+    for (final entry in masterRows) {
+      final selected = _selectionKeys.contains(entry.id);
+      rows.add(
+        _pickerRow(
+          context,
+          title: entry.name,
+          subtitle:
+              entry.examples.isEmpty ? null : entry.examples.join(', '),
+          slug: entry.id,
+          selected: selected,
+          onTap: () => _toggle(entry.id),
+        ),
+      );
     }
 
     /// Keyboard-hoogte: in edge-to-edge (Android 15+, Flutter-forced)
@@ -294,36 +217,6 @@ class _AllergenPickerDialogState extends State<AllergenPickerDialog> {
                     : ListView(children: rows),
               ),
               const SizedBox(height: 12),
-              Text(
-                'Niet in de lijst? Voeg een eigen allergie toe:',
-                style: theme.textTheme.bodySmall,
-              ),
-              const SizedBox(height: 4),
-              Row(
-                children: [
-                  Expanded(
-                    child: AppTextField(
-                      controller: _custom,
-                      label: 'Eigen allergie',
-                      error: _customError,
-                      hint: 'Bijv. Lactose-intolerantie',
-                      onSubmitted: (_) => _addCustom(),
-                      onChanged: (_) {
-                        if (_customError != null) {
-                          setState(() => _customError = null);
-                        }
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton.tonalIcon(
-                    onPressed: _addCustom,
-                    icon: const Icon(Icons.add),
-                    label: const Text('Toevoegen'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
@@ -354,25 +247,13 @@ class _AllergenPickerDialogState extends State<AllergenPickerDialog> {
     return 'De allergenlijst kon niet geladen worden.';
   }
 
-  /// Sectiekop in de kieslijst (eigen allergieën / standaardlijst).
-  Widget _sectionHeader(BuildContext context, String text) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
-    child: Text(
-      text,
-      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-        color: Theme.of(context).colorScheme.outline,
-        fontWeight: FontWeight.w600,
-      ),
-    ),
-  );
-
   /// Een kiesbare rij: pictogram links (EU-14-emoji of fallback), naam
   /// (+ optionele voorbeeld-subtitle), selectietoestand rechts.
   Widget _pickerRow(
     BuildContext context, {
     required String title,
     String? subtitle,
-    required Allergen allergen,
+    required String slug,
     required bool selected,
     required VoidCallback onTap,
   }) {
@@ -381,8 +262,8 @@ class _AllergenPickerDialogState extends State<AllergenPickerDialog> {
       dense: true,
       title: Text(title),
       subtitle: subtitle == null ? null : Text(subtitle),
-      // Pictogram per EU-14-slug; eigen allergie → fallback-icoon.
-      leading: AllergenIcon(allergen: allergen, size: 20),
+      // Pictogram per EU-14-slug; onbekende slug → fallback-icoon.
+      leading: AllergenIcon(slug: slug, size: 20),
       trailing: Icon(
         selected ? Icons.check_circle : Icons.circle_outlined,
         size: 20,
@@ -391,13 +272,4 @@ class _AllergenPickerDialogState extends State<AllergenPickerDialog> {
       onTap: onTap,
     );
   }
-}
-
-/// Unieke key per allergen-referentie: masterlist-items op [Allergen.allergenId],
-/// eigen allergieën op de (ge-trimmede) [Allergen.customText].
-class AllergenKey {
-  const AllergenKey._();
-
-  static String key(Allergen a) =>
-      a.allergenId ?? 'custom:${a.customText?.trim().toLowerCase() ?? ''}';
 }

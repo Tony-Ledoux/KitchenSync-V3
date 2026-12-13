@@ -1690,6 +1690,61 @@ endpoint-impact → géén changelog-bump).
 
 ---
 
+## Feature 27 (stap 1) — "Eigen allergieën" (vrije tekst) verwijderen (2026-12-13)
+
+**AI (OpenCode/Qwen):**
+- Contract (API.md **v0.1.14** + changelog): `allergens` is overal een
+  eenvoudige **lijst met masterlist-ids** (`["gluten", "sesam"]`) i.p.v.
+  `[{allergenId?, customText?}]` — `GET`/`PATCH /auth/me`,
+  `GET /auth/households/{id}/members` + kindprofielen, én
+  `POST /ai/generate-recipe` (`avoidAllergens: [allergenId]`).
+  `null` = ongewijzigd, `[]` = wissen (ongewijzigd).
+- auth-service: `AllergenDto` + `AllergenRef` **verwijderd**;
+  `User`/`ChildProfile` houden `List<String>` allergens op dezelfde
+  collection-tabellen (`user_allergens`/`child_allergens`, kolom
+  `allergen_id` — de `custom_text`-kolom blijft in de DB staan,
+  nullable en ongemapt; Hibernate `ddl-auto: update` dropt kolommen
+  niet). Nieuw statiek `AuthService.normalizeAllergens`
+  (trim/blank-filter) voor **schrijven** én voor **lezen** — oude
+  rijen met `allergen_id = NULL` (custom-tekst-époque) lekken dus géén
+  null in de API. Let op: de lazy JPA-collectie moet **binnen** de
+  transactie gekopieerd worden (`List.copyOf`) — de eerste
+  testrun gaf 31 fales via `LazyInitializationException` bij de
+  JSON-serialisatie (vóór: de per-element-mapping forceerde het
+  laden; nu: expliciete kopie).
+- Frontend: `user.dart` — `Allergen`-klasse weg, `User.allergens` =
+  `List<String>`; `auth_service.patchMe(allergens: List<String>?)`
+  stuurt de lijst rechtstreeks. `allergen_picker_dialog.dart`:
+  vrij-tekstveld, `_addCustom` en de sectie "Mijn eigen allergieën"
+  weg — masterlist alleen, `selected`/return = `List<String>`.
+  `allergen_icon.dart`: `Allergen`-parameter → `slug` (String) +
+  statiek `emojiFor(slug)`. `profile_page.dart`: chips tonen de
+  **naam uit de masterlist** (id → naam, best-effort ophalen bij
+  `initState`; bij faal de slug zelf) en verwijderen per id.
+- Tests: auth-service integratietests op id-lijsten
+  (`["gluten","melk"]`, `["noten"]`); `allergen_icon_test.dart`,
+  `api_client_test.dart` + `profile_page_test.dart` op het nieuwe
+  model omgeschreven. Testdata `['gluten','ei']`: 'ei' staat wél in
+  de (test-)masterlist maar níét in de `AllergenIcon`-emoji-kaart →
+  dékt nog steeds de fallback-icoon-pas. Avatar-mockgateway dient nu
+  ook `GET /recipes/allergens` (de pagina haalt die bij het openen op
+  voor de chip-namen) en de "géén calls"-asserties worden
+  "enige call = die ene masterlist-ophaling".
+
+**Mens:**
+- Beslissing (Feature 27): eerst de "eigen allergie" vrije tekst
+  **verwijderen**, en pas daarna de "te vermijden
+  producten"-picker (product-ids) bouwen — architectuur
+  (catalogus stock→recipe verhuizen) eerst bespreken vóór het
+  bouwen (ei-voor-kus-problemen).
+
+**Status:** auth-service `mvn verify` **80/80 groen** (unit +
+integratie, Testcontainers/Postgres). `flutter analyze`: **geen
+issues**; `flutter test`: **108/108 groen**. API.md **v0.1.14** +
+changelog.
+
+---
+
 ## Feature 27 (gepland) — 'Te vermijden producten' op profiel + productcatalogus verhuizen (2026-12-13)
 
 **Nog niet gebouwd** — alleen de ontwerpbeslissingen (mens) zijn vastgelegd;
@@ -1711,7 +1766,353 @@ bouwsessie:
   `GET /recipes/catalog` bestaat al = receptcatalogus), migratie van
   bestaande `customText`-allergenen, verificatie van `catalogItemId`
   in stock-service via recipe-service.
+  (→ opgelost in de bouwsessies: zie de stap-2-entry hieronder; de
+  beslissing "stock-service spreekt recipe-service aan" is **omgekeerd**
+  geworden: géén cross-service client, zie daar.)
 
-**Status:** `flutter analyze`: **geen issues**. `flutter test`:
-**109/109 groen**. API-contract ongewijzigd (frontendeer-UX-fix, géén
-endpoint-impact → géén changelog-bump).
+---
+
+## Feature 27 (stap 2) — Productcatalogus: stock → recipe-service + foto-seed (API v0.1.15) (2026-12-13)
+
+**AI (OpenCode/Qwen):**
+- **Contract (`docs/API.md` v0.1.14 → v0.1.15 + changelog):** §4 krijgt
+  de modellen `Product` + `ProductCategory` (30 producten / 10 categorieën
+  ge-seed; `unit` + verpakkingsvarianten `units[]`; EU-14-`allergens`;
+  `photoRef`; `storage = {preferred, closed{locatie: "EXP"|ISO-duur},
+  open?{locatie: ISO-duur}}` als **voorstel** voor de vervaldatum —
+  afwezig = "mag hier niet", `open` = na openen, fabrieksverval blijft
+  de bovenlimiet) en 6 endpoints: `GET`/`POST /recipes/products`,
+  `GET`/`PATCH`/`DELETE /recipes/products/{id}`,
+  `GET /recipes/product-categories`. §6 verliest model `CatalogItem` +
+  `GET /stock/catalog`; alle catalogus-verwijzingen (recept-ingredienten,
+  boodschappen, voorraad, AI) heten nu `productId` (vóór: `catalogItemId`).
+  §7: ge-seedde tegels op `public/catalog/{slug}.png`.
+- **recipe-service (MongoDB):**
+  - Domein: `Product` (± `UnitOption`, `StorageRules{preferred, closed,
+    open?}`), `Category`, enum `LocationType`
+    (`KAST|IJSKAST|DIEPVRIEZER|ANDER` — zelfde waarden als §6
+    `StorageLocation.type`).
+  - Seed: `ProductCatalog` (canonieke 30×10 data; **deterministische
+    UUIDv3** per slug `kitchensync:product:{slug}` /
+    `kitchensync:category:{slug}` — stabiel over omgevingen, tegenover
+    UUIDv4 voor huishoud-producten), `ProductSeed` (idempotente
+    ApplicationRunner, alleen ontbrekende items).
+  - `ProductService`: lijst = globale + eigen huishouden (soft-gedelete
+    uitgesloten), filters `search` (naam, case-insensitief,
+    `Pattern.quote`d) + `category`; tenancy uitsluitend uit de
+    gateway-headers; andermans/globaal-bij-schrijven = `404` (anti-lek);
+    `DELETE` = soft-delete (`deletedAt`); de **enige** schrijf-validatie
+    = `category` bestaat in de lokale masterlist (andere product-ids
+    worden nergens gevalideerd — ondoorzichtig, zelfde conventie als
+    allergenen). `CategoryService` + `GET /recipes/product-categories`.
+  - DTOs (`ProductDto` i.d.v. `global`/`deleted` booleanen i.p.v.
+    ruwe `householdId`-afleiding), controllers,
+    `ApiExceptionHandler` (401 bij ontbrekende `X-User-Id`, bestond al
+    voor de allergens).
+  - Bugfix in `ProductService.baseCriteria`: `Criteria().and(...)` →
+    canonieke `Criteria.where(...)`-ketting; `List.of(null, hh)` →
+    `Arrays.asList(null, hh)` (`List.of` verbiedt null-elementen —
+    NPE in productie-lijsting).
+  - Tests: `ProductCatalogTest` (unit: 30 producten, 10 categorieën,
+    EU-14-slug-geldigheid, `LocationType`-geldigheid, `EXP`/ISO-8601
+    (ook `PT24H`), deterministische + unieke ids) +
+    `ProductsIntegrationTest` (14, Testcontainers/MongoDB 8: seed,
+    filters, paginatie, CRUD, tenancy-404s, globaal PATCH/DELETE → 404,
+    soft-delete + `deleted:true`, 401 zonder headers, onbekende
+    categorie → 400). Testisolatie: `@BeforeEach` wisst alle
+    huishoud-producten (JUnit garandeert géén testvolgorde →
+    `seeds30GlobalProducts`' exacte telling anders verontreinigd).
+- **file-service (foto-seed):**
+  - `seed/PngGenerator` (AWT, headless): deterministische 256×256
+    PNG-tegel met label + kleur.
+  - `seed/CatalogPhotos`: de 30 slugs/labels — **bewust gedupliceerd**
+    uit recipe-service (loslopende microservices, géén gedeelde module;
+    sync-vastgelegd in de javadocs + tests aan beide kanten).
+  - `seed/CatalogPhotoSeed`: idempotente ApplicationRunner, `put` op
+    `public/catalog/{slug}.png` (exact de `photoRef` die §4 opslaat);
+    **gated** via `kitchensync.catalog.photos.seed` (dev-default `true`
+    in `application.yml`; `FileApiIntegrationTest` zet `false` — die
+    assert een exacte key-telling). Robuust: een onbereikbare S3
+    crasht de opstart níet (per-key try/catch + samenvatting-log,
+    zelfde houding als `S3Config.ensureBucket`).
+  - Tests: `CatalogPhotosTest` (30 unieke slugs, labels, deterministische
+    kleuren), `PngGeneratorTest` (geldige 256×256 PNG via ImageIO),
+    `CatalogPhotoSeedTest` (exact 30 keys + content-type + leesbare
+    PNG; idempotentie; falen op 1 key laat de 29 anderen slagen).
+
+**Mens:**
+- Beslissing: **`avoidProducts` in profielen = alleen globale
+  producten** — een profiel overspant meerdere huishoudens en kent géén
+  `householdId`; huishoud-producten blijven voor voorraad/recepten/AI,
+  niet voor de profiel-picker.
+- Beslissing (omkeer t.o.v. het plan): stock-service spreekt recipe-service
+  **niet** aan — de catalogus is domeindata (recipe-service is dé
+  referentieservice: allergenen + producten + categorieën);
+  stock/planning/ai/frontend wijzen erop, géén cross-service-validatie
+  ergens.
+- Wens: producten seeded met **EU-14-allergenen** waar van toepassing,
+  **categorieën als masterlist** voor snelle filtering in de app,
+  eigen producten per huishouden (globale = onwijzigbaar, eigen =
+  edit/delete), ±30 Nederlandse producten met test-foto's (placeholder
+  mag) en **opslagsuggesties** (bv. vlees: kast 30 min, koelkast 3
+  dagen, diepvries 3 maanden) als UI-voorstel voor de vervaldatum.
+- Goedkeuring: eenheden-model (`unit` + `units[]` met conversie) en
+  storage-model (`preferred`/`closed`/`open`, `EXP` + ISO-duren)
+  inclusief "ontdooien/herinvriezen hoort in stock, niet in de
+  masterdata".
+
+**Status:** recipe-service `mvn verify` **31/31 groen** (incl. 14
+integratie, Testcontainers/MongoDB). file-service `mvn verify`
+**47/47 groen** (9 nieuwe seed-tests; 22 bestaande API-tests ongewijzigd
+groen met de seed uit). API.md **v0.1.15** + changelog. Stap 3 volgt:
+`avoidProducts` in auth-profielen + de 2e picker op de profielpagina
++ consumptie in ai-service/planning.
+
+## Feature 27 (stap 3) — "Te vermijden producten": profielveld + picker (API v0.1.16) (2026-12-13)
+
+**AI (OpenCode/Qwen):**
+- **Contract (`docs/API.md` v0.1.15 → v0.1.16 + changelog):** §3
+  `GET/PATCH /auth/me` krijgt `avoidProducts: [productId]` (**globale**
+  catalogus-ids, ondoorzichtig bewaard, tri-state `null` = ongewijzigd /
+  `[]` = wissen — zelfde conventie als `allergens`); §4
+  `GET /recipes/products` krijgt `scope=global|household` (onbekend →
+  `400 VALIDATION_ERROR`) zodat de pagina-aantallen correct blijven voor
+  een scoped picker.
+- **auth-service (Postgres):** `User`/`UserResponse`/`PatchMeRequest`
+  extended met `avoidProducts`; element collection `user_avoid_products`
+  (spiegel van `user_allergens`); `normalizeAllergens` → `normalizeIdList`
+  (nu voor beide lijsten); `AuthService.patchMe` tri-state:
+  `null`/ontbrend = ongewijzigd, `[]` = wissen, ids ondoorzichtig
+  (géén validatie tegen recipe-service). Test:
+  `patchMeSetsClearsAndNormalizesAvoidProducts`
+  (`AuthFlowIntegrationTest`).
+- **recipe-service (MongoDB):** `ProductsController.list` +
+  `ProductService.list` accepteren + valideren `scope`
+  (`applyScope`: `global` → `householdId == null`, `household` →
+  `householdId == header` (zonder header = leeg, géén fout)); nieuw
+  test `scopeGlobalAndHouseholdFilterCleanly`
+  (`ProductsIntegrationTest`).
+- **Frontend (Flutter):**
+  - Nieuw: `settings/models/product.dart` (`Product`, `ProductCategory`,
+    `ProductPage`), `settings/services/product_catalog_service.dart`
+    (`listGlobalProducts` met `scope=global` + `search`/`category`/
+    `page`/`size`, gecachte `listCategories`, best-effort
+    `productNameFor(id)`), `settings/widgets/product_picker_sheet.dart` —
+    bottom-sheet picker met **server-side zoek** (debounce 350 ms),
+    **paginatie** (scrollen laadt volgende pagina via scroll-listener +
+    `_canLoadMore`, request-id token om stale pages te discarden),
+    categoriefilters (FilterChips), keyboard-veilige hoogte (zelfde
+    benadering als de allergen-picker), "Klaar" alleen bij wijziging,
+    footer met selectie-aantal + `totalElements`.
+  - `profile_page.dart`: nieuw gedeelte "Te vermijden producten" onder
+    Allergieën (chips met naam-uit-catalogus, fallback = ruwe id, chip
+    verwijderen, "Producten beheren" opent de sheet); `_avoidProductsChanged`
+    in de diff; save stuurt `avoidProducts` alleen bij wijziging.
+  - `auth_service.dart`: `patchMe(avoidProducts: ...)` param toegevoegd.
+  - Tests: 4 nieuwe in `profile_page_test.dart` (server-side zoek vindt
+    ook producten op latere pagina's; scrollen laadt volgende pagina;
+    chip verwijderen → save stuurt lege lijst; picker toont alleen
+    globale producten). Testinfra-fix (root cause van 18 failures):
+    `_mockGateway`/`_avatarClient` leveren nu een **handler-functie**
+    (`Future<http.Response> Function(http.Request)`) in plaats van een
+    `MockClient` — een geneste `client.send(request)` in de
+    gateway-wrapper gooide een StateError (request mag maar één keer
+    `finalize()`) die ProfilePage als load-failure slokte; `_openProfile`
+    en `openProfileDirect` wrappen de handler elk in één eigen
+    `MockClient`.
+
+**Mens:**
+- Beslissing (stap 3-scope): **alleen volwassenenprofiel**
+  (`GET/PATCH /auth/me`, `User` model) — kindprofielen
+  (`ChildProfile`/`MemberDto`) bewust uitgesteld; die krijgen het veld
+  later.
+- Wens: de picker **moet** server-side zoeken + pagineren
+  ("de filter moet over áls zoeken, dus ook over degene die nog niet in
+  de lijst staan") — géén client-side gefilterde snapshot.
+- Beslissing: `avoidProducts` = **globale producten alleen** (stap 2),
+  opnieuw bevestigd als picker-scope (`scope=global` in de request).
+
+**Status:** auth-service `mvn verify` **81/81 groen** (incl. nieuwe
+integratie-test). recipe-service `mvn verify` **32/32 groen** (incl.
+`scopeGlobalAndHouseholdFilterCleanly`). Frontend `flutter analyze`
+schoon + **112/112 tests groen** (incl. de 4 nieuwe). API.md
+**v0.1.16** + changelog. Volgt: `avoidProducts` in
+`POST /ai/generate-recipe` (stap 4) + kindprofielen.
+
+## Feature 28 — Settings-page restructuur: huishoudens + "Actief huishouden" (2026-12-13)
+
+**AI (OpenCode/Qwen):**
+- **Frontend (Flutter):** `settings_page.dart` herstructureerd op
+  domeingrens: huishoudenspecifiek (kindprofielen, uitnodigingen) hoort
+  bij het huishouden, niet bij het account.
+  - Sectie **"Huishoudens"** = de switch (bestaande huishoudenslijst met
+    `POST /auth/switch`) + nieuwe werkende tile **"Nieuw huishouden
+    aanmaken"** → `POST /auth/households` (bestaande
+    `AuthService.createHousehold`, retour = login-payload, nieuwe
+    huishouden direct actief).
+  - Nieuwe sectie **"Actief huishouden · \<naam\>"** (alleen als er een
+    actieve sessie is) met de huishoudenspecifieke tiles **Kindprofielen**
+    en **Leden & uitnodigingen** (nog "komt later"-stubs; de API's bestaan
+    reeds: API.md §3 `/auth/households/{id}/children` + `…/invitations`).
+- **Nieuw widget:** `settings/widgets/create_household_dialog.dart` —
+  naamveld + lokale validatie (leeg → "Geef het huishouden een naam."),
+  API-fout in de dialoog (zelfde patroon als `ChangePasswordDialog`),
+  success-flow: dialoog sluit + pagina toont snackbar met de naam van het
+  nieuwe huishouden.
+- `settings_page.dart`: `_createHousehold()` (dialoog → snackbar),
+  `currentHousehold` in build, doc-comment bijgewerkt.
+- Tests: 2 nieuwe widget-tests in `widget_test.dart` (aanmaken →
+  `POST /auth/households` body `{name}` + nieuw huishouden actief +
+  snackbar; lege naam → validatiefout, géén call) + asserties op de
+  nieuwe sectiestructuur ("Actief huishouden · …", Kindprofielen,
+  Leden & uitnodigingen).
+
+**Mens:**
+- Wens/beslissing (na review van de settings-page): kindprofielen en
+  uitnodigingen zijn **per huishouden** → de sectie "Huishoudens" bevat
+  alleen de switch + "nieuw huishouden aanmaken", en de
+  huishoudenspecifieke settings gaan onder een **aparte sectie**
+  gekoppeld aan het actieve huishouden.
+
+**Status:** Frontend `flutter analyze` schoon + **114/114 tests groen**
+(incl. de 2 nieuwe). API-contract ongewijzigd (gebruikt het reeds
+bestaande `POST /auth/households` uit v0.1.3). Volgt: echte Kindprofielen- en
+Leden/Uitnodigingen-schermen (de endpoints staan al in API.md §3).
+
+---
+
+## Feature 29 — Kindprofielen + Leden & uitnodigingen-schermen (API v0.1.1) (2026-12-13)
+
+**AI (OpenCode/Qwen):**
+- **Frontend (Flutter):** de twee "komt later"-tiles onder "Actief
+  huishouden" (Feature 28) zijn echte schermen geworden.
+  - **Modellen** (1-op-1 met de Java-DTO's): `settings/models/
+    child_profile.dart` (`ChildProfile`), `member.dart` (`Member`),
+    `invitation.dart` (`Invitation` — past ook op `InvitationResponse`
+    uit `POST …/invitations`).
+  - **Service:** `settings/services/household_service.dart` —
+    `HouseholdService` rond de centrale `ApiClient` (AGENTS.md):
+    `members`, `removeMember`, `transferOwner`, `inviteMember`,
+    `pendingInvitations`, `revokeInvitation`, `children`, `createChild`,
+    `updateChild` (PATCH = alleen meegegeven velden, contract §3),
+    `deleteChild`. Tenant-context uit de gateway-headers; `householdId`
+    alleen in de URL (actief huishouden uit de sessie).
+  - **Widgets:** `child_form_dialog.dart` (naam + geboortedatum
+    (datepicker, `YYYY-MM-DD` per contract) + allergenchips via de
+    bestaande `AllergenPickerDialog`; nieuw = `POST …/children`, wijzigen
+    = `PATCH …/children/{id}`) en `invite_dialog.dart` (e-mail + noot;
+    `400`/`409` servermelding in de dialoog, dialoog blijft open).
+  - **Pagina's:** `child_profiles_page.dart` (lijst met naam, geboorte-
+    datum, allergenchips uit de masterlist; toevoegen FAB; bewerken +
+    verwijderen met bevestigingsdialoog) en `members_page.dart` (leden
+    met rolbadge "Eigenaar"/"Lid" ("Jij · …" voor zichzelf), eigenaar-
+    knop (kroon) alleen voor OWNER op MEMBER-rijen, verwijderen-knop
+    (OWNER op een ander, of zichzelf = "uit huis stappen"),
+    openstaande uitnodigingen met vervaldatum + intrekken, uitnodigen
+    FAB). Na **eigen** uitstappen: switch naar het eerstvolgende andere
+    huishouden, of uitloggen als er geen meer is (de refresh-sessie van
+    dat huishouden is dan weg).
+  - `settings_page.dart`: `_openChildProfiles`/`_openMembers` navigeren
+    via `Navigator.push`; de `_notYet`-stub is verdwenen.
+- **Tests:** 7 nieuwe widget-tests in `test/household_test.dart`
+  (zelfde MockClient-harness als `widget_test.dart`): kindprofielen
+  tonen (naam + `Geb. dd/mm/jjjj` + masterlist-ernaam); kind toevoegen
+  (dialoog → `POST` body `{name, birthDate?, allergens[]}` → lijst
+  verversd + snackbar); kind verwijderen (bevestiging → `DELETE`);
+  leden-pagina toont rollen + uitnodiging met vervaldatum; OWNER
+  verwijdert een lid; uitnodiging intrekken; `409` "adres is al lid"
+  toont de servermelding in de uitnodigingsdialoog.
+
+**Mens:**
+- Wens: de Kindprofielen- en Leden/Uitnodigingen-secties (tot nu toe
+  "komt later"-toasts) uitbouwen tot werkende schermen op basis van de
+  reeds bestaande API (v0.1.1). De rolregels (wie mag wat verwijderen,
+  owner-niet-verwijderbaar) volgen het contract in API.md §3 — de
+  backend beslist, de UI toont ze alleen.
+
+**Status:** Frontend `flutter analyze` schoon + **121/121 tests groen**
+(incl. de 7 nieuwe). API-contract ongewijzigd (alle endpoints bestaan al
+sinds v0.1.1; de `transfer-owner`-call was de enige nieuwe frontend-call
+naar een bestaand endpoint).
+
+---
+
+## Feature 30 — Opslaglocaties-scherm (API v0.1.16, stock-service §6) (2026-12-13)
+
+**AI (OpenCode/Qwen):**
+- **Frontend (Flutter):** opslaglocaties van het **actieve huishouden**
+  (API.md §6: `GET/POST /stock/locations`, `PATCH/DELETE /stock/locations/{id}`).
+  - **Model:** `settings/models/storage_location.dart` (`StorageLocation`
+    + `StorageLocationType`-enum: ijskast, diepvriezer, kast, ander —
+    label + icoon per type; `fromJson` accepteert de uppercase-slugs uit
+    de catalogus, case-insensitief).
+  - **Service:** `settings/services/storage_location_service.dart` rond
+    de centrale `ApiClient` (AGENTS.md): `locations`, `create`, `update`
+    (PATCH = alleen meegegeven velden), `remove`. Tenant-context uit de
+    gateway-headers — de `householdId` zit nooit in de body.
+  - **Widget:** `widgets/storage_location_dialog.dart` (naam verplicht +
+    type via `ChoiceChip`; API-fouten zoals `400` verschijnen in de
+    dialoog, dialoog blijft open).
+  - **Pagina:** `pages/storage_locations_page.dart` (lijst met naam +
+    type-icoon; toevoegen/bewerken via de dialoog; verwijderen met
+    bevestigingsdialoog — `409` "bevat nog voorraad" toont de
+    servermelding als snackbar, conform contract §1.1).
+  - `settings_page.dart`: de huishoudens-sectie is één **boom** per
+    huishouden geworden — het actieve huishouden staat uitgeklapt met
+    de huishoudensspecifieke tiles (Kindprofielen, Uitnodigingen,
+    Opslaglocaties); inactieve huishoudens dichtgeklapt (tik =
+    `POST /auth/switch`), plus "Nieuw huishouden aanmaken".
+- **Tests:** 4 nieuwe widget-tests in `test/household_test.dart`
+  (list met type; toevoegen → `POST {name, type}` → lijst verversd;
+  verwijderen met bevestiging → `DELETE` → `204`; `409` "niet leeg"
+  toont de servermelding + locatie blijft staan). `widget_test.dart`
+  aangepast voor de boom-indeling.
+
+**Mens:**
+- Wens: de "Opslaglocaties" onder het actieve huishouden uitbouwen tot
+  een werkend scherm op basis van het contract in API.md §6, en de
+  instellingen-pagina per huishouden in een boom structureren.
+
+**Status:** Frontend `flutter analyze` schoon + tests groen
+(`flutter test` volledig). Let op: de stock-service is op dit moment
+nog een scaffold (alleen `StockServiceApplication` + `application.yml`)
+— de endpoints uit §6 zijn in het contract maar nog niet
+geïmplementeerd in `backend/stock-service`; dit scherm werkt pas
+zodra die bestaan.
+
+---
+
+## Bugfix 31 — Product-picker zoek fungeerde niet: scope=global liet de search-filter vallen (2026-12-13)
+
+**AI (OpenCode/Qwen):**
+- **Diagnose:** de `ProductPickerSheet` (Feature 28, profiel "te
+  vermijden producten") stuurde correct `scope=global&search=…` — de
+  frontend-tests bewezen dat. Maar de server: in
+  `backend/recipe-service` `ProductService.list` bouwde `applyScope`
+  een **nieuw** `Criteria.where("householdId").is(null)`-blok dat de
+  al-opgebouwde criteria (search-regex, category, `deletedAt`-
+  soft-delete-filter) **verving** — zodra `scope` mee ging, telde de
+  server dus alle producten, ongefilterd. De integratie-tests dekten
+  `scope` en `search` apart, nooit gecombineerd → het bug ging erdoor.
+- **Fix (`backend/recipe-service/…/ProductService.java`):**
+  `baseCriteria` draagt nu alleen `deletedAt` + `category` + `search`;
+  `list` voegt daarna **exact één** `householdId`-conditie toe per
+  scope-combinatie (`global` = `null`, `household` = eigen id,
+  zonder scope = `in (null, huishouden)`, zonder huishouden = `null`
+  / never-match). De oude "twee condities op dezelfde key" (via
+  `.and`) is onmogelijk geworden — die is in Mongo ongeldig/
+  implementation-defined.
+- **Test:** nieuwe `ProductsIntegrationTest.scopeGlobalDoesNotDropSearchFilter`
+  — `scope=global&search=…` filtert op naam én scope; niet-bestaande
+  naam → `totalElements 0`; `scope=household&search=BANAAN` vindt het
+  eigen product.
+
+**Mens:**
+- Melding: "De search op product_picker_sheet doet het nog niet,
+  lijst blijft gevuld met alle producten."
+
+**Status:** `mvn verify` (recipe-service) groen — **33/33 tests**
+(incl. de nieuwe). De draaiende recipe-service moet met dit jar
+herbouwd/gerestart worden (bv. `docker compose up --build -d
+recipe-service` in `infra/`) — de oude image draait nog de buggy
+code. Frontend ongewijzigd (was al contract-conform).

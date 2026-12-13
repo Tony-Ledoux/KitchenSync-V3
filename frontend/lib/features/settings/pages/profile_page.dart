@@ -11,18 +11,22 @@ import 'package:frontend/features/auth/services/auth_service.dart';
 import 'package:frontend/features/auth/widgets/app_avatar.dart';
 import 'package:frontend/features/files/services/file_service.dart';
 import 'package:frontend/features/settings/services/allergen_master_service.dart';
+import 'package:frontend/features/settings/services/product_catalog_service.dart';
 import 'package:frontend/features/settings/widgets/allergen_icon.dart';
 import 'package:frontend/features/settings/widgets/allergen_picker_dialog.dart';
+import 'package:frontend/features/settings/widgets/product_picker_sheet.dart';
 import 'package:frontend/features/settings/widgets/avatar_picker_sheet.dart';
 import 'package:frontend/features/settings/widgets/email_change_dialog.dart';
 
 /// Profielscherm (API.md §3 `GET`/`PATCH /auth/me`): naam,
-/// **geboortedatum (optioneel)** en **eigen allergenen** bewerken;
-/// het **e-mailadres** is hier read-only.
+/// **geboortedatum (optioneel)**, **eigen allergenen** en
+/// **te-avoid-producten (v0.1.16)** bewerken; het **e-mailadres** is hier
+/// read-only.
 ///
-/// - De allergenkeuze komt uit de masterlist van de recipe-service
-///   (`GET /recipes/allergens`, EU-14 + voorbeelden als subtitle, API.md §4)
-///   of is een eigen term (`customText`).
+/// - De allergenkeuze komt uitsluitend uit de masterlist van de
+///   recipe-service (`GET /recipes/allergens`, EU-14; API.md §4).
+///   Allergenen zijn **masterlist-ids** (API v0.1.14) — het
+///   vrij-tekstveld "eigen allergie" bestaat niet meer.
 /// - **Bewaren** stuurt `PATCH /auth/me` met **alleen de gewijzigde**
 ///   velden (contract: "alleen opgegeven velden worden gewijzigd") en
 ///   updatet daarna de sessie — het instellingensscherm herbouwt via de
@@ -41,6 +45,7 @@ class ProfilePage extends StatefulWidget {
     required this.auth,
     required this.user,
     required this.allergens,
+    required this.products,
     required this.files,
     this.pickAvatar = _imagePickerPickAvatar,
   });
@@ -55,6 +60,10 @@ class ProfilePage extends StatefulWidget {
   /// Bron van de allergen-masterlist (injected zodat tests een valse
   /// gateway kunnen gebruiken).
   final AllergenMasterService allergens;
+
+  /// Bron van de productcatalogus (API.md §4) — te-avoid-producten
+  /// (v0.1.16): chip-namen + de [ProductPickerSheet].
+  final ProductCatalogService products;
 
   /// Upload/ophalen/verwijderen van avatar-bestanden (API.md §7).
   final FileService files;
@@ -81,8 +90,24 @@ class _ProfilePageState extends State<ProfilePage> {
   /// `null` = niet opgegeven.
   DateTime? _birthDate;
 
-  /// Werkingselectie: begint bij de allergenen van [widget.user].
-  late List<Allergen> _allergens = List.of(widget.user.allergens);
+  /// Werkselectie: begint bij de allergenen van [widget.user]
+  /// (masterlist-ids, API v0.1.14).
+  late List<String> _allergens = List.of(widget.user.allergens);
+
+  /// Allergen-namen voor de chips (`id` → `name` uit de masterlist);
+  /// onbekende ids tonen de slug zelf.
+  Map<String, String> _allergenNames = const {};
+
+  /// Werkselectie: begint bij de avoidProducts van [widget.user]
+  /// (product-ids uit de catalogus, API v0.1.16 — in de praktijk
+  /// globale ids; het profiel kent géén huishouden).
+  late List<String> _avoidProducts = List.of(widget.user.avoidProducts);
+
+  /// Avoid-product-namen voor de chips (`id` → `name` uit de catalogus);
+  /// onbekende ids tonen de id zelf. [_avoidNameFailed] voorkomt een
+  /// eindeloze retry-loop op ids die de server niet (meer) kent.
+  final Map<String, String> _avoidNames = {};
+  final Set<String> _avoidNameFailed = {};
 
   bool _saving = false;
   String? _apiError;
@@ -95,6 +120,63 @@ class _ProfilePageState extends State<ProfilePage> {
   void initState() {
     super.initState();
     _birthDate = _parseBirthDate();
+    _loadAllergenNames();
+    _loadAvoidProductNames();
+  }
+
+  /// Masterlist laden voor de **chip-namen** (id → menselijke naam).
+  /// Best-effort: bij een laadfout tonen de chips de slug zelf — de
+  /// keuzefunctionaliteit zit in de picker en die laadt zelf opnieuw.
+  Future<void> _loadAllergenNames() async {
+    try {
+      final list = await widget.allergens.listAllergens();
+      if (!mounted) return;
+      setState(() {
+        _allergenNames = {for (final a in list) a.id: a.name};
+      });
+    } catch (_) {
+      // negeren: fallback = de slug.
+    }
+  }
+
+  /// Catalogus laden voor de **chip-namen** van de te-avoid-producten
+  /// (`id` → menselijke naam): eerst één call met pagina 0 (size 100 —
+  /// dekt de volledige globale catalogus), daarna per id de ontbrekende
+  /// (bv. als de catalogus groter is geworden). Best-effort: bij een
+  /// laadfout tonen de chips de id zelf — de keuzefunctionaliteit zit
+  /// in de picker en die laadt zelf.
+  Future<void> _loadAvoidProductNames() async {
+    try {
+      final page = await widget.products.listGlobalProducts(page: 0, size: 100);
+      if (!mounted) return;
+      setState(() {
+        for (final p in page.content) {
+          _avoidNames[p.id] = p.name;
+        }
+      });
+    } catch (_) {
+      // negeren: fallback = de id.
+    }
+    await _resolveMissingAvoidNames();
+  }
+
+  /// Ontbrekende chip-namen per id opvragen; `null` = id niet (meer)
+  /// oplosbaar → niet opnieuw proberen.
+  Future<void> _resolveMissingAvoidNames() async {
+    final missing = _avoidProducts
+        .where((id) => !_avoidNames.containsKey(id) &&
+            !_avoidNameFailed.contains(id))
+        .toList();
+    if (missing.isEmpty) return;
+    await Future.wait(missing.map((id) async {
+      final name = await widget.products.productNameFor(id);
+      if (name == null || name.isEmpty) {
+        _avoidNameFailed.add(id);
+      } else {
+        _avoidNames[id] = name;
+      }
+    }));
+    if (mounted) setState(() {});
   }
 
   DateTime? _parseBirthDate() =>
@@ -125,8 +207,8 @@ class _ProfilePageState extends State<ProfilePage> {
 
   bool get _allergensChanged {
     if (_allergens.length != widget.user.allergens.length) return true;
-    final now = _allergens.map(AllergenKey.key).toSet();
-    final then = widget.user.allergens.map(AllergenKey.key).toSet();
+    final now = _allergens.toSet();
+    final then = widget.user.allergens.toSet();
     return now.difference(then).isNotEmpty || then.difference(now).isNotEmpty;
   }
 
@@ -141,10 +223,20 @@ class _ProfilePageState extends State<ProfilePage> {
         '${d.day.toString().padLeft(2, '0')}';
   }
 
+  bool get _avoidProductsChanged {
+    if (_avoidProducts.length != widget.user.avoidProducts.length) return true;
+    final now = _avoidProducts.toSet();
+    final then = widget.user.avoidProducts.toSet();
+    return now.difference(then).isNotEmpty || then.difference(now).isNotEmpty;
+  }
+
   bool get _birthDateChanged => _birthDateIso != widget.user.birthDate;
 
   bool get _hasChanges =>
-      _nameChanged || _allergensChanged || _birthDateChanged;
+      _nameChanged ||
+      _allergensChanged ||
+      _avoidProductsChanged ||
+      _birthDateChanged;
 
   // ── Acties ───────────────────────────────────────────────────────────
 
@@ -260,7 +352,7 @@ class _ProfilePageState extends State<ProfilePage> {
     // toegevoegd én verwijderd); `null` = "Annuleren" → niets doen.
     // Bottom sheet in plaats van AlertDialog: de sheet meebeweegt met de
     // virtual keyboard (Android), een dialog-overflow was anders vast.
-    final selection = await showModalBottomSheet<List<Allergen>>(
+    final selection = await showModalBottomSheet<List<String>>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -291,10 +383,40 @@ class _ProfilePageState extends State<ProfilePage> {
     });
   }
 
-  void _removeAllergen(Allergen target) {
+  void _removeAllergen(String id) {
     setState(() {
-      _allergens.removeWhere((a) => AllergenKey.key(a) == AllergenKey.key(target));
+      _allergens.removeWhere((a) => a == id);
     });
+  }
+
+  void _removeAvoidProduct(String id) {
+    setState(() {
+      _avoidProducts.removeWhere((p) => p == id);
+    });
+  }
+
+  /// Tik op "Producten beheren" → [ProductPickerSheet] (bottom sheet met
+  /// server-side zoek + paginatie, alleen globale producten). Retourneert
+  /// de **volledige nieuwe selectie** (toogled); `null` = "Annuleren".
+  Future<void> _openProductPicker() async {
+    final selection = await showModalBottomSheet<List<String>>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (dialogContext) => ProductPickerSheet(
+        service: widget.products,
+        selected: _avoidProducts,
+        photoLoader: widget.files.avatarBytes,
+      ),
+    );
+    if (selection == null || !mounted) return;
+    setState(() {
+      _avoidProducts = List.of(selection);
+    });
+    // De nieuwe selectie mag ids bevatten waarvan we de naam nog niet
+    // hebben (bv. toegevoegd via een zoekterm die ze buiten de
+    // naamcache blies) → die oplossen voor de chip-weergave.
+    _resolveMissingAvoidNames();
   }
 
   Future<void> _save() async {
@@ -309,6 +431,9 @@ class _ProfilePageState extends State<ProfilePage> {
       await widget.auth.patchMe(
         name: _nameChanged ? _name.text.trim() : null,
         allergens: _allergensChanged ? List.of(_allergens) : null,
+        // Te-avoid-producten: null = ongewijzigd, [] = wissen (API.md §3,
+        // v0.1.16) — zelfde conventie als [allergens].
+        avoidProducts: _avoidProductsChanged ? List.of(_avoidProducts) : null,
         // Geboortedatum: null = ongewijzigd, '' = wissen (API.md §3).
         birthDate:
             _birthDateChanged ? (_birthDateIso ?? '') : null,
@@ -477,12 +602,14 @@ class _ProfilePageState extends State<ProfilePage> {
               spacing: 8,
               runSpacing: 8,
               children: [
-                for (final a in _allergens)
+                for (final id in _allergens)
                   Chip(
-                    label: Text(a.label),
-                    // Pictogram per EU-14-slug; eigen allergie → fallback-icoon.
-                    avatar: AllergenIcon(allergen: a),
-                    onDeleted: () => _removeAllergen(a),
+                    // Naam uit de masterlist (id → naam); onbekende id toont
+                    // de slug zelf.
+                    label: Text(_allergenNames[id] ?? id),
+                    // Pictogram per EU-14-slug; onbekende slug → fallback-icoon.
+                    avatar: AllergenIcon(slug: id),
+                    onDeleted: () => _removeAllergen(id),
                   ),
               ],
             ),
@@ -491,6 +618,60 @@ class _ProfilePageState extends State<ProfilePage> {
             onPressed: _openPicker,
             icon: const Icon(Icons.tune),
             label: const Text('Allergenen beheren'),
+          ),
+
+          // ── Te vermijden producten (v0.1.16) ────────────────────────
+          const SizedBox(height: 28),
+          Row(
+            children: [
+              Icon(Icons.no_meals_outlined, size: 18, color: theme.colorScheme.primary),
+              const SizedBox(width: 8),
+              Text(
+                'Te vermijden producten',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: theme.colorScheme.primary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Padding(
+            padding: const EdgeInsets.only(left: 26),
+            child: Text(
+              'Globale producten uit de catalogus die de app overal uit '
+              'de weg moet houden (recept-suggesties, boodschappenlijst).',
+              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.outline),
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (_avoidProducts.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(left: 26),
+              child: Text(
+                'Geen producten te vermijden.',
+                style: theme.textTheme.bodyMedium,
+              ),
+            )
+          else
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final id in _avoidProducts)
+                  Chip(
+                    // Naam uit de catalogus (id → naam); een onbekende id
+                    // toont de id zelf (zie [_avoidNames]).
+                    label: Text(_avoidNames[id] ?? id),
+                    onDeleted: () => _removeAvoidProduct(id),
+                  ),
+              ],
+            ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: _openProductPicker,
+            icon: const Icon(Icons.search_off),
+            label: const Text('Producten beheren'),
           ),
 
           // ── API-fout (bv. 409 e-mail al in gebruik) ─────────────────

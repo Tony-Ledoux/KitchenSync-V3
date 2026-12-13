@@ -8,7 +8,7 @@ public record ChildDto(
         String childId,
         String name,
         LocalDate birthDate,
-        List<AllergenDto> allergens,
+        List<String> allergens,
         String scheduleRef
 ) {
 }

@@ -266,21 +266,17 @@ void main() {
   });
 
   group('Model-parsing (API.md §3)', () {
-    test('User.fromJson met allergenen (rijk type)', () {
+    test('User.fromJson met allergenen (masterlist-ids, API v0.1.14)', () {
       final user = User.fromJson({
         'id': 'u1',
         'email': 'tony@voorbeeld.be',
         'name': 'Tony',
         'avatarRef': null,
-        'allergens': [
-          {'allergenId': 'gluten'},
-          {'customText': 'shrimp'},
-        ],
+        'allergens': ['gluten', 'melk'],
       });
 
       expect(user.allergens, hasLength(2));
-      expect(user.allergens.first.label, 'gluten');
-      expect(user.allergens.last.label, 'shrimp');
+      expect(user.allergens, ['gluten', 'melk']);
       expect(user.initials, 'TO');
     });
 

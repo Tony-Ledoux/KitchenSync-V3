@@ -8,7 +8,7 @@ public record MemberDto(
         String email,
         String name,
         String role,
-        java.util.List<AllergenDto> allergens,
+        java.util.List<String> allergens,
         Instant addedAt
 ) {
 }
