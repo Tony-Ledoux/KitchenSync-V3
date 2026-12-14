@@ -2473,3 +2473,74 @@ uniek: dezelfde **naam** mag wél in een **andere** ruimte, in dezelfde niet.
 v0.1.19 + deze entry. **Lokaal herbuilden:**
 `infra/docker compose up --build -d stock-service` (en de Flutter-app herbouwen
 voor de aangepaste dialog/kaart).
+
+---
+
+## Feature 36 — Account verwijderen vanaf de profielpagina (API v0.1.20) (2026-12-14)
+
+Een gebruiker kan zijn eigen account definitief verwijderen vanaf de
+profielpagina, met bevestiging. Regels: eigenaar van een huishouden met
+andere leden → eerst eigenaarschap overdragen (`409`); een huishouden
+zonder andere leden (enige lid) wordt cascade-verwijderd; overige
+deelnames worden beëindigd; **alle** sessies worden ingetrokken → op
+succes uitgelogd op alle apparaten en de app staat weer op het
+loginscherm.
+
+**AI (OpenCode/Qwen):**
+- **Backend (auth-service, Postgres):**
+  - `AccountDeletionService.deleteAccount(userId)` (transactional), in
+    deze volgorde: (1) 409-check — `OWNER` van een huishouden met nog
+    andere leden → `409 CONFLICT` met `details.households` = de namen
+    (alle checks vóór de eerste wijziging: een 409 laat geen spoor na);
+    (2) `refreshSessions.revokeAllForUser(userId)` — draait in
+    `REQUIRES_NEW`, dus **vóórdat** de omvattende transactie zelf rijen in
+    `refresh_sessions` lockt (anders self-deadlock) en **ná** de 409-check
+    (een geweigerde verwijdering mag niet uitloggen); (3) huishoudens
+    waarvan de user het enige lid is (dus `OWNER`) cascade-verwijderen via
+    `HouseholdService#deleteHousehold` (zelfde cascade als
+    `DELETE /auth/households/{id}` — zusterservices + auth-data);
+    (4) `memberships.deleteByUserId(userId)` — overige lidmaatschappen
+    (MEMBER) beëindigen, de huishoudens zelf blijven bestaan;
+    (5) `PasswordResetTokenRepository.deleteAllByUserId` +
+    `EmailChangeTokenRepository.deleteAllByUserId` — openstaande
+    machtigingen opruimen; (6) `users.delete(user)` — het account zelf
+    (allergenen en te-avoid-producten zijn element collections en
+    verdwijnen mee).
+  - Repositories: `MembershipRepository` + `countByHouseholdId` en
+    `deleteByUserId`; `PasswordResetTokenRepository` en
+    `EmailChangeTokenRepository` + `deleteAllByUserId` (allen nieuw).
+  - `AuthController`: `DELETE /auth/account` (auth, `X-User-Id` uit de
+    gateway-header — nooit uit de body) → `204`.
+- **Tests (88/88 groen, `mvn verify`):** `AccountDeletionIntegrationTest`
+  (Testcontainers Postgres): enige lid → cascade + account weg +
+  refresh-sessies ingetrokken · eigenaar met andere leden → `409` + niets
+  gewist · lidmaatschap in andermans huishouden → beëindigd + account weg
+  · onbekende user → `404`.
+- **Docs:** `docs/API.md` — §3 nieuwe rij `DELETE /auth/account` (v0.1.20),
+  header → v0.1.20, changelog v0.1.20.
+- **Frontend (Flutter):**
+  - `AuthService.deleteAccount()` — `DELETE /auth/account`; op succes:
+    `clearTokens()` + `session.clear()` → de app herbouwt automatisch terug
+    naar het loginscherm (zelfde mechanisme als `logout()`; géén expliciete
+    navigatie).
+  - `ProfilePage`: "Account verwijderen"-sectie onderaan (destructieve
+    stijl, rode outline-knop) + bevestigingsdialoog (waarschuwing over
+    definitieve verwijdering + overdracht-eigenaarschap bij huishoudens met
+    andere leden; Annuleren / Account verwijderen). `409` → de
+    Nederlandse servermelding (benoemt de betrokken huishoudens) als
+    snackbar, sessie blijft intact; `_deleting`-busy-flag voorkomt
+    dubbele afvuur.
+  - Tests: +2 widgettests (204 → uitgelogd, terug op het loginscherm;
+    409 → servermelding getoond, nog ingelogd, niets gewist).
+
+**Mens (beslissingen):**
+- Feature-verzoek (in eigen woorden): account ook kunnen verwijderen vanaf
+  de profielpagina **met bevestiging**; eigenaar van een huishouden met
+  leden → eerst eigenaarschap overdragen; eigenaar van een huishouden
+  zonder leden → huishouden óók verwijderen; deelname aan huishoudens
+  beëindigen; bij verwijderen uitloggen en terug naar het loginscherm.
+
+**Status:** `mvn verify` groen (88/88). `flutter analyze` + `flutter test`
+groen (130/130). `docs/API.md` v0.1.20 + deze entry. **Lokaal herbuilden:**
+`infra/docker compose up --build -d auth-service` (en de Flutter-app
+herbouwen voor de nieuwe profiel-sectie).

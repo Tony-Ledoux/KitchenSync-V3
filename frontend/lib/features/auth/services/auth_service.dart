@@ -352,6 +352,20 @@ class AuthService {
     session.clear();
   }
 
+  /// `DELETE /auth/account` (API.md §3, v0.1.20) — eigen account (en alle
+  /// huishoudens waarvan de user het enige lid is) definitief verwijderen.
+  /// Alle deelnames beëindigen, **alle** refresh-sessies van de user
+  /// intrekken (overal uitloggen). Retour `204`; daarna lokale tokens
+  /// wissen en de sessie legen → de app herbouwt naar het loginscherm.
+  ///
+  /// Eigenaars van huishoudens met andere leden krijgen een
+  /// [ApiException] met status 409 (eerst eigenaarschap overdragen).
+  Future<void> deleteAccount() async {
+    await _api.call('DELETE', '/auth/account');
+    await _api.clearTokens();
+    session.clear();
+  }
+
   // ── Helpers ──────────────────────────────────────────────────────────
 
   LoginResult _resultFrom(Map<String, dynamic> json) {

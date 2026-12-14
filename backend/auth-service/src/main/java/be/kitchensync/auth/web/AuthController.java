@@ -1,5 +1,6 @@
 package be.kitchensync.auth.web;
 
+import be.kitchensync.auth.service.AccountDeletionService;
 import be.kitchensync.auth.service.AuthService;
 import be.kitchensync.auth.web.dto.ChangePasswordRequest;
 import be.kitchensync.auth.web.dto.CreateHouseholdRequest;
@@ -14,6 +15,7 @@ import be.kitchensync.auth.web.dto.TokenPairResponse;
 import be.kitchensync.auth.web.dto.UserResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -33,9 +35,11 @@ import java.util.List;
 public class AuthController {
 
     private final AuthService authService;
+    private final AccountDeletionService accountDeletion;
 
-    public AuthController(AuthService authService) {
+    public AuthController(AuthService authService, AccountDeletionService accountDeletion) {
         this.authService = authService;
+        this.accountDeletion = accountDeletion;
     }
 
     // ── Publiek (geen token) ─────────────────────────────────────────
@@ -102,5 +106,18 @@ public class AuthController {
     public LoginResponse switchHousehold(@RequestHeader("X-User-Id") String userId,
                                          @Valid @RequestBody SwitchRequest req) {
         return authService.switchHousehold(userId, req);
+    }
+
+    /**
+     * Account verwijderen (API.md §3, v0.1.20): eigenaarschap eerst
+     * overdragen ({@code 409 CONFLICT} als dat nog moet), overige
+     * lidmaatschappen beëindigen, alle sessies intrekken, account
+     * (en eigen huishoudens zonder andere leden) cascade-wissen.
+     * Retour {@code 204} — de app is daarna per definitie uitgelogd.
+     */
+    @DeleteMapping("/account")
+    public ResponseEntity<Void> deleteAccount(@RequestHeader("X-User-Id") String userId) {
+        accountDeletion.deleteAccount(userId);
+        return ResponseEntity.noContent().build();
     }
 }

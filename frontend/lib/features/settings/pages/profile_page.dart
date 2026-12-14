@@ -39,6 +39,14 @@ import 'package:frontend/features/settings/widgets/email_change_dialog.dart';
 ///   door de verificatie-flow: [EmailChangeDialog] (nieuw adres → code
 ///   uit de e-mail → bevestiging). De sessie wordt na bevestiging al
 ///   bijgewerkt door [AuthService.confirmEmailChange].
+/// - **Account verwijderen** (API.md §3, v0.1.20): met bevestiging
+///   ([_confirmDeleteAccount]). `DELETE /auth/account` beëindigt alle
+///   huishouden-deelnames, cascade-verwijdert huishoudens waarvan de
+///   user het enige lid is, en trekt alle refresh-sessies in. Eigenaars
+///   van huishoudens mét andere leden krijgen `409 CONFLICT` — eerst
+///   overdragen. Na succes zijn tokens + sessie gewist en gaat de app
+///   automatisch terug naar het loginscherm (zelfde mechanisme als
+///   uitloggen: [AuthService.deleteAccount] leegt de [SessionState]).
 class ProfilePage extends StatefulWidget {
   const ProfilePage({
     super.key,
@@ -110,6 +118,7 @@ class _ProfilePageState extends State<ProfilePage> {
   final Set<String> _avoidNameFailed = {};
 
   bool _saving = false;
+  bool _deleting = false;
   String? _apiError;
 
   /// Avatar-flow bezig (kiesdialoog open of upload/patch onderweg) —
@@ -257,6 +266,73 @@ class _ProfilePageState extends State<ProfilePage> {
       _email.text = widget.auth.session.result?.user.email ?? _email.text;
     });
     AppSnackbar.showSuccess(context, 'E-mailadres gewijzigd.');
+  }
+
+  /// Account verwijderen (API.md §3, v0.1.20): bevestigingsdialoog →
+  /// `DELETE /auth/account`. Na succes zijn de tokens + sessie al gewist
+  /// door [AuthService.deleteAccount] en navigeert de app via de
+  /// [SessionState] automatisch terug naar het loginscherm — dus géén
+  /// expliciete [Navigator]-call hier.
+  ///
+  /// `409 CONFLICT` (eigenaar van huishoudens met andere leden) toont de
+  /// servermelding — die benoemt de betreffende huishoudens en wijst op
+  /// het eerst overdragen van het eigenaarschap.
+  Future<void> _confirmDeleteAccount() async {
+    final theme = Theme.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Account verwijderen?'),
+        content: Text(
+          'Je account wordt definitief verwijderd: je bent op alle '
+          'apparaten uitgelogd en je deelnames aan huishoudens worden '
+          'beëindigd. Huishoudens waarvan je het enige lid bent, worden '
+          'samen met hun data (lijsten, kindprofielen, foto\u2019s) '
+          'verwijderd. Dit kan niet ongedaan worden gemaakt.\n\n'
+          'Bent je eigenaar van een huishouden met andere leden? Draai dan '
+          'eerst het eigenaarschap over, anders mislukt de verwijdering.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Annuleren'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: theme.colorScheme.error,
+              foregroundColor: theme.colorScheme.onError,
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Account verwijderen'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _deleteAccount();
+  }
+
+  /// Het echte verwijderen: `DELETE /auth/account` → op succes tokens +
+  /// sessie kwijt (app herbouwt naar login); op fout (bv. 409) de
+  /// servermelding tonen — er is dan niets gewist.
+  Future<void> _deleteAccount() async {
+    setState(() => _deleting = true);
+    try {
+      await widget.auth.deleteAccount();
+      // Sessie is gewist → de app navigeert automatisch terug naar het
+      // loginscherm (SessionState). De app-brede snackbar blijft zichtbaar.
+      if (!mounted) return;
+      AppSnackbar.showSuccess(context, 'Account verwijderd.');
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _deleting = false);
+      AppSnackbar.showError(context, e.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _deleting = false);
+      AppSnackbar.showError(
+          context, 'Het account kon niet worden verwijderd. Probeer het opnieuw.');
+    }
   }
 
   // ── Avatar (API.md §7) ───────────────────────────────────────────────
@@ -672,6 +748,52 @@ class _ProfilePageState extends State<ProfilePage> {
             onPressed: _openProductPicker,
             icon: const Icon(Icons.search_off),
             label: const Text('Producten beheren'),
+          ),
+
+          // ── Account verwijderen (v0.1.20) ────────────────────────────
+          // Destructief → eigen sectie onderaan, rode knop, bevestiging.
+          const SizedBox(height: 28),
+          Row(
+            children: [
+              Icon(Icons.delete_forever_outlined,
+                  size: 18, color: theme.colorScheme.error),
+              const SizedBox(width: 8),
+              Text(
+                'Account',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: theme.colorScheme.error,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Padding(
+            padding: const EdgeInsets.only(left: 26),
+            child: Text(
+              'Account verwijderen beëindigt alle huishouden-deelnames, '
+              'verwijdert huishoudens waarvan je het enige lid bent, en '
+              'logt je op alle apparaten uit. Eigendoms overdragen bij '
+              'huishoudens met andere leden gaat eerst.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.outline,
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: theme.colorScheme.error,
+              side: BorderSide(color: theme.colorScheme.error),
+            ),
+            onPressed: _deleting ? null : _confirmDeleteAccount,
+            icon: _deleting
+                ? const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.delete_outline),
+            label: Text(_deleting ? 'Wordt verwijderd…' : 'Account verwijderen'),
           ),
 
           // ── API-fout (bv. 409 e-mail al in gebruik) ─────────────────

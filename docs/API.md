@@ -1,6 +1,6 @@
 # KitchenSync API-contract
 
-Versie: **0.1.19** · Datum: 2026-12-14
+Versie: **0.1.20** · Datum: 2026-12-14
 Dit document is het **enkele bron van waarheid** voor de API. Frontend (Flutter) en backend
 bouwen beide hierop; wijzigingen alleen via dit bestand + changelog onderaan.
 
@@ -117,6 +117,7 @@ Gateway-gedrag (per request, in deze volgorde):
 | POST | `/auth/register` | `{email, password}` → user (zonder huishoudenlidmaatschap). `409` bij bestaande e-mail. |
 | POST | `/auth/login` | `{email, password}` → `{accessToken, refreshToken, user, households[]}`. **Exact 1** huishouden → tokens voor dat huishouden (`isCurrent=true`). **0 of 2+** → **setup-tokens** (zonder huishouden, §2.1) en `households[]` met `isCurrent=false` — de app vraagt dan of de user een huishouden aanmaakt (`POST /auth/households`), een uitnodiging accepteert (`POST /auth/invitations/accept`), of bij meerdere huishoudens er één kiest (`POST /auth/switch`). `401` bij onbekend e-mailadres of onjuist wachtwoord. |
 | POST | `/auth/logout` | (auth) Invalideert de refresh-sessie van het actieve huishouden — of de **setup-sessie** als de user geen actief huishouden heeft. |
+| DELETE | `/auth/account` | (auth, v0.1.20) Eigen account (de aanroeper zelf; tenant-context uit de gateway-header `X-User-Id`, nooit uit de body) definitief verwijderen. Alle regels worden vóórdat er iets wordt gewist gecheckt — bij een `409` is er **niets** veranderd: **`OWNER` van een huishouden met nog andere leden → `409 CONFLICT`** (eerst het eigenaarschap overdragen via `POST /auth/households/{id}/transfer-owner`; `details.households` = de namen van de betrokken huishoudens, de Nederlandse `message` wijst op de overdracht) · **`OWNER` van een huishouden *zonder* andere leden → dat huishouden wordt óók cascade-verwijderd** (zelfde cascade als `DELETE /auth/households/{id}`) · alle overige lidmaatschappen (MEMBER) worden beëindigd, de huishoudens zelf blijven bestaan · **alle** refresh-sessies van de user worden ingetrokken (elk huishouden + setup → het account is op elk apparaat uitgelogd) · openstaande wachtwoordreset-/e-mailwijzigingsmachtigingen worden opgeruimd en het account zelf wordt verwijderd (allergenen en te-avoid-producten verdwijnen mee). Retour `204` (geen body); onbekende user → `404`. |
 | GET | `/auth/me` | (auth) Profiel incl. e-mail, `avatarRef`, allergenen (`allergens: [allergenId]` — masterlist-ids, §4), **te vermijden producten** `avoidProducts: [productId]` (v0.1.16 — **globale** product-ids uit `GET /recipes/products?scope=global`, §4; ondoorzichtig bewaard, net als allergenen) en optionele geboortedatum `birthDate` (`YYYY-MM-DD` of `null`). |
 | PATCH | `/auth/me` | (auth) Naam / avatarRef / allergenen (`allergens: [allergenId]` — eenvoudige lijst met **masterlist-ids** uit `GET /recipes/allergens`; v0.1.14: "eigen allergieën" (`customText`) bestaan níét meer; `null` = ongewijzigd, `[]` = wissen) / **te vermijden producten** `avoidProducts: [productId]` (v0.1.16 — **globale** product-ids uit `GET /recipes/products?scope=global`, §4; dezelfde tri-state: `null`/ontbrend = ongewijzigd, `[]` = alle wissen; de ids worden ondoorzichtig bewaard en **niet** gevalideerd tegen recipe-service, zelfde conventie als `allergens`) / geboortedatum. **E-mail wijzigen zit hier níét meer in (v0.1.13)** — een adreswijziging verloopt uitsluitend via de verificatie-flow, zie "E-mailadres wijzigen" hieronder. `birthDate` (ISO `YYYY-MM-DD` als string): **`null`/ontbrend = ongewijzigd, `""` = wissen** (zelfde conventie als `name`/`avatarRef`); ongeldige datum → `400 VALIDATION_ERROR`. |
 | POST | `/auth/me/password` | (auth) `{oldPassword, newPassword}` wachtwoord wijzigen. `400` `VALIDATION_ERROR` als nieuw = oud (zinloze wijziging). |
@@ -517,6 +518,41 @@ Client: bij `401` → sessie verlopen → login-scherm. Bij stream-herstel: eers
 
 ## Changelog
 
+- **0.1.20** (2026-12-14) — **Account verwijderen vanaf de profielpagina: `DELETE /auth/account` (§3).**
+  Een gebruiker kan nu zijn eigen account definitief verwijderen (met
+  bevestiging in de app); de regels rond eigenaarschap beëindigen de
+  deelnames en wissen alleen wat mag.
+  - **Backend (auth-service):** `DELETE /auth/account` (auth, tenant-context
+    uitsluitend uit de gateway-header `X-User-Id`) → `204`.
+    `AccountDeletionService` checkt **vóórdat er iets wordt gewist** (een
+    `409` laat geen spoor na): `OWNER` van een huishouden met nog andere
+    leden → `409 CONFLICT` met `details.households` (de namen) — eerst het
+    eigenaarschap overdragen (`POST /auth/households/{id}/transfer-owner`).
+    Anders, in deze volgorde: (1) **alle** refresh-sessies van de user
+    intrekken — `REQUIRES_NEW`, en **vóórdat** de omvattende transactie zelf
+    rijen in `refresh_sessions` lockt (anders self-deadlock); (2) huishoudens
+    waarvan de user het enige lid is cascade-verwijderen (zelfde cascade als
+    `DELETE /auth/households/{id}`, via `HouseholdService#deleteHousehold`);
+    (3) overige lidmaatschappen beëindigen (de huishoudens zelf blijven
+    bestaan); (4) openstaande wachtwoordreset-/e-mailwijzigingsmachtigingen
+    opruimen; (5) het account zelf verwijderen (allergenen en
+    te-avoid-producten zijn element collections en verdwijnen mee).
+    Onbekende user → `404 RESOURCE_NOT_FOUND`.
+  - **Frontend (Flutter):** `AuthService.deleteAccount()` + een
+    "Account verwijderen"-sectie op de profielpagina (destructieve stijl,
+    bevestigingsdialoog met duidelijke waarschuwing). Op succes: tokens +
+    sessie worden gewist → de app herbouwt **automatisch** terug naar het
+    loginscherm (zelfde mechanisme als `logout()`, géén expliciete
+    navigatie). Op `409`: de Nederlandse servermelding (benoemt de
+    betrokken huishoudens) wordt getoond; er is niets gewist en de sessie
+    blijft intact.
+  - **Tests:** auth-service +4 integratietests (Testcontainers/Postgres):
+    enige lid → cascade + account weg + refresh ingetrokken · eigenaar met
+    andere leden → `409` + niets gewist · buitenlands lidmaatschap →
+    beëindigd + account weg · onbekende user → `404`. `mvn verify` groen
+    (88/88). Frontend +2 widgettests (204 → uitgelogd op het loginscherm ·
+    409 → melding getoond, nog ingelogd). `flutter analyze` + `flutter test`
+    groen (130/130).
 - **0.1.19** (2026-12-14) — **Opslaglocaties: fysieke locatie (ruimte) + unieke identiteit `(naam, ruimte)` per huishouden (§6).**
   Meerdere toestellen van hetzelfde type in verschillende ruimtes
   (bijv. twee vriezers: een in de keuken, één in de bijkeuken) worden nu

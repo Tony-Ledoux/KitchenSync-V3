@@ -136,11 +136,13 @@ AuthService _buildAuth(http.Client client, TokenStore store) =>
     AuthService(ApiClient(client: client, store: store));
 
 /// Login → instellingen → profielscherm. [userJson] = het profiel dat de
-/// valse login retourneert (default: [_userJson]).
+/// valse login retourneert (default: [_userJson]); [gatewayHandler] = een
+/// aangepaste valse-gateway-handler (default: [_mockGateway]).
 Future<void> _openProfile(
   WidgetTester tester,
   List<http.Request> calls, {
   Map<String, dynamic>? userJson,
+  Future<http.Response> Function(http.Request request)? gatewayHandler,
 }) async {
   // Test-surface als portret-smartphone (de default 800×600 is een
   // "kort" venster): dan past het volledige profielscherm erin en staan
@@ -149,7 +151,7 @@ Future<void> _openProfile(
   tester.view.physicalSize = const Size(800, 1200);
   tester.view.devicePixelRatio = 1.0;
   final user = userJson ?? _userJson();
-  final handle = _mockGateway(calls);
+  final handle = gatewayHandler ?? _mockGateway(calls);
   final gateway = MockClient((request) async {
     // Login-interceptie: dezelfde payload, maar met [userJson] als user
     // (de rest van de flow — allergenen, producten, patch — gaat door
@@ -275,6 +277,11 @@ Future<http.Response> Function(http.Request request) _mockGateway(
           ..._userJson(),
           'email': 'tony.nieuw@voorbeeld.be',
         });
+      }
+      // Account verwijderen (API.md §3, v0.1.20): 204 No Content.
+      if (request.method == 'DELETE' && path == '/auth/account') {
+        return http.Response('', 204,
+            headers: {'content-type': 'application/json'});
       }
       return _json(404, {'code': 'NOT_FOUND', 'message': 'Niet gevonden.'});
     };
@@ -1401,5 +1408,101 @@ void main() {
     expect(body, isNotNull);
     expect(body!.keys, ['avoidProducts']);
     expect(body['avoidProducts'], isEmpty);
+  });
+
+  // ── Account verwijderen (API.md §3, v0.1.20) ────────────────────────
+  // Volledige app-flow via [MyApp]: na succes is de sessie gewist en
+  // herbouwt de root terug naar het loginscherm — dus de test dekt óók
+  // de uitlog-navigatie (zelfde mechanisme als uitloggen).
+
+  testWidgets(
+      'Account verwijderen: bevestigen → 204 → uitgelogd, terug op het loginscherm',
+      (tester) async {
+    final calls = <http.Request>[];
+    await _openProfile(tester, calls);
+
+    // Sectie + knop (actief).
+    expect(find.text('Account'), findsOneWidget);
+    final deleteButton = find.widgetWithText(OutlinedButton, 'Account verwijderen');
+    expect(deleteButton, findsOneWidget);
+    expect(tester.widget<OutlinedButton>(deleteButton).onPressed, isNotNull);
+
+    await tester.tap(deleteButton);
+    await tester.pumpAndSettle();
+
+    // Bevestigingsdialoog: context + annuleren + bevestigen.
+    expect(find.text('Account verwijderen?'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, 'Annuleren'), findsOneWidget);
+    final confirm = find.widgetWithText(FilledButton, 'Account verwijderen');
+    expect(confirm, findsOneWidget);
+
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+
+    // `DELETE /auth/account` is gestuurd — geauthenticeerd (de
+    // gateway-plaatsing is de auth-header van de ApiClient).
+    final deleteCalls = calls
+        .where((r) => r.method == 'DELETE' && r.url.path == '/auth/account')
+        .toList();
+    expect(deleteCalls, hasLength(1));
+    expect(deleteCalls.single.headers['Authorization'], isNotNull);
+
+    // Sessie is gewist → terug op het loginscherm (route-stack is
+    // teruggepopt naar de root) en het profielscherm is weg.
+    expect(find.widgetWithText(FilledButton, 'Inloggen'), findsOneWidget);
+    expect(find.text('Profiel'), findsNothing);
+    // App-brede bevestiging (blijft zichtbaar na de navigatie).
+    expect(find.text('Account verwijderd.'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Account verwijderen: eigenaar met andere leden → 409, servermelding, nog ingelogd',
+      (tester) async {
+    final calls = <http.Request>[];
+    // Valse gateway die de verwijdering blokkeert (zelfde 409-contract
+    // als de server: code CONFLICT + details.households).
+    Future<http.Response> blocked(http.Request request) async {
+      if (request.method == 'DELETE' && request.url.path == '/auth/account') {
+        calls.add(request);
+        return _json(409, {
+          'code': 'CONFLICT',
+          'message':
+              'Je bent nog eigenaar van "Testhuis". '
+              'Draai eerst het eigenaarschap over, voordat je account '
+              'kan worden verwijderd.',
+          'details': {'households': ['Testhuis']},
+        });
+      }
+      return _mockGateway(calls)(request);
+    }
+    await _openProfile(tester, calls, gatewayHandler: blocked);
+
+    await tester.tap(
+        find.widgetWithText(OutlinedButton, 'Account verwijderen'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+        find.widgetWithText(FilledButton, 'Account verwijderen'));
+    await tester.pumpAndSettle();
+
+    // De Nederlandse 409-melding van de server (benoemt het huishouden).
+    expect(
+      find.text('Je bent nog eigenaar van "Testhuis". '
+          'Draai eerst het eigenaarschap over, voordat je account '
+          'kan worden verwijderd.'),
+      findsOneWidget,
+    );
+
+    // Er is níets gewist: nog steeds op het profielscherm (sessie
+    // intact) en de knop is weer actief (niet meer "Wordt verwijderd…").
+    expect(find.text('Profiel'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Inloggen'), findsNothing);
+    final deleteButton =
+        find.widgetWithText(OutlinedButton, 'Account verwijderen');
+    expect(tester.widget<OutlinedButton>(deleteButton).onPressed, isNotNull);
+    // De call wél verstuurd (de server heeft hem met 409 afgewezen).
+    expect(
+        calls.where((r) =>
+            r.method == 'DELETE' && r.url.path == '/auth/account'),
+        hasLength(1));
   });
 }

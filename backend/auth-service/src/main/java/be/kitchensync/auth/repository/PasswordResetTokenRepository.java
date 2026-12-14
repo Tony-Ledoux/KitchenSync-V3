@@ -20,4 +20,7 @@ public interface PasswordResetTokenRepository extends JpaRepository<PasswordRese
      * actieve (nog ongebruikte) records wissen, historische (used) laten staan.
      */
     void deleteAllByUserIdAndUsedAtIsNull(String userId);
+
+    /** Account-verwijdering (API.md v0.1.20): ook de (historische) reset-records van een gewist account. */
+    void deleteAllByUserId(String userId);
 }

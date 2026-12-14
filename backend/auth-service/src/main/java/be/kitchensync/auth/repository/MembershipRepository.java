@@ -14,7 +14,12 @@ public interface MembershipRepository extends JpaRepository<Membership, String> 
 
     List<Membership> findByHouseholdId(String householdId);
 
+    long countByHouseholdId(String householdId);
+
     void deleteByHouseholdIdAndUserId(String householdId, String userId);
 
     void deleteByHouseholdId(String householdId);
+
+    /** Account-verwijdering (API.md v0.1.20): alle lidmaatschappen van deze user kwijt. */
+    void deleteByUserId(String userId);
 }
