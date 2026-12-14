@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
-import 'package:frontend/core/widgets/app_button.dart';
 import 'package:frontend/core/widgets/app_snackbar.dart';
 import 'package:frontend/features/auth/models/user.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
@@ -9,11 +8,11 @@ import 'package:frontend/features/auth/widgets/app_avatar.dart';
 import 'package:frontend/features/settings/pages/settings_page.dart';
 
 /// Dashboard (v0.1.17, vervangt het oude setup-scherm): het startscherm
-/// na inloggen — ongeacht het huishoudataal.
+/// na inloggen, als de user **minstens één** huishouden heeft.
+/// (0 huishoudens routeert [MyApp] direct naar de instellingen — daar
+/// zitten "Nieuw huishouden aanmaken" en "Ik heb een uitnodiging".)
 ///
 /// - **Actief huishouden** → welkomstknop met de actieve huishoudenkaart.
-/// - **0 huishoudens** (geen actief) → melding: een huishouden aanmaken
-///   kan in de **instellingen** (ook een uitnodiging accepteren).
 /// - **2+ huishoudens** (nog geen actief) → één kiezen; na de keuze
 ///   verdwijnt de lijst (het gekozen huishouden is actief). Wisselen
 ///   kan daarna alleen nog in de instellingen.
@@ -125,45 +124,9 @@ class _HomePageState extends State<HomePage> {
             );
           }
 
-          if (households.isEmpty) {
-            // ── 0 huishoudens: aanmaken/accepteren zit in instellingen ─
-            return Center(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(24),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 480),
-                  child: Column(
-                    children: [
-                      Icon(Icons.home_outlined,
-                          size: 56, color: theme.colorScheme.primary),
-                      const SizedBox(height: 16),
-                      Text(
-                        'Nog geen huishouden',
-                        style: theme.textTheme.headlineSmall,
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Een huishouden is het hart van KitchenSync: samen '
-                        'koken, plannen en boodschappen doen. Je kunt er in '
-                        'de instellingen een aanmaken — of je uitnodiging '
-                        'accepteren ("Ik heb een uitnodiging").',
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.bodyMedium,
-                      ),
-                      const SizedBox(height: 24),
-                      AppButton(
-                        label: 'Naar instellingen',
-                        icon: Icons.settings_outlined,
-                        onPressed: _openSettings,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          }
-
           // ── 2+ huishoudens: één kiezen (eenmalige keuze) ─────────────
+          // (0 huishoudens komt hier niet: [MyApp] routeert die state
+          //  direct naar de instellingen-pagina.)
           return SingleChildScrollView(
             padding: const EdgeInsets.all(24),
             child: ConstrainedBox(

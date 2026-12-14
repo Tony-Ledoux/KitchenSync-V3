@@ -517,16 +517,23 @@ Client: bij `401` → sessie verlopen → login-scherm. Bij stream-herstel: eers
   - Gateway: `/auth/invitations/accept` uit de unsecure-list gehaald
     (`AuthWebFilter`); de call vereist nu de sessie. De setup-sessie
     (geen huishouden) volstaat — `X-User-Id` is er al in.
-  - **Frontend**: `SetupPage` verdwijnt — na inloggen landt de gebruiker op
-    het **dashboard** (`HomePage`): 0 huishoudens → "Nog geen huishouden" +
-    "Naar instellingen" (aanmaken zit in de instellingen); 2+ → éénmalige
-    keuze (lijst verdwijnt daarna, wisselen gaat via de instellingen); 1 →
-    actieve huishoudenskaart. Onderbalk met Home + Instellingen.
+  - **Frontend**: `SetupPage` verdwijnt — na inloggen routeert de app:
+    **0 huishoudens → direct het instellingen-scherm** (nieuw account óf
+    uit het laatste huishouden gestapt/verwijderd; daar zitten "Nieuw
+    huishouden aanmaken" en "Ik heb een uitnodiging" — zodra er weer een
+    huishouden is schakelt de app terug naar het dashboard); **2+ →
+    eenmalige keuze** op het dashboard (`HomePage`, lijst verdwijnt daarna,
+    wisselen gaat via de instellingen); **1 → actieve huishoudenskaart**.
+    Onderbalk op het dashboard met Home + Instellingen.
     "Ik heb een uitnodiging" (instellingen): e-mailadres + 6-cijferige
     code → acceptatie voor het ingelogde account. Deep-link
     `…/invite/{token}` opent een dedicated `InvitePage`: niet ingelogd →
     haltscherm (eerst inloggen/registreren, daarna de acceptatie);
     ingelogd → één druk accepteert met de token.
+  - **Android deep link**: `AndroidManifest.xml` krijgt intent-filters voor
+    `…/invite/{token}` (dev-default `http://localhost` + `kitchensync://`
+    scheme, zelfde patroon als de reset-link v0.1.4) — zonder die filters
+    opende Android de link in de browser i.p.v. de app.
 - **0.1.16** (2026-12-13) — **Feature 27, stap 3: "te vermijden producten" in het volwassenenprofiel (§3, §4).**
   - **§3 `GET /auth/me`:** nieuw veld `avoidProducts: [productId]` —
     **globale** product-ids uit de catalogus (§4, v0.1.15). Ongevalideerde,

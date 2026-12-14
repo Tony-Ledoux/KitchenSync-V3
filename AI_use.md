@@ -2316,3 +2316,31 @@ server-intern). Geen backend-wijziging nodig voor deze feature.
 analyze` schoon (0 issues) + **frontend 128/128 tests groen**.
 `docs/API.md` v0.1.17 + deze entry. **Lokaal herbuilden:**
 `infra/docker compose up --build -d auth-service api-gateway`.
+
+### Feature 33 — patch (2026-12-14)
+
+Twee bugs na het draaien op een echt Android-apparaat:
+
+1. **Uitnodigings-deep link opende in de browser i.p.v. de app (Android).**
+   - **Oorzaak:** `AndroidManifest.xml` had alleen een intent-filter voor
+     de reset-link (`/reset-password/`); zonder een filter voor `/invite/`
+     wist Android niet dat de app die link kon openen.
+   - **Fix (AI):** twee intent-filters toegevoegd voor
+     `…/invite/{token}` — dev-default `http://localhost` (host-agnostisch,
+     zelfde patroon als reset) + `kitchensync://` scheme — zodat de app de
+     link intercepteert en `InvitePage` via `app_links` de token pakt.
+2. **Uit een huishouden gestapt → app bleef op het dashboard.**
+   - **Fix (AI):** `MyApp._sessionRoute()` (app.dart) routeert een
+     ingelogde sessie met **0 huishoudens** nu direct naar de
+     `SettingsPage` (niet het dashboard): daar zitten "Nieuw huishouden
+     aanmaken" en "Ik heb een uitnodiging". De 0-huishoudens-branch in
+     `HomePage` is daardoor overbodig geworden → verwijderd. Zodra er weer
+     een huishouden is (aangemaakt/uitnodiging geaccepteerd) schakelt de
+     app terug naar het dashboard.
+   - **Tests:** "Geen huishoudens: login → direct instellingen →
+     aanmaken" herschreven (na aanmaken schakelt de app terug naar het
+     dashboard met de actieve kaart); "Eén huishouden verwijderen"-test:
+     `Nieuw huishouden aanmaken` is nu `findsWidgets` (root én de
+     aangepushed instellingen tonen beide de knop).
+   - **Resultaat:** `flutter analyze` schoon (0 issues) + **128/128
+     frontend-tests groen**. Geen backend-wijziging.

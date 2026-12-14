@@ -14,11 +14,11 @@ import 'package:frontend/features/home/pages/home_page.dart';
 import 'package:frontend/features/settings/pages/settings_page.dart';
 
 /// Flow (API.md §2.1 v0.1.17):
-/// [LoginPage] --login--> [HomePage] (dashboard, altijd na inloggen):
-///   - actief huishouden → welkomstscherm met de huishoudenskaart;
-///   - 0 huishoudens → melding "aanmaken in de instellingen";
-///   - 2+ huishoudens, nog geen actief → eenmalige keuze (daarna verdwijnt
-///     de lijst — wisselen zit in de instellingen).
+/// [LoginPage] --login--> [HomePage] (dashboard) óf [SettingsPage]:
+///   - 0 huishoudens → direct [SettingsPage] (aanmaken/uitnodiging);
+///   - 2+ huishoudens, nog geen actief → eenmalige keuze op het dashboard
+///     (daarna verdwijnt de lijst — wisselen zit in de instellingen);
+///   - actief huishouden → welkomstscherm met de huishoudenskaart.
 /// De **balk onderaan** het dashboard gaat naar [SettingsPage] (ook vóór
 /// aanmelden bereikbaar via ⚙️ op het loginscherm, voor o.a. de server-URL).
 /// [SettingsPage] --uitloggen--> [LoginPage].
@@ -90,7 +90,8 @@ class MyApp extends StatelessWidget {
 /// - e-mailverificatielink actief → [EmailChangePage] (vóór alles, v0.1.13);
 /// - uitnodigingslink actief → [InvitePage] (vóór alles, v0.1.17);
 /// - geen sessie → login;
-/// - sessie → [HomePage] dashboard (actief huishouden / 0 / kiezen;
+/// - 0 huishoudens → [SettingsPage] (aanmaken/uitnodiging zitten daar);
+/// - sessie met huishoudens → [HomePage] dashboard (actief / kiezen;
 ///   instellingen via de balk onderaan).
 ///
 /// [ListenableBuilder] herbouwt zodra de sessie of één van de links
@@ -199,9 +200,17 @@ class _RootPageState extends State<_RootPage> {
           if (!session.isLoggedIn) {
             return LoginPage(auth: auth);
           }
+          // 0 huishoudens (nieuw account of uit het laatste huishouden
+          // gestapt/verwijderd) → **direct het instellingen-scherm**: daar
+          // zitten "Nieuw huishouden aanmaken" en "Ik heb een uitnodiging".
+          // Zodra er weer een huishouden is (aangemaakt of uitnodiging
+          // geaccepteerd) schakelt de root terug naar het dashboard.
+          if ((session.result?.households ?? const []).isEmpty) {
+            return SettingsPage(auth: auth);
+          }
           // Ingelogd (v0.1.17, vervangt het oude setup-scherm): dashboard
-          // met de huishoudestaat (actief / 0 / kiezen) en de instellingen
-          // via de balk onderaan.
+          // met de huishoudestaat (actief / kiezen) en de instellingen via
+          // de balk onderaan.
           return HomePage(auth: auth);
         },
       );

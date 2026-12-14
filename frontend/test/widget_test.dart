@@ -12,7 +12,6 @@ import 'package:frontend/core/data/api_config.dart';
 import 'package:frontend/core/data/app_theme.dart';
 import 'package:frontend/core/data/token_backend.dart';
 import 'package:frontend/core/data/token_store.dart';
-import 'package:frontend/core/widgets/app_button.dart';
 import 'package:frontend/core/widgets/app_text_field.dart';
 import 'package:frontend/features/auth/data/reset_link.dart';
 import 'package:frontend/features/auth/pages/login_page.dart';
@@ -189,7 +188,7 @@ void main() {
   });
 
   testWidgets(
-      'Geen huishoudens: login → dashboard → aanmaken in instellingen',
+      'Geen huishoudens: login → direct instellingen → aanmaken',
       (tester) async {
     final client = MockClient((request) async {
       final path = request.url.path;
@@ -211,13 +210,9 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Inloggen'));
     await tester.pumpAndSettle();
 
-    // Dashboard (0 huishoudens): melding dat aanmaken in de instellingen zit.
-    expect(find.text('Nog geen huishouden'), findsOneWidget);
-    expect(find.widgetWithText(AppButton, 'Naar instellingen'), findsOneWidget);
-
-    // Instellingen openen via de balk onderaan.
-    await tester.tap(find.widgetWithText(NavigationDestination, 'Instellingen'));
-    await tester.pumpAndSettle();
+    // 0 huishoudens → direct het instellingen-scherm (niet het dashboard):
+    // daar zitten "Nieuw huishouden aanmaken" + "Ik heb een uitnodiging".
+    expect(find.byType(SettingsPage), findsOneWidget);
 
     // "Nieuw huishouden aanmaken" → dialoog → naam → Aanmaken →
     // login-payload: het nieuwe huishouden is direct actief.
@@ -231,15 +226,12 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Aanmaken'));
     await tester.pumpAndSettle();
 
-    // Sessie aangevuld (nog op de instellingen-pagina): de boom toont
-    // het nieuwe huishouden als actief.
+    // Sessie aangevuld (0→1 huishoudens): de root schakelt van het
+    // instellingen-scherm terug naar het dashboard met de actieve kaart.
     expect(auth.session.currentHousehold?.id, 'h9');
-    await tester.scrollUntilVisible(
-        find.text('Testhuis'), 200,
-        scrollable: _settingsScrollable());
-    await tester.pumpAndSettle(); // ensureVisible-toepassen vóór de check
+    await tester.pumpAndSettle();
     expect(find.text('Testhuis'), findsOneWidget);
-    expect(find.text('Jouw rol: Eigenaar · actief'), findsOneWidget);
+    expect(find.text('Jouw rol: Eigenaar'), findsOneWidget);
   });
 
   testWidgets(
@@ -533,15 +525,16 @@ void main() {
     expect(calls, contains('DELETE /auth/households/h1'));
     expect(calls, isNot(contains('POST /auth/switch')));
 
-    // Actief huishouden = null; we staan nog op de instellingen-pagina
-    // (de top van de route-stack) en de boom toont geen huishoudens meer.
+    // Actief huishouden = null; we staan op de instellingen-pagina (de top
+    // van de route-stack) en de root is óók het instellingen-scherm geworden
+    // (0 huishoudens routeert daar naartoe) → géén huishoudens meer te zien.
     expect(auth.session.isLoggedIn, isTrue);
     expect(auth.session.currentHousehold, isNull);
     expect(auth.session.result?.households, isEmpty);
     expect(find.text('Eenzaam Huishouden'), findsNothing);
     // Aanmaken zit nog steeds in de instellingen (niet verdwenen).
     expect(find.widgetWithText(InkWell, 'Nieuw huishouden aanmaken'),
-        findsOneWidget);
+        findsWidgets);
   });
 
   testWidgets(
