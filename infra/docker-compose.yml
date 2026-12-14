@@ -58,8 +58,9 @@ services:
       # (uitnodigingen + wachtwoord-reset).
       BASE_URL: ${BASE_URL:-http://localhost:3000}
       # Cascade-delete bij `DELETE /auth/households/{id}` (API.md §3):
-      # stock-service wist dan zijn voorraad + opslaglocaties (§6, v0.1.18).
-      CASCADE_BASE_URLS: http://stock-service:8084
+      # stock-service wist dan zijn voorraad + opslaglocaties (§6, v0.1.18),
+      # ai-service wist de AI-instelling incl. de opgeslagen LLM-key (§8, v0.1.21).
+      CASCADE_BASE_URLS: http://stock-service:8084 http://ai-service:8086
     volumes:
       - ./keys:/keys:ro
     depends_on:
@@ -132,10 +133,19 @@ services:
     networks:
       - kitchensync
     environment:
-      # LLM endpoint + key are supplied by the client per request (BYO-key)
+      # Per-huishouden LLM-instellingen (API.md §8, v0.1.21): eigen Postgres;
+      # de API-key wordt hier AES-256-GCM-versleuteld met deze master-key
+      # (64 hex chars). Dev-default = vaste onveilige key; productie: .env.
+      DB_URL: jdbc:postgresql://postgres-ai:5432/aidb
+      DB_USER: ${DB_USER:-kitchensync}
+      DB_PASSWORD: ${DB_PASSWORD:-kitchensync}
+      AI_ENCRYPTION_KEY: ${AI_ENCRYPTION_KEY:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
       RECIPE_BASE_URL: http://recipe-service:8082
       PLANNING_BASE_URL: http://planning-service:8083
       STOCK_BASE_URL: http://stock-service:8084
+    depends_on:
+      postgres-ai:
+        condition: service_healthy
 
   # Dunne SMTP-relay (API.md §9): alleen intern bereikbaar (kitchensync-netwerk),
   # géén poorten naar de host en géén edge-netwerk — de gateway routeert /mail niet.
@@ -203,6 +213,25 @@ services:
       timeout: 3s
       retries: 12
 
+  # ai-service: per-huishouden LLM-instellingen (API.md §8, v0.1.21) —
+  # de API-key staat hier AES-256-GCM-versleuteld (nieuws, vóór v0.1.21
+  # was de LLM-key puur BYO-per-request en had de service géén DB).
+  postgres-ai:
+    image: postgres:16
+    networks:
+      - kitchensync
+    environment:
+      POSTGRES_DB: aidb
+      POSTGRES_USER: ${DB_USER:-kitchensync}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-kitchensync}
+    volumes:
+      - pg-ai-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kitchensync -d aidb"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
   mongodb:
     image: mongo:8
     networks:
@@ -249,6 +278,7 @@ volumes:
   pg-auth-data:
   pg-planning-data:
   pg-stock-data:
+  pg-ai-data:
   mongo-data:
   rustfs-data:
   mailpit-data:

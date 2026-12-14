@@ -179,8 +179,15 @@ class _MembersPageState extends State<MembersPage> {
     try {
       await _households.transferOwner(_householdId, member.userId);
       if (!mounted) return;
-      // Sessie is nog geldig (zelfde huishouden) — alleen de rol is
-      // veranderd; ververs de lijst zodat de badges kloppen.
+      // Rol is veranderd (wij → MEMBER), maar de tokens in de sessie
+      // bevatten nog de oude rol (JWT-claim `householdRole`): zonder
+      // refresh zou de instellingenpagina ons nog OWNER tonen ("Verwijder
+      // huishouden" actief) en zou `PUT /ai/settings` o.a. 403 geven.
+      // `switchHousehold` (POST /auth/switch) laat de backend de rol uit
+      // de DB herlezen en stuurt een nieuwe token-pair met de juiste rol —
+      // zelfde patroon als `_removeMember` (zelf-removal).
+      await widget.auth.switchHousehold(_householdId);
+      if (!mounted) return;
       if (await _load() && mounted) {
         AppSnackbar.showSuccess(
             context, 'Eigenaar is nu "${member.displayName}".');

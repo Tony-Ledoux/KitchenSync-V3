@@ -413,19 +413,32 @@ weggezet; terugbrengen met `PATCH {staged: true}`.
 | GET | `/files/{path...}` | (auth; tenant-check) Stroomt het bestand. Headers: `Content-Type`, `Cache-Control`. |
 | DELETE | `/files/{path...}` | (lid; eigen tenant of `public`-eigenaar) Verwijderen. |
 
-## 8. ai-service (`/ai`) — LLM-proxy (BYO-key)
+## 8. ai-service (`/ai`) — LLM-proxy (key per huishouden)
 
-Algebra: de app stuurt per request mee:
-```
-X-Llm-Base-Url: https://api.openai.com/v1     (of Ollama, Groq, lokale router — OpenAI-compatibel)
-X-Llm-Api-Key: sk-...
-X-Llm-Model: gpt-4o-mini                        (uit GET /ai/models)
-```
-De service slaat key/URL **nooit** op en logt ze **nooit**. Geen header → `400 LLM_CONFIG_MISSING`.
+Sinds v0.1.21: de LLM-instelling (**base URL**, **API-key**, **model**) wordt
+**per huishouden op de ai-service-backend** bewaard, zodat de AI voor het hele
+huishouden werkt (ook voor leden die zelf geen key hebben).
+
+Beveiliging:
+- De API-key staat **nooit** in cleartext in de DB: AES-256-GCM-versleuteld
+  (willekeurige IV per write) met de master-key `AI_ENCRYPTION_KEY`
+  (64 hex-tekens, uit `.env`; dev-default mag in `application.yml`).
+- De ruwe key wordt **nooit** naar een client geretourneerd (niet eens aan
+  de OWNER: maximaal `keyPreview` = laatste 4 tekens) en **nooit** gelogd.
+  Alleen als `Authorization: Bearer <key>` naar de provider verstuurd.
+- Rollen (API.md §2.3, de backend beslist):
+  - **OWNER** beheert: `PUT /ai/settings`, `DELETE /ai/settings`
+    (als MEMBER → `403 FORBIDDEN`);
+  - **elk lid** gebruikt: `GET /ai/settings`, `GET /ai/models`.
+- Cascade: `DELETE /auth/households/{id}` → ai-service wist de rij (incl.
+  de opgeslagen key) via `DELETE /internal/households/{id}` (API.md §3).
 
 | Methode | Path | Omschrijving |
 |---|---|---|
-| GET | `/ai/models` | (lid) Proxy → `{base}/models` (met key). `[{id, owned_by?}]` voor de dropdown. Fout provider-side → `502 LLM_UPSTREAM_ERROR` met Nederlands `message`. |
+| GET | `/ai/settings` | (lid) `{configured, baseUrl?, model?, keyPreview?}`. `configured: false` + lege velden = nog niet ingesteld (OWNER: invullen; MEMBER: "de eigenaar beheert de AI-instellingen"). |
+| PUT | `/ai/settings` | (OWNER) Body `{baseUrl, apiKey?, model?}` → retour dezelfde view. `baseUrl` verplicht, moet met `http://` of `https://` beginnen (anders `400 VALIDATION_ERROR`); `apiKey` verplicht bij het **eerste** opslaan, weggelaten bij latere wijziging = de bestaande key blijft; `model` leeg = wissen. |
+| DELETE | `/ai/settings` | (OWNER) Instelling (incl. opgeslagen key) definitief wissen → `204`. |
+| GET | `/ai/models` | (lid) Proxy → `{base}/models` met de **opgeslagen** key als Bearer-token. `[{id, owned_by?}]` voor de dropdown. Nog geen instelling → `400 LLM_CONFIG_MISSING`; fout provider-side → `502 LLM_UPSTREAM_ERROR` met Nederlands `message` (nooit met de key). |
 | POST | `/ai/suggest-menu` | (lid) `{weekFrom, presentProfiles?}` → context-gathering (planning: aanwezigheid + scores + allergenen; stock: voorraad + restjes; recipe: beschikbare recepten) → LLM met JSON-schema → **gevalideerd** `MenuSuggestion`: `{days: [{date, recipeId, reason?, warnings[]}], missingItems: [...]}`. App kan in 1 tap inplannen. |
 | POST | `/ai/generate-recipe` | (lid) `{description?, avoidAllergens: [allergenId], useFromStock: [productId], portions?}` → LLM → **gevalideerd** `Recipe`-object (conform §4, ingredienten op naam gematcht met de catalogus waar mogelijk, anders `customName`). App toont als **voorstel** en slaat op via `POST /recipes`. |
 
@@ -493,8 +506,7 @@ afgegeven.
     (default `http://localhost:3000, http://127.0.0.1:3000`; override `CORS_ALLOWED_ORIGINS`);
     onbekende origin → `403`.
   - methods `GET,POST,PUT,PATCH,DELETE,OPTIONS,HEAD`;
-    headers incl. `Authorization`, `X-Refresh-Token` en de BYO-LLM-headers
-    (`X-Llm-Base-Url`, `X-Llm-Api-Key`, `X-Llm-Model`).
+    headers incl. `Authorization` en `X-Refresh-Token`.
   - **exposed headers**: `X-Access-Token`, `X-Refresh-Token`, `Retry-After` —
     de roterende tokens moeten uit de response leesbaar zijn in de browser.
   - `allowCredentials=false` (auth is header-based, geen cookies);
@@ -517,6 +529,46 @@ Client: bij `401` → sessie verlopen → login-scherm. Bij stream-herstel: eers
 `GET /planning/shoppinglist` om de volledige staat te syncen, daarna events verwerken.
 
 ## Changelog
+
+- **0.1.21** (2026-12-14) — **AI-instellingen per huishouden op de backend (§8, ai-service) + owner-transfer ververst de sessie (frontend).**
+  De LLM-instelling (base URL, API-key, model) hoort thans bij het
+  **huishouden**, zodat de AI voor alle leden werkt. De key wordt
+  AES-256-GCM-versleuteld op de ai-service (master-key `AI_ENCRYPTION_KEY`
+  uit `.env`) en nooit naar een client teruggegeven (maximaal `keyPreview`
+  = laatste 4 tekens) noch gelogd. Vóór v0.1.21 reisde de key per request
+  mee (`X-Llm-*`-headers, "BYO per apparaat") en had de service géén DB.
+  - **Contract (§8):** `GET/PUT/DELETE /ai/settings` (OWNER beheert; elk
+    lid leest) + `GET /ai/models` (proxy met de opgeslagen key als
+    Bearer-token). Rollen: `PUT/DELETE` als MEMBER → `403 FORBIDDEN`;
+    onbekende/ontbrekende tenant-header → `401 UNAUTHENTICATED`;
+    niet-geconfigureerd → `400 LLM_CONFIG_MISSING` (models) respectievelijk
+    `configured: false` (settings view); provider-fout → `502
+    LLM_UPSTREAM_ERROR` (Nederlands, sans-key).
+  - **Backend (ai-service):** nieuwe module `be.kitchensync.ai` met
+    `AiSettings`-entity (Postgres, eigen `postgres-ai`-container),
+    `AiKeyCipher` (AES-256-GCM, willekeurige IV per write), `LlmClient`
+    (RestClient → `{base}/models`), `AiSettingsService` (rolregels +
+    validatie) en `AiSettingsController` + `InternalHouseholdsController`
+    (cascade: `DELETE /internal/households/{id}`, API.md §3).
+    Foutformaat conform §1.1 via `ApiExceptionHandler`.
+  - **Cascade (auth-service):** `CASCADE_BASE_URLS` krijgt
+    `http://ai-service:8086` (infra compose), zodat
+    `DELETE /auth/households/{id}` de AI-instelling (incl. opgeslagen key)
+    mee wisst.
+  - **Frontend (Flutter):** na `POST …/transfer-owner` (204) roept
+    `MembersPage` nu `auth.switchHousehold(huishoudenId)` aan — de
+    backend herleest de rol uit de DB en munt een nieuwe token-pair met de
+    rol **MEMBER**, zodat de instellingenpagina niet langer "Verwijder
+    huishouden" toont aan de voormalige eigenaar (zelfde patroon als
+    zelf-removal). Nieuw: AI-instellingenpagina onder het actieve
+    huishouden in de instellingen (URL + API-key + model-dropdown via
+    `GET /ai/models`); members zien "AI ingesteld ✓" en kunnen de AI
+    gebruiken, de key is voor hen niet zichtbaar.
+  - **Tests:** ai-service +unit (crypto, service-rolregels, LLM-proxy met
+    fake-provider) +integratie (Testcontainers Postgres, 12 scenarios
+    incl. Bearer-header-check, key-lek-checks, cascade). Frontend:
+    transfer-owner-widgettest (sessie ververst → MEMBER). `mvn verify`
+    groen; `flutter analyze` + `flutter test` groen.
 
 - **0.1.20** (2026-12-14) — **Account verwijderen vanaf de profielpagina: `DELETE /auth/account` (§3).**
   Een gebruiker kan nu zijn eigen account definitief verwijderen (met

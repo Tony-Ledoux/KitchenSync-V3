@@ -4,10 +4,22 @@ server:
 spring:
   application:
     name: ai-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:15436/aidb}
+    username: ${DB_USER:kitchensync}
+    password: ${DB_PASSWORD:kitchensync}
+  jpa:
+    hibernate:
+      ddl-auto: ${JPA_DDL_AUTO:update}
+    open-in-view: false
 
 ai:
-  # The LLM base URL and API key are bring-your-own: they arrive per request
-  # (X-Llm-Base-Url / X-Llm-Api-Key headers) and are never stored or logged.
+  # Per huishouden opgeslagen LLM-instellingen (API.md §8): de API-key wordt
+  # AES-256-GCM-versleuteld opgeslagen met deze master-key. Dev-default is
+  # bewust een vaste (onveilige) key — productie: AI_ENCRYPTION_KEY = 64 hex
+  # chars (32 bytes) uit .env. base_url/model zijn géén secrets en onversleuteld.
+  encryption-key: ${AI_ENCRYPTION_KEY:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
+  # LLM-call timeout (ISO-8601 duration, bv. PT2M)
   request-timeout: ${LLM_REQUEST_TIMEOUT:PT2M}
   max-output-tokens: ${LLM_MAX_OUTPUT_TOKENS:4096}
 

@@ -2544,3 +2544,94 @@ loginscherm.
 groen (130/130). `docs/API.md` v0.1.20 + deze entry. **Lokaal herbuilden:**
 `infra/docker compose up --build -d auth-service` (en de Flutter-app
 herbouwen voor de nieuwe profiel-sectie).
+
+---
+
+## Feature 37 — AI-instellingen per huishouden (backend-opgeslagen, versleuteld) + eigenaarschaps-overdracht ververst de sessie (API v0.1.21) (2026-12-14)
+
+Twee samenhangende zaken:
+1. **Bug:** na `POST /auth/households/{id}/transfer-owner` bleef de roeper
+   in de app een `OWNER` (oude JWT-claim) en zag hij nog steeds
+   "Verwijder huishouden" — hoewel hij nu `MEMBER` was.
+2. **Feature:** LLM-instelling (**base-URL, API-key, model**) **per
+   huishouden op de ai-service** opslaan, zodat alle leden de AI kunnen
+   gebruiken. De key wordt AES-256-GCM-versleuteld opgeslagen en wordt
+   nooit naar een client teruggestuurd (hoogstens `keyPreview`, laatste 4
+   tekens).
+
+**AI (OpenCode/Qwen):**
+- **Bugfix (frontend):** `MembersPage._transferOwner()` roept na een
+  geslaagde transfer `await widget.auth.switchHousehold(_householdId)` —
+  de backend leest de rol uit de DB en geeft een nieuw token-paar met de
+  rol `MEMBER`; `MyApp` herbouwt via `SessionState`. Zelfde patroon als de
+  zelf-verwijdering in `_removeMember`.
+- **Backend (nieuwe module `backend/ai-service`, Postgres):**
+  - `AiSettings` (entity, 1 rij per `householdId`): `baseUrl`, `model`,
+    `apiKeyEnc` (base64 van `IV ‖ ciphertext ‖ tag`, 12-byte willekeurige
+    IV per write); `AiKeyCipher` (AES-256-GCM) met master-key
+    `AI_ENCRYPTION_KEY` (64 hex, dev-default in `application.yml`,
+    productie via `infra/.env`).
+  - `AiSettingsService`: GET/PUT/DELETE met tenancy-filter op
+    `householdId`; `PUT`/`DELETE` alleen `X-Household-Role: OWNER` →
+    anders `403 FORBIDDEN`; lege `apiKey` in de PUT = bestaande key blijft.
+  - `LlmClient` + `GET /ai/models`: proxy naar `{baseUrl}/models` met de
+    **opgeslagen** key als Bearer (de ruwe key leeft alleen in het
+    geheugen tijdens de call); provider-fout → `502 LLM_UPSTREAM_ERROR`
+    (NL-melding, geen secrets in response/log).
+  - `InternalHouseholdsController`: `DELETE /internal/households/{id}`
+    (cascade van `DELETE /auth/households/{id}`); auth-service
+    `CASCADE_BASE_URLS` += `http://ai-service:8086`.
+  - Foutformaat per API.md §1.1 (`ApiException` + `ApiExceptionHandler`).
+  - `pom.xml` met het Mockito `-javaagent`-surefire-config (AGENTS.md),
+    `Dockerfile` + eigen `docker-compose.yml` (postgres-ai, port 15436,
+    DB `aidb`); service-port 8086.
+- **Tests (42/42 groen, `mvn verify` BUILD SUCCESS):**
+  `AiKeyCipherTest` (7: encrypt/decrypt, andere IV per write,
+  corrupte/brekele key → nette `IllegalStateException`),
+  `AiSettingsServiceTest` (13: rolregels 403/404, key-behouden-bij-lege-PUT,
+  preview-only), `LlmClientTest` (9: header-set, timeout, provider-fout →
+  502, geen key in melding), `AiSettingsIntegrationTest` (12, Testcontainers
+  Postgres: volledige CRUD-flow, cascade, tenant-isolatie, array-vorm
+  `/ai/models`).
+- **Infra:** `infra/docker-compose.yml` += `postgres-ai` + volume
+  `pg-ai-data` + ai-service op `kitchensync-internal` (edge → gateway →
+  ai-service; gateway routeert al `/ai/**` en stript `Authorization`).
+  `infra/.env.example` += `AI_ENCRYPTION_KEY`.
+- **Docs:** `docs/API.md` §8 volledig herschreven naar
+  per-huishouden-opgeslagen instelling (rolregels, `keyPreview`, cascade,
+  `LLM_UPSTREAM_ERROR`), header → v0.1.21, changelog v0.1.21; stale
+  `X-Llm-*`/BYO-referenties in de gateway-sectie weg.
+  `backend/ai-service/README.md` herschreven (endpointtabel,
+  `AI_ENCRYPTION_KEY`-waarschuwing: key wijzigen met bestaande
+  huishoudens = onleesbare keys).
+- **Frontend (Flutter):**
+  - `features/ai/models/ai_settings.dart` (`AiSettingsView`, `AiModel`),
+    `features/ai/services/ai_service.dart` (GET/PUT/DELETE `/ai/settings`,
+    GET `/ai/models` via `ApiClient`).
+  - `AiSettingsPage`: OWNER = formulier (base-URL + API-key +
+    model-dropdown uit `GET /ai/models`, met terugval op vrije tekst bij
+    provider-fout) + "Bewaren" + "Instelling wissen" (bevestiging);
+    MEMBER = read-only statuskaart. API-key is write-only (veld leeg =
+    huidige key behouden).
+  - `SettingsPage`: tile "AI-instellingen" in het actieve-huishouden-blok
+    (subtitel per rol).
+  - Tests: `ai_settings_test.dart` (+8: OWNER ingesteld/toont/bewaren/
+    lokaal URL-valideren/serverfout/wissen/models-fout; MEMBER read-only
+    ingesteld + niet-ingesteld); `household_test.dart` +1 regression:
+    transfer → `POST /auth/switch` → sessierol `MEMBER` (v0.1.21).
+
+**Mens (beslissingen):**
+- **Opslag-keuze:** de API-key hoort **per huishouden op de
+  backend** (alle leden kunnen de AI gebruiken), géén per-apparaat
+  "bring-your-own-key" als primaire route; **Postgres** (repo-conventie
+  Testcontainers+Postgres) i.p.v. SQLite; versleuteld op de rust met
+  master-key via env.
+- Bugverzoek: na eigenaarschaps-overdracht moet de roeper direct als
+  `MEMBER` behandeld worden (geen "Verwijder huishouden" meer).
+
+**Status:** `mvn verify` groen (42/42, ai-service). `flutter analyze`
+groen; `flutter test` groen (volle suite, 139 tests). `docs/API.md`
+v0.1.21 + deze entry. **Lokaal
+herbuilden:** `infra/docker compose up --build -d ai-service
+auth-service` (auth-service alleen als de cascade-URL meegaat) — en de
+Flutter-app herbouwen voor de nieuwe instellingenpagina.

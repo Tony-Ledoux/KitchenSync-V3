@@ -10,6 +10,7 @@ import 'package:frontend/core/widgets/app_snackbar.dart';
 import 'package:frontend/features/auth/models/user.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
 import 'package:frontend/features/auth/widgets/app_avatar.dart';
+import 'package:frontend/features/ai/pages/ai_settings_page.dart';
 import 'package:frontend/features/files/services/file_service.dart';
 import 'package:frontend/features/settings/pages/child_profiles_page.dart';
 import 'package:frontend/features/settings/pages/members_page.dart';
@@ -49,8 +50,6 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
-  String _unit = 'metrisch';
-
   bool _checking = false;
   bool _checkOk = false;
   String? _checkMessage;
@@ -131,6 +130,18 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  /// `/ai/settings` + `/ai/models` (API.md §8, v0.1.21): de AI-instelling
+  /// (LLM-base-URL, API-key, model) van het **actieve** huishouden.
+  /// OWNER beheert, MEMBER kijkt (read-only) — de rol komt uit de sessie
+  /// en de backend bevestigt haar (API.md §8).
+  Future<void> _openAiSettings() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AiSettingsPage(auth: widget.auth),
+      ),
+    );
+  }
+
   /// `/stock/locations` (API.md §6, stock-service): de opslaglocaties
   /// (ijskast, vriezer, kast, …) van het **actieve** huishouden.
   Future<void> _openStorageLocations() async {
@@ -182,6 +193,29 @@ class _SettingsPageState extends State<SettingsPage> {
               _logout();
             },
             child: const Text('Uitloggen'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// "Over de app": versie en korte omschrijving — altijd bereikbaar,
+  /// ook vóór aanmelden (de app is dan ook niet meer dan verbinding
+  /// en weergave).
+  void _showAbout() {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('KitchenSync'),
+        content: const Text(
+            'KitchenSync v0.1.0\n'
+            'De keukenmaat voor het gezamenlijke huishouden: recepten, '
+            'voorraad en profielen — gedeeld over alle leden via '
+            'de lokale gateway.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Sluiten'),
           ),
         ],
       ),
@@ -531,6 +565,18 @@ class _SettingsPageState extends State<SettingsPage> {
                         onTap: _openStorageLocations,
                       ),
                     ),
+                    const Divider(height: 1, indent: 16),
+                    Padding(
+                      padding: const EdgeInsets.only(left: 28),
+                      child: SettingsTile(
+                        icon: Icons.auto_awesome,
+                        label: 'AI-instellingen',
+                        subtitle: h.role == HouseholdRole.owner
+                            ? 'LLM-URL, API-key en model voor dit huishouden'
+                            : 'AI ingesteld door de eigenaar — instelling bekijken',
+                        onTap: _openAiSettings,
+                      ),
+                    ),
                     if (h.role == HouseholdRole.owner) ...[
                       // Verwijderen = OWNER-actie (API.md §3: `DELETE
                       // /auth/households/{id}`, cascade) — liddes zien de
@@ -593,9 +639,9 @@ class _SettingsPageState extends State<SettingsPage> {
           // horen bij het huishouden (API.md §3: `/auth/households/{id}/…`),
           // niet bij het account — dus in een eigen sectie, gekoppeld aan
           // het actieve huishouden.
-          // ── Voorkeuren ────────────────────────────────────────────
+          // ── Algemeen (altijd zichtbaar, ook vóór aanmelden) ───────
           SettingsSection(
-            title: 'Voorkeuren',
+            title: 'Algemeen',
             children: [
               // Thememodus komt uit [AppTheme] (centraal, lokaal bewaard) —
               // MyApp bouwt het hele app-thema opnieuw via AppTheme.notifier.
@@ -615,11 +661,10 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
               const Divider(height: 1, indent: 16),
               SettingsTile(
-                icon: Icons.straighten,
-                label: 'Eenheden',
-                value: _unit == 'metrisch' ? 'metrisch' : 'imperiaal',
-                onTap: () =>
-                    setState(() => _unit = _unit == 'metrisch' ? 'imperiaal' : 'metrisch'),
+                icon: Icons.info_outline,
+                label: 'Over de app',
+                subtitle: 'Versie en korte omschrijving',
+                onTap: _showAbout,
               ),
             ],
           ),
@@ -647,13 +692,6 @@ class _SettingsPageState extends State<SettingsPage> {
               ],
             ),
 
-          const SizedBox(height: 24),
-          Center(
-            child: Text(
-              'KitchenSync v0.1.0',
-              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.outline),
-            ),
-          ),
         ],
       ),
     );

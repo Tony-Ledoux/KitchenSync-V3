@@ -446,6 +446,102 @@ void main() {
     expect(find.text('Lid uitnodigen'), findsOneWidget);
   });
 
+  testWidgets(
+      'Eigenaarschap overdragen: transfer + sessie-refresh (POST /auth/switch) → wij zijn MEMBER (v0.1.21)',
+      (tester) async {
+    // Regression (Feature 37): na de transfer moest de app de sessie
+    // verversen — anders hingen de oude OWNER-claim in de token en zagen we
+    // nog steeds "Verwijder huishouden" / de OWNER-weergave.
+    bool transferred = false;
+    http.Request? switchRequest;
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (request.method == 'GET' && path == '/auth/households/h1/members') {
+        return _json(200, {
+          'members': [
+            {
+              'userId': 'u1',
+              'email': 'tonyl@voorbeeld.be',
+              'name': 'Tony Lievens',
+              'role': transferred ? 'MEMBER' : 'OWNER',
+              'allergens': <String>[],
+              'addedAt': '2026-01-01T00:00:00Z',
+            },
+            {
+              'userId': 'u2',
+              'email': 'marie@voorbeeld.be',
+              'name': 'Marie',
+              'role': transferred ? 'OWNER' : 'MEMBER',
+              'allergens': <String>[],
+              'addedAt': '2026-02-01T00:00:00Z',
+            },
+          ],
+          'children': <Map<String, dynamic>>[],
+        });
+      }
+      if (request.method == 'GET' && path == '/auth/households/h1/invitations') {
+        return _json(200, <Map<String, dynamic>>[]);
+      }
+      if (request.method == 'POST' && path == '/auth/households/h1/transfer-owner') {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        expect(body['toUserId'], 'u2');
+        transferred = true;
+        return _json(200, <String>[]);
+      }
+      if (request.method == 'POST' && path == '/auth/switch') {
+        switchRequest = request;
+        // Nieuw token-pair in de body (ApiClient slaat die op) + de rol
+        // is nu MEMBER — de backend heeft de rol uit de DB herlezen.
+        return _json(200, {
+          'accessToken': 'access-2',
+          'refreshToken': 'refresh-2',
+          'user': {
+            'id': 'u1',
+            'email': 'tonyl@voorbeeld.be',
+            'name': 'Tony Lievens',
+          },
+          'households': [
+            {
+              'householdId': 'h1',
+              'name': 'Testhuis',
+              'role': 'MEMBER',
+              'isCurrent': true,
+            },
+          ],
+        });
+      }
+      if (request.method == 'GET' && path == '/recipes/allergens') {
+        return _json(200, <Map<String, dynamic>>[]);
+      }
+      return _json(404, {'code': 'NOT_FOUND', 'message': 'Niet gevonden.'});
+    });
+    final auth = _auth(client);
+
+    await tester.pumpWidget(_app(MembersPage(auth: auth)));
+    await tester.pumpAndSettle();
+    expect(find.text('Jij · Eigenaar'), findsOneWidget);
+
+    // "Eigenaar maken" op Marie → bevestigingsdialoog → "Overdragen".
+    await tester.tap(find.byTooltip('Eigenaar maken'));
+    await tester.pumpAndSettle();
+    expect(find.text('Eigenaar worden?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Overdragen'));
+    await tester.pumpAndSettle();
+
+    // De transfer is verstuurd én de sessie is ververst — zonder de
+    // switch-call had de app de oude OWNER-claim behouden.
+    expect(switchRequest, isNotNull);
+    expect(jsonDecode(switchRequest!.body)['householdId'], 'h1');
+
+    // Sessie: wij zijn nu MEMBER in h1 (rol uit het switch-respons).
+    expect(auth.session.currentHousehold?.role, HouseholdRole.member);
+
+    // De pagina is verversd: wij lid, Marie eigenaar.
+    expect(find.text('Jij · Lid'), findsOneWidget);
+    expect(find.text('Eigenaar'), findsOneWidget);
+    expect(find.text('Eigenaar is nu "Marie".'), findsOneWidget);
+  });
+
   // ── Opslaglocaties (API.md §6) ──────────────────────────────────────────
 
   testWidgets('Opslaglocaties-pagina toont naam, ruimte en type',
