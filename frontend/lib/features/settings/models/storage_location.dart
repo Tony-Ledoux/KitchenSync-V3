@@ -20,7 +20,7 @@ enum StorageLocationType {
 
   /// Icoon per type.
   IconData get icon => switch (this) {
-        ijskast => Icons.sunny_snowing,
+        ijskast => Icons.kitchen_outlined,
         diepvriezer => Icons.ac_unit_outlined,
         kast => Icons.inventory_2_outlined,
         ander => Icons.folder_outlined,
