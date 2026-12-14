@@ -33,7 +33,7 @@ import java.util.Set;
  * </ol>
  *
  * <p>Unsecure (zonder token): {@code POST /auth/register}, {@code POST /auth/login},
- * {@code POST /auth/invitations/accept}, {@code POST /auth/password-reset/request},
+ * {@code POST /auth/password-reset/request},
  * {@code POST /auth/password-reset/confirm},
  * {@code POST /auth/password-reset/verify-code} (v0.1.8 — code + e-mailadres
  * zijn de check, de server munt de token),
@@ -51,10 +51,12 @@ import java.util.Set;
 @Order(Ordered.HIGHEST_PRECEDENCE + 10) // ná de rate-limit-filter
 public class AuthWebFilter implements WebFilter {
 
+    // Opmerking v0.1.17: `/auth/invitations/accept` is hier GEEN — de acceptatie
+    // is geauthenticeerd (X-User-Id uit de gateway is de aanroeper; de server
+    // maakt geen account meer aan).
     private static final Set<String> PUBLIC_POST_PATHS = Set.of(
             "/auth/register",
             "/auth/login",
-            "/auth/invitations/accept",
             "/auth/password-reset/request",
             "/auth/password-reset/confirm",
             "/auth/password-reset/verify-code",

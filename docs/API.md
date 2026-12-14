@@ -57,9 +57,11 @@ bouwen beide hierop; wijzigingen alleen via dit bestand + changelog onderaan.
   of **meerdere** huishoudens heeft (dan kiest de app er een via `POST /auth/switch`).
   Met **exact 1** huishouden krijgt de user direct een huishoudensgebonden sessie.
   Een setup-token geldt alleen voor account- en setup-endpoints (`/auth/me`, `/auth/households`,
-  `POST /auth/households`, `/auth/switch`, `/auth/logout`, `/auth/invitations/accept`);
+  `POST /auth/households`, `/auth/switch`, `/auth/logout`, `POST /auth/invitations/accept`);
   per-huishouden resources (recipes, planning, stock, …) zijn er niet mee te bereiken —
   de gateway voert in die context géén `X-Household-Id` mee en de services vereisen die.
+   Sinds v0.1.17 is `POST /auth/invitations/accept` **geauthenticeerd** (de aanroeper komt
+   uit `X-User-Id`; de setup-sessie volstaat) — zie §3 "Uitnodigingsacceptatie".
 
 - **Refresh token**: opaque random string (256 bit), TTL **7 dagen**, **roterend** (elke refresh
   levert een nieuwe op; de oude wordt onmiddellijk verdaagd). Alleen de **SHA-256-hash** wordt opgeslagen.
@@ -169,18 +171,26 @@ Gateway-gedrag (per request, in deze volgorde):
 |---|---|---|
 | POST | `/auth/households` | `{name}` → nieuw huishouden; aanmaker = `OWNER`. Retour = **login-payload** (zelfde vorm als `POST /auth/login`): tokens **voor het nieuwe huishouden**, `households[]` met `isCurrent=true` op het nieuwe — de app is na deze call klaar, geen aparte switch nodig. |
 | GET | `/auth/households/{id}/members` | (lid) Leden: `[{userId, email, name, role, allergens, addedAt}]` + `children: [{childId, name, allergens, scheduleRef}]`. |
-| POST | `/auth/households/{id}/invitations` | (OWNER of MEMBER) `{email, note?}` → uitnodiging (token, TTL 72h) + e-mail via de **mail-service** (intern, §9). Retour `{invitationId, email, expiresAt}`. |
+| POST | `/auth/households/{id}/invitations` | (OWNER of MEMBER) `{email, note?}` → uitnodiging (link-token + 6-cijferige code, TTL 72h) + e-mail via de **mail-service** (intern, §9): deep-link `{BASE_URL}/invite/{token}`, **QR-code van die link** én de **code** (v0.1.17, zelfde opbouw als de reset-e-mail). In de DB alleen de SHA-256-hashes. Retour `{invitationId, email, expiresAt}`. |
 | GET | `/auth/households/{id}/invitations` | (lid) Openstaande uitnodigingen. |
 | DELETE | `/auth/households/{id}/invitations/{invId}` | (lid) Intrekken openstaande uitnodiging. |
 | DELETE | `/auth/households/{id}/members/{userId}` | (OWNER, of zelf=uitloggen) Lid verwijderen. |
 | POST | `/auth/households/{id}/transfer-owner` | (OWNER) `{toUserId}` → atomaire owner-overdracht; er is nooit een moment zonder OWNER. `409` als doel geen MEMBER is. |
 | DELETE | `/auth/households/{id}` | (OWNER) Huishouden + al zijn data cascade verwijderen (de services worden via interne calls opgeroepen). |
 
-### Uitnodigingsacceptatie (de "nooit dupliceren"-regel)
+### Uitnodigingsacceptatie (v0.1.17 — zelfde machtigingsvorm als de wachtwoord-reset)
+
+De uitnodigings-e-mail bevat de deep-link `{BASE_URL}/invite/{token}` (én een **QR-code**
+van diezelfde link) en een **6-cijferige code** — zelfde opbouw als de reset-e-mail
+(v0.1.8: code + e-mailadres zijn samen de check; in de DB alleen SHA-256-hashes).
+Acceptatie is **geauthenticeerd**: de aanroeper (gateway-header `X-User-Id`) wordt als
+`MEMBER` aan het huishouden van de uitnodiging toegevoegd. De backend maakt **nooit**
+een account aan — de app is vóór acceptatie altijd ingelogd (deep-link-flow: eerst
+inloggen/registreren, daarna de link volgen; code-flow: de gebruiker is al ingelogd).
 
 | Methode | Path | Body | Gedrag |
 |---|---|---|---|
-| POST | `/auth/invitations/accept` | `{invitationToken, password?}` | 1. Token onbekend/verlopen → `404`/`410`. 2. Al geaccepteerd → `409`. 3. E-mail uit uitnodiging heeft **al** een account → `password` mag **niet** meekomen; alleen het lidmaatschap wordt gekoppeld. 4. Geen account → `password` verplicht; user + lidmaatschap in één transactie. 5. User is al lid → `409`. **De e-mail van de ingelogde user moet exact matchen met de uitnodiging, anders `403`** — een user kan zich dus niet via iemands link bij een huishouden knopen. **Retour: login-payload** (zelfde vorm als `POST /auth/login`, tokens voor het uitgenodigde huishouden), zodat de app direct doorgaat. |
+| POST | `/auth/invitations/accept` | `{token}` **óf** `{code, email}` | 1. **Machtiging opzoeken**: de link-token (deep-link/QR) óf de 6-cijferige code mét e-mailbinding — de code moet tot **dit** e-mailadres horen (code van ander adres → zelfde `404`, géén leak; zelfde regels als `password-reset/verify-code`). Geen veld, of onvolledige combinatie → `400 VALIDATION_ERROR`. 2. Onbekend/introkken → `404` · verlopen → `410 GONE` · al gebruikt → `409 CONFLICT`. 3. De **aanroeper** (`X-User-Id`) wordt als `MEMBER` lid van het huishouden — er wordt **géén account aangemaakt**; al lid → `409 CONFLICT`. **Retour: login-payload** (zelfde vorm als `POST /auth/login`, tokens voor het uitgenodigde huishouden), zodat de app direct doorgaat. |
 
 ### Kindprofielen (per huishouden, geen login)
 
@@ -435,7 +445,7 @@ afgegeven.
   `/stock/** → stock:8084`, `/files/** → file:8085`, `/ai/** → ai:8086`.
   **`/mail/**` wordt géén gerouteerd** (mail-service is alleen intern bereikbaar, §9).
 - Unsecure routes (zonder token): `POST /auth/register`, `POST /auth/login`,
-  `POST /auth/invitations/accept`, `POST /auth/password-reset/request`,
+  `POST /auth/password-reset/request`,
   `POST /auth/password-reset/confirm`,
   `POST /auth/password-reset/verify-code` (v0.1.8 — code + e-mailadres zijn
   de check, de server munt de token),
@@ -485,6 +495,38 @@ Client: bij `401` → sessie verlopen → login-scherm. Bij stream-herstel: eers
 
 ## Changelog
 
+- **0.1.17** (2026-12-14) — **Uitnodigingsacceptatie herwerkt naar het reset-patroon:
+  code + e-mailadres, en de backend maakt nooit een account aan (§3).**
+  - `POST /auth/households/{id}/invitations` (OWNER of MEMBER): de uitnodiging
+    krijgt naast de link-token een **6-cijferige code** (TTL 72h; in de DB alleen
+    de SHA-256-hashes van token én code — zelfde opbouw als de reset-codes,
+    v0.1.8). De e-mail via de **mail-service** bevat: deep-link
+    `{BASE_URL}/invite/{token}`, een **QR-code van die link** en de **code**.
+    Retour ongewijzigd: `{invitationId, email, expiresAt}`.
+  - `POST /auth/invitations/accept` is nu **geauthenticeerd** (was publiek
+    met `password?`). Body: `{token}` (deep-link/QR) **óf** `{code, email}`
+    (de code mét e-mailbinding — code van ander adres → zelfde `404`, géén
+    leak; geen veld of onvolledige combinatie → `400 VALIDATION_ERROR`).
+    De **aanroeper** (gateway-header `X-User-Id`) wordt als `MEMBER` aan het
+    huishouden van de uitnodiging toegevoegd — de server maakt **nooit** een
+    account aan (de app is vóór acceptatie altijd ingelogd: deep-link-flow
+    = eerst inloggen/registreren, daarna de link volgen; code-flow = al
+    ingelogd). Onbekend/introkken → `404` · verlopen → `410 GONE` ·
+    al geaccepteerd of al lid → `409 CONFLICT`. Retour ongewijzigd:
+    **login-payload** (tokens voor het uitgenodigde huishouden).
+  - Gateway: `/auth/invitations/accept` uit de unsecure-list gehaald
+    (`AuthWebFilter`); de call vereist nu de sessie. De setup-sessie
+    (geen huishouden) volstaat — `X-User-Id` is er al in.
+  - **Frontend**: `SetupPage` verdwijnt — na inloggen landt de gebruiker op
+    het **dashboard** (`HomePage`): 0 huishoudens → "Nog geen huishouden" +
+    "Naar instellingen" (aanmaken zit in de instellingen); 2+ → éénmalige
+    keuze (lijst verdwijnt daarna, wisselen gaat via de instellingen); 1 →
+    actieve huishoudenskaart. Onderbalk met Home + Instellingen.
+    "Ik heb een uitnodiging" (instellingen): e-mailadres + 6-cijferige
+    code → acceptatie voor het ingelogde account. Deep-link
+    `…/invite/{token}` opent een dedicated `InvitePage`: niet ingelogd →
+    haltscherm (eerst inloggen/registreren, daarna de acceptatie);
+    ingelogd → één druk accepteert met de token.
 - **0.1.16** (2026-12-13) — **Feature 27, stap 3: "te vermijden producten" in het volwassenenprofiel (§3, §4).**
   - **§3 `GET /auth/me`:** nieuw veld `avoidProducts: [productId]` —
     **globale** product-ids uit de catalogus (§4, v0.1.15). Ongevalideerde,

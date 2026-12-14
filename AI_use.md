@@ -2178,3 +2178,141 @@ groen** (incl. de 3 nieuwe). API-contract ongewijzigd (het
 `DELETE /auth/households/{id}`-endpoint bestond al sinds v0.1.1 in
 API.md §3; de cascade-calls naar de zusterservices zijn
 server-intern). Geen backend-wijziging nodig voor deze feature.
+
+---
+
+## Feature 33 — Uitnodigingsflow herwerkt naar het reset-patroon: code + e-mail, geen account-aanmaak (API v0.1.17) (2026-12-14)
+
+**AI (OpenCode/Qwen):**
+- **Backend (auth-service):**
+  - Invitation: nieuwe kolom codeHash (SHA-256 van de 6-cijferige code;
+    alleen de hash in de DB — zelfde conventie als de reset-codes, v0.1.8).
+    InvitationRepository.findByCodeHash.
+  - InvitationService: create() keert nu CreatedInvitation(Invitation,
+    String code); ccept(String callerId, AcceptInvitationRequest) is
+    **geauthenticeerd** — de aanroeper uit X-User-Id wordt als MEMBER
+    aan het huishouden van de uitnodiging toegevoegd; er wordt **nooit** een
+    account aangemaakt. Machtiging = link-token {token} óf de 6-cijferige
+    code mét e-mailbinding {code, email} (code van ander adres → zelfde
+    404, géén leak; zelfde regels als password-reset/verify-code).
+    REVOKED/ongeldig → 404 · verlopen → 410 GONE · al gebruikt of al lid
+    → 409 CONFLICT. Retour: uthService.issueForUser(caller, householdId)
+    (login-payload, zelfde vorm als POST /auth/login).
+  - AcceptInvitationRequest DTO herschreven: {token?} | {code?, email?}
+    met hasToken() / hasCodeAndEmail(); onvolledig → 400.
+  - Nieuwe InvitationController: POST /auth/invitations/accept vereist
+    de X-User-Id-header (afwezig → 401).
+  - E-mailtemplate (mail-service): deep-link {BASE_URL}/invite/{token} +
+    **QR-code van die link** + de 6-cijferige code + logo.
+- **Gateway:** AuthWebFilter: /auth/invitations/accept uit
+  PUBLIC_POST_PATHS gehaald — de acceptatie vereist nu de sessie
+  (auth-filter injecteert X-User-Id); de setup-sessie volstaat.
+- **Tests (auth-service 84/84, api-gateway 27/27):**
+  HouseholdIntegrationTest herschreven — 5 accept-scenario's
+  (token-succes, code+email-succes, code-ander-adres → 404,
+  verlopen → 410, al-geaccepteerd → 409, al-lid → 409,
+  onvolledige body → 400, ontbrekende X-User-Id → 401);
+  MailTemplatesTest aangepast (code + QR + link in de uitnodigingsmail).
+- **Frontend:**
+  - SetupPage **verwijderd**. Nieuwe HomePage (dashboard) na inloggen:
+    0 huishoudens → 
+
+---
+
+## Feature 33 — Uitnodigingsflow herwerkt naar het reset-patroon: code + e-mail, geen account-aanmaak (API v0.1.17) (2026-12-14)
+
+**AI (OpenCode/Qwen):**
+- **Backend (auth-service):**
+  - `Invitation`: nieuwe kolom `codeHash` (SHA-256 van de 6-cijferige code;
+    alleen de hash in de DB — zelfde conventie als de reset-codes, v0.1.8).
+    `InvitationRepository.findByCodeHash`.
+  - `InvitationService`: `create()` keert nu `CreatedInvitation(Invitation,
+    String code)`; `accept(String callerId, AcceptInvitationRequest)` is
+    **geauthenticeerd** — de aanroeper uit `X-User-Id` wordt als `MEMBER`
+    aan het huishouden van de uitnodiging toegevoegd; er wordt **nooit** een
+    account aangemaakt. Machtiging = link-token `{token}` óf de 6-cijferige
+    code mét e-mailbinding `{code, email}` (code van ander adres → zelfde
+    `404`, géén leak; zelfde regels als `password-reset/verify-code`).
+    REVOKED/ongeldig → `404` · verlopen → `410 GONE` · al gebruikt of al lid
+    → `409 CONFLICT`. Retour: `authService.issueForUser(caller, householdId)`
+    (login-payload, zelfde vorm als `POST /auth/login`).
+  - `AcceptInvitationRequest` DTO herschreven: `{token?} | {code?, email?}`
+    met `hasToken()` / `hasCodeAndEmail()`; onvolledig → `400`.
+  - Nieuwe `InvitationController`: `POST /auth/invitations/accept` vereist
+    de `X-User-Id`-header (afwezig → `401`).
+  - E-mailtemplate (mail-service): deep-link `{BASE_URL}/invite/{token}` +
+    **QR-code van die link** + de 6-cijferige code + logo.
+- **Gateway:** `AuthWebFilter`: `/auth/invitations/accept` uit
+  `PUBLIC_POST_PATHS` gehaald — de acceptatie vereist nu de sessie
+  (auth-filter injecteert `X-User-Id`); de setup-sessie volstaat.
+- **Tests (auth-service 84/84, api-gateway 27/27):**
+  `HouseholdIntegrationTest` herschreven — 5 accept-scenario's
+  (token-succes, code+email-succes, code-ander-adres → `404`,
+  verlopen → `410`, al-geaccepteerd → `409`, al-lid → `409`,
+  onvolledige body → `400`, ontbrekende `X-User-Id` → `401`);
+  `MailTemplatesTest` aangepast (code + QR + link in de uitnodigingsmail).
+- **Frontend:**
+  - `SetupPage` **verwijderd**. Nieuwe `HomePage` (dashboard) na inloggen:
+    0 huishoudens → "Nog geen huishouden" + "Naar instellingen" (aanmaken
+    zit in de instellingen); 2+ → **eenmalige** keuze (na keuze verdwijnt
+    de lijst, wisselen gaat via de instellingen); 1 → actieve huishoudenskaart.
+    Onderbalk (NavigationBar) met Home + Instellingen.
+  - "Ik heb een uitnodiging" (instellingen): dialoog met e-mailadres +
+    6-cijferige code → `acceptInvitation(email:, code:)` voor het ingelogde
+    account; foutmelding in de dialoog.
+  - **Deep-link-flow:** `invite_link.dart` (ChangeNotifier, web
+    `Uri.base` / native `app_links`) + `InvitePage`: link opent de app;
+    niet ingelogd → **haltscherm** ("Inloggen" duwt `LoginPage`; na
+    succesvolle login poppt het scherm automatisch en keert de gebruiker
+    terug); ingelogd → één druk op "Uitnodiging accepteren" doet
+    `acceptInvitation(token:)`.
+  - `app.dart`: routing herschreven rond `HomePage`; `_RootPage` nu
+    StatefulWidget met een SessionState-listener die na uitloggen de
+    route-stack **terug naar de root** popt (`popUntil(route.isFirst)`) —
+    anders bleef Settings boven het loginscherm liggen.
+  - `auth_service.dart`: `acceptInvitation({token, code, email})`
+    herschreven — geauthenticeerde call, geen password.
+  - `settings_page.dart`: de pagina herbouwt nu via `ListenableBuilder`
+    op `SessionState` (bugfix: na huishoudenaanmaak/uitnodigingsacceptatie
+    bleef de boom stale staan, omdat de route niet herbouwde op
+    sessiewissel).
+- **Tests (frontend 128/128):**
+  - Alle `SetupPage`-afhankelijke tests in `widget_test.dart` herschreven
+    naar de dashboard-flow (login → dashboard → uitloggen; 0 huishoudens →
+    "Naar instellingen" → aanmaken; meerdere → eenmalige keuze → actieve
+    kaart; "Nieuw huishouden"-tests ×2; verwijder-huishouden-tests ×3 met
+    eindtoestand op de SettingsPage).
+  - Alle post-login tests die Settings nodig hebben openen die nu via de
+    NavigationBar ("Instellingen"); `profile_page_test.dart`-helper
+    `_openProfile` aangepast.
+  - **Testframework-valkuil (documentatie):** `scrollUntilVisible` kiest
+    per default de **eerste** `Scrollable` in de tree — met Settings boven
+    het dashboard is dat het dashboard achterin, dus draggen scrollden de
+    verkeerde lijst ("Bad state: No element"). Oplossing: expliciete
+    `scrollable:`-finder scoped op `SettingsPage`
+    (`_settingsScrollable()` helper) + `pumpAndSettle()` vóór taps.
+- **Docs:** `docs/API.md` — §2.1 setup-sessie-lijst (accept nu
+  geauthenticeerd), §3 uitnodigingsacceptatie (nieuwe body + gedrag, oude
+  "exacte e-mailmatch = 403"-regel vervallen), §2.1 uitnodigingsaanmaak
+  (code + QR + link in de e-mail), §10 unsecure-routes (accept eruit),
+  changelog v0.1.17.
+
+**Mens (beslissingen):**
+- Flow-spec (letterlijk): "the moment a user enters the 6 digit code he is
+  already logged in… he enters the 6digit code and the mail address he
+  recieved the invite on. if it is a match accept is for the account
+  checking the code" — en voor de deep-link: "if not logged in halt here,
+  the user logs in or registers and follows the link again… so at no point
+  does the backend needs to create an account".
+- "the userId is in the headers for the lookup, so add the userId to the
+  household as a member".
+- Dashboard: na keuze van een huishouden verdwijnt de lijst van het
+  dashboard; wisselen alleen via Settings. Onderbalk met link naar
+  Settings. `SetupPage` verdwijnt.
+- E-mail: 6-cijferige code + deep-link + QR van die link (zelfde opbouw
+  als de wachtwoord-reset-mail).
+
+**Status:** `auth-service` 84/84 + `api-gateway` 27/27 + `flutter
+analyze` schoon (0 issues) + **frontend 128/128 tests groen**.
+`docs/API.md` v0.1.17 + deze entry. **Lokaal herbuilden:**
+`infra/docker compose up --build -d auth-service api-gateway`.

@@ -170,6 +170,10 @@ Future<void> _openProfile(
   await tester.tap(find.widgetWithText(FilledButton, 'Inloggen'));
   await tester.pumpAndSettle();
 
+  // Instellingen openen via de balk onderaan het dashboard (v0.1.17).
+  await tester.tap(find.widgetWithText(NavigationDestination, 'Instellingen'));
+  await tester.pumpAndSettle();
+
   await tester.scrollUntilVisible(find.text('Profiel bewerken'), 200);
   await tester.tap(find.widgetWithText(InkWell, 'Profiel bewerken'));
   await tester.pumpAndSettle();

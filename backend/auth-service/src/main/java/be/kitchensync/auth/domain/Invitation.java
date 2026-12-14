@@ -38,6 +38,14 @@ public class Invitation {
     @Column(nullable = false, unique = true, length = 64)
     private String token;
 
+    /**
+     * SHA-256 van de 6-cijferige code in dezelfde uitnodigings-e-mail (v0.1.17,
+     * zelfde principe als {@link PasswordResetToken#codeHash}). De plaintext
+     * leeft alleen in de e-mail. {@code null} op rijen vóór v0.1.17.
+     */
+    @Column(name = "code_hash", unique = true, length = 64)
+    private String codeHash;
+
     @Column(name = "invited_by", nullable = false, length = 36)
     private String invitedBy;
 
@@ -58,12 +66,13 @@ public class Invitation {
     }
 
     public Invitation(String id, String householdId, String email, String note,
-                      String token, String invitedBy, Instant expiresAt) {
+                      String token, String codeHash, String invitedBy, Instant expiresAt) {
         this.id = id;
         this.householdId = householdId;
         this.email = email;
         this.note = note;
         this.token = token;
+        this.codeHash = codeHash;
         this.invitedBy = invitedBy;
         this.status = InvitationStatus.PENDING;
         this.expiresAt = expiresAt;
@@ -87,6 +96,10 @@ public class Invitation {
 
     public String getToken() {
         return token;
+    }
+
+    public String getCodeHash() {
+        return codeHash;
     }
 
     public String getInvitedBy() {

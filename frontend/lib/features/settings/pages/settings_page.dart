@@ -19,6 +19,7 @@ import 'package:frontend/features/settings/services/allergen_master_service.dart
 import 'package:frontend/features/settings/services/household_service.dart';
 import 'package:frontend/features/settings/services/product_catalog_service.dart';
 
+import '../widgets/accept_invitation_dialog.dart';
 import '../widgets/change_password_dialog.dart';
 import '../widgets/create_household_dialog.dart';
 import '../widgets/settings_section.dart';
@@ -233,6 +234,30 @@ class _SettingsPageState extends State<SettingsPage> {
         context, 'Huishouden${current == null ? '' : ' "${current.name}"'} aangemaakt — je bent er nu OWNER van.');
   }
 
+  /// `POST /auth/invitations/accept` (API.md §3, v0.1.17): uitnodiging
+  /// accepteren met de **6-cijferige code + het e-mailadres** waar de
+  /// uitnodiging naar is gestuurd. De acceptatie is geauthenticeerd: de
+  /// **ingelogde** gebruiker wordt als MEMBER aan het uitgenodigde
+  /// huishouden toegevoegd — de server maakt géén account aan. De dialoog
+  /// toont API-fouten (bv. code hoort niet tot dat adres → `404`); na
+  /// succes is de sessie aangevuld (het uitgenodigde huishouden is actief).
+  Future<void> _acceptInvitation() async {
+    final user = widget.auth.session.result?.user;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AcceptInvitationDialog(
+        auth: widget.auth,
+        initialEmail: user?.email,
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final current = widget.auth.session.currentHousehold;
+    AppSnackbar.showSuccess(
+        context,
+        'Uitnodiging geaccepteerd'
+        '${current == null ? '' : ' — "${current.name}" is actief.'}');
+  }
+
   /// `POST /auth/switch` (API.md §3): nieuwe token-pair voor het gekozen
   /// huishouden — de sessie update en de app toont het nieuwe context.
   Future<void> _switchHousehold(Household household) async {
@@ -328,8 +353,17 @@ class _SettingsPageState extends State<SettingsPage> {
 
   /// Al het sessiedata komt uit de [AuthService] (API.md §3) — dit scherm
   /// toont het, het bepaalt de navigatie niet (dat doet MyApp via SessionState).
+  ///
+  /// De [ListenableBuilder] herbouwt de pagina bij **elke** sessiewissel
+  /// (login/uitloggen/wisselen/aanmaken/uitnodiging accepteren): deze pagina
+  /// staat op een eigen route en zou anders stalle huishoudens tonen.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: widget.auth.session,
+        builder: (context, _) => _buildContent(),
+      );
+
+  Widget _buildContent() {
     final theme = Theme.of(context);
     // De toggle toont de **effectieve** donker/licht-status, niet de opgeslagen
     // modus: in systeemmodus hangt die af van het OS-brightness. Zo toont de
@@ -542,6 +576,15 @@ class _SettingsPageState extends State<SettingsPage> {
                   label: 'Nieuw huishouden aanmaken',
                   subtitle: 'Aanmaker wordt OWNER — je wisselt er direct naar over',
                   onTap: _createHousehold,
+                ),
+                const Divider(height: 1, indent: 16),
+                SettingsTile(
+                  icon: Icons.mark_email_read_outlined,
+                  label: 'Ik heb een uitnodiging',
+                  subtitle:
+                      '6-cijferige code + e-mailadres uit de uitnodigings-e-mail — '
+                      'je komt als lid in het uitgenodigde huishouden',
+                  onTap: _acceptInvitation,
                 ),
               ],
             ),

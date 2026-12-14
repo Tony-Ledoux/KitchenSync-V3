@@ -1,5 +1,6 @@
 package be.kitchensync.auth.web;
 
+import be.kitchensync.auth.domain.Invitation;
 import be.kitchensync.auth.service.ChildProfileService;
 import be.kitchensync.auth.service.HouseholdService;
 import be.kitchensync.auth.service.InvitationService;
@@ -84,7 +85,11 @@ public class HouseholdController {
     public InvitationResponse createInvitation(@PathVariable String householdId,
                                                @RequestHeader("X-User-Id") String userId,
                                                @Valid @RequestBody CreateInvitationRequest req) {
-        return invitationService.create(householdId, userId, req);
+        // De service retourneert de uitnodiging mét de plaintext-code (de
+        // code hoort alleen in de e-mail — de API stuurt hem niet weg).
+        InvitationService.CreatedInvitation created = invitationService.create(householdId, userId, req);
+        Invitation invitation = created.invitation();
+        return new InvitationResponse(invitation.getId(), invitation.getEmail(), invitation.getExpiresAt());
     }
 
     @GetMapping("/invitations")

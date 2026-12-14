@@ -12,11 +12,13 @@ import 'package:frontend/core/data/api_config.dart';
 import 'package:frontend/core/data/app_theme.dart';
 import 'package:frontend/core/data/token_backend.dart';
 import 'package:frontend/core/data/token_store.dart';
+import 'package:frontend/core/widgets/app_button.dart';
 import 'package:frontend/core/widgets/app_text_field.dart';
 import 'package:frontend/features/auth/data/reset_link.dart';
 import 'package:frontend/features/auth/pages/login_page.dart';
 import 'package:frontend/features/auth/pages/reset_password_page.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
+import 'package:frontend/features/settings/pages/settings_page.dart';
 import 'package:frontend/app.dart';
 
 /// Test-helpers: een [MockClient] als valse gateway + een in-memory
@@ -66,6 +68,15 @@ AuthService _buildAuth(http.Client client, TokenStore store) =>
     AuthService(ApiClient(client: client, store: store));
 
 TokenStore _freshStore() => TokenStore(InMemoryTokenBackend());
+
+/// De scrollbare lijst van de instellingen-pagina (gestapt boven het
+/// dashboard). Zonder expliciete `scrollable:` zou [WidgetController
+/// .scrollUntilVisible] de EERSTE `Scrollable` in de boom rollen — die is
+/// het dashboard eronder, waardoor de instellingenlijst nooit verschuift
+/// en een lazy-tile ("Nieuw huishouden aanmaken") nooit opbouwt.
+Finder _settingsScrollable() => find
+    .descendant(of: find.byType(SettingsPage), matching: find.byType(Scrollable))
+    .first;
 
 /// Het e-mailveld in de reset-dialoog (het loginscherm heeft ook een
 /// AppTextField met label "E-mail" — dus zoeken binnen de dialoog).
@@ -124,7 +135,7 @@ void main() {
   });
 
   testWidgets(
-      'Eén huishouden: login → app-scherm → uitloggen (via API)',
+      'Eén huishouden: login → dashboard → uitloggen (via API)',
       (tester) async {
     final calls = <String>[];
     final client = MockClient((request) async {
@@ -148,15 +159,21 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Inloggen'));
     await tester.pumpAndSettle();
 
-    // App-scherm (instellingen) met de echte user + huishouden uit de API.
-    expect(find.text('Instellingen'), findsOneWidget);
-    expect(find.text('Tony Lievens'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Het huishouden van Tony'), 200);
+    // Dashboard (v0.1.17) met de echte user + actieve huishoudenskaart.
+    expect(find.text('Fijne dag, Tony Lievens'), findsOneWidget);
     expect(find.text('Het huishouden van Tony'), findsOneWidget);
     expect(calls.last, 'POST /auth/login');
 
+    // Instellingen openen via de balk onderaan het dashboard.
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Instellingen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tony Lievens'), findsOneWidget);
+
     // Uitloggen via bevestigingsdialog (tile ligt onderin de lazy ListView).
-    await tester.scrollUntilVisible(find.text('Uitloggen'), 200);
+    await tester.scrollUntilVisible(
+        find.text('Uitloggen'), 200,
+        scrollable: _settingsScrollable());
+    await tester.pumpAndSettle(); // ensureVisible-toepassen vóór de tap
     await tester.tap(find.widgetWithText(InkWell, 'Uitloggen'));
     await tester.pumpAndSettle();
     expect(find.text('Uitloggen?'), findsOneWidget);
@@ -172,7 +189,7 @@ void main() {
   });
 
   testWidgets(
-      'Geen huishoudens: login → setup → aanmaken → app-scherm',
+      'Geen huishoudens: login → dashboard → aanmaken in instellingen',
       (tester) async {
     final client = MockClient((request) async {
       final path = request.url.path;
@@ -194,21 +211,39 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Inloggen'));
     await tester.pumpAndSettle();
 
-    // Setup-scherm (0 huishoudens).
-    expect(find.text('Begin met een huishouden'), findsOneWidget);
+    // Dashboard (0 huishoudens): melding dat aanmaken in de instellingen zit.
+    expect(find.text('Nog geen huishouden'), findsOneWidget);
+    expect(find.widgetWithText(AppButton, 'Naar instellingen'), findsOneWidget);
 
-    // Huishouden aanmaken → login-payload → app-scherm.
-    await tester.enterText(find.byType(TextField), 'Testhuis');
-    await tester.tap(find.widgetWithText(FilledButton, 'Huishouden aanmaken'));
+    // Instellingen openen via de balk onderaan.
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Instellingen'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Instellingen'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Testhuis'), 200);
+    // "Nieuw huishouden aanmaken" → dialoog → naam → Aanmaken →
+    // login-payload: het nieuwe huishouden is direct actief.
+    await tester.scrollUntilVisible(
+        find.text('Nieuw huishouden aanmaken'), 200,
+        scrollable: _settingsScrollable());
+    await tester.tap(find.widgetWithText(InkWell, 'Nieuw huishouden aanmaken'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.widgetWithText(AppTextField, 'Naam van het huishouden'), 'Testhuis');
+    await tester.tap(find.widgetWithText(FilledButton, 'Aanmaken'));
+    await tester.pumpAndSettle();
+
+    // Sessie aangevuld (nog op de instellingen-pagina): de boom toont
+    // het nieuwe huishouden als actief.
+    expect(auth.session.currentHousehold?.id, 'h9');
+    await tester.scrollUntilVisible(
+        find.text('Testhuis'), 200,
+        scrollable: _settingsScrollable());
+    await tester.pumpAndSettle(); // ensureVisible-toepassen vóór de check
     expect(find.text('Testhuis'), findsOneWidget);
+    expect(find.text('Jouw rol: Eigenaar · actief'), findsOneWidget);
   });
 
   testWidgets(
-      'Meerdere huishoudens: login → kiezen → switch → app-scherm',
+      'Meerdere huishoudens: login → eenmalige keuze → actieve kaart',
       (tester) async {
     final client = MockClient((request) async {
       final path = request.url.path;
@@ -240,22 +275,20 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Inloggen'));
     await tester.pumpAndSettle();
 
-    // Setup-scherm (2+ huishoudens): beide te zien, nog geen actief.
+    // Dashboard (2+ huishoudens, nog geen actief): eenmalige keuze.
     expect(find.text('Kies een huishouden'), findsOneWidget);
     expect(find.text('Huis A'), findsOneWidget);
     expect(find.text('Huis B'), findsOneWidget);
 
-    // Huis B kiezen → switch-call → app-scherm met Huis B actief.
+    // Huis B kiezen → switch-call → actieve kaart op het dashboard.
     await tester.tap(find.widgetWithText(ListTile, 'Huis B'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Instellingen'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Huis B'), 200);
+    // De keuzelijst is weg; de actieve kaart toont huishouden + rol.
+    expect(find.text('Kies een huishouden'), findsNothing);
+    expect(find.text('Fijne dag, Tony Lievens'), findsOneWidget);
     expect(find.text('Huis B'), findsOneWidget);
-    // Boom-UI: de actieve rij toont 'Jouw rol: Eigenaar · actief'.
-    final actiefRij = 'Jouw rol: Eigenaar · actief';
-    await tester.scrollUntilVisible(find.text(actiefRij), 200);
-    expect(find.text(actiefRij), findsOneWidget);
+    expect(find.text('Jouw rol: Eigenaar'), findsOneWidget);
   });
 
   testWidgets(
@@ -290,13 +323,21 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Inloggen'));
     await tester.pumpAndSettle();
 
+    // Instellingen openen via de balk onderaan het dashboard (v0.1.17).
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Instellingen'));
+    await tester.pumpAndSettle();
+
     // Huishoudens-boom: het actieve huishouden staat uitgeklapt met
     // de huishoudensspecifieke tiles; inactieve huishoudens dichtgeklapt.
-    await tester.scrollUntilVisible(find.text('Kindprofielen'), 300);
+    await tester.scrollUntilVisible(
+        find.text('Kindprofielen'), 300,
+        scrollable: _settingsScrollable());
     expect(find.text('Kindprofielen'), findsOneWidget);
     expect(find.text('Uitnodigingen'), findsOneWidget);
     expect(find.text('Opslaglocaties'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Nieuw huishouden aanmaken'), 300);
+    await tester.scrollUntilVisible(
+        find.text('Nieuw huishouden aanmaken'), 300,
+        scrollable: _settingsScrollable());
     await tester.ensureVisible(find.text('Nieuw huishouden aanmaken'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(InkWell, 'Nieuw huishouden aanmaken'));
@@ -315,7 +356,9 @@ void main() {
     expect(seenBody, {'name': 'Huis B'});
     expect(find.text('Huishouden "Huis B" aangemaakt — je bent er nu OWNER van.'),
         findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Kindprofielen'), 300);
+    await tester.scrollUntilVisible(
+        find.text('Kindprofielen'), 300,
+        scrollable: _settingsScrollable());
     // Huis A is nu inactief (dichtgeklapt → géén sub-items); Huis B is
     // actief → de sub-items staan precies één keer, onder Huis B.
     expect(find.text('Kindprofielen'), findsOneWidget);
@@ -348,7 +391,13 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Inloggen'));
     await tester.pumpAndSettle();
 
-    await tester.scrollUntilVisible(find.text('Nieuw huishouden aanmaken'), 300);
+    // Instellingen openen via de balk onderaan het dashboard (v0.1.17).
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Instellingen'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+        find.text('Nieuw huishouden aanmaken'), 300,
+        scrollable: _settingsScrollable());
     await tester.ensureVisible(find.text('Nieuw huishouden aanmaken'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(InkWell, 'Nieuw huishouden aanmaken'));
@@ -396,9 +445,15 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Inloggen'));
     await tester.pumpAndSettle();
 
+    // Instellingen openen via de balk onderaan het dashboard (v0.1.17).
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Instellingen'));
+    await tester.pumpAndSettle();
+
     // OWNER van het actieve huishouden: de verwijderknop staat onder de
     // huishoudensopties (Kindprofielen, …, Opslaglocaties).
-    await tester.scrollUntilVisible(find.text('Verwijder huishouden'), 300);
+    await tester.scrollUntilVisible(
+        find.text('Verwijder huishouden'), 300,
+        scrollable: _settingsScrollable());
     expect(find.text('Verwijder huishouden'), findsOneWidget);
 
     // Bevestigingsdialoog → "Verwijderen" (de rode FilledButton).
@@ -430,7 +485,8 @@ void main() {
 
   testWidgets(
       'Eén huishouden (OWNER) verwijderen: bevestigen → DELETE → '
-      'setup-scherm (geen actief huishouden, géén switch)', (tester) async {
+      'sessie 0 huishoudens (geén switch, nog op de instellingen)',
+      (tester) async {
     final calls = <String>[];
     final client = MockClient((request) async {
       final path = request.url.path;
@@ -452,9 +508,18 @@ void main() {
     await tester.enterText(find.byType(TextField).at(1), 'wachtwoord123');
     await tester.tap(find.widgetWithText(FilledButton, 'Inloggen'));
     await tester.pumpAndSettle();
-    expect(find.text('Instellingen'), findsOneWidget);
+    // Dashboard met de actieve kaart + balk onderaan.
+    expect(find.text('Eenzaam Huishouden'), findsOneWidget);
+    expect(find.widgetWithText(NavigationDestination, 'Instellingen'),
+        findsOneWidget);
 
-    await tester.scrollUntilVisible(find.text('Verwijder huishouden'), 300);
+    // Instellingen openen via de balk onderaan het dashboard (v0.1.17).
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Instellingen'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+        find.text('Verwijder huishouden'), 300,
+        scrollable: _settingsScrollable());
     await tester.ensureVisible(find.text('Verwijder huishouden'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(InkWell, 'Verwijder huishouden'));
@@ -468,11 +533,15 @@ void main() {
     expect(calls, contains('DELETE /auth/households/h1'));
     expect(calls, isNot(contains('POST /auth/switch')));
 
-    // Actief huishouden = null → MyApp toont het setup-scherm.
+    // Actief huishouden = null; we staan nog op de instellingen-pagina
+    // (de top van de route-stack) en de boom toont geen huishoudens meer.
     expect(auth.session.isLoggedIn, isTrue);
     expect(auth.session.currentHousehold, isNull);
     expect(auth.session.result?.households, isEmpty);
-    expect(find.text('Begin met een huishouden'), findsOneWidget);
+    expect(find.text('Eenzaam Huishouden'), findsNothing);
+    // Aanmaken zit nog steeds in de instellingen (niet verdwenen).
+    expect(find.widgetWithText(InkWell, 'Nieuw huishouden aanmaken'),
+        findsOneWidget);
   });
 
   testWidgets(
@@ -495,11 +564,16 @@ void main() {
     await tester.enterText(find.byType(TextField).at(1), 'wachtwoord123');
     await tester.tap(find.widgetWithText(FilledButton, 'Inloggen'));
     await tester.pumpAndSettle();
-    expect(find.text('Instellingen'), findsOneWidget);
+
+    // Instellingen openen via de balk onderaan het dashboard (v0.1.17).
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Instellingen'));
+    await tester.pumpAndSettle();
 
     // Het actieve huishouden is wél uitgeklapt (sub-items zichtbaar),
     // maar de OWNER-actie ontbreekt.
-    await tester.scrollUntilVisible(find.text('Kindprofielen'), 300);
+    await tester.scrollUntilVisible(
+        find.text('Kindprofielen'), 300,
+        scrollable: _settingsScrollable());
     expect(find.text('Kindprofielen'), findsOneWidget);
     expect(find.text('Verwijder huishouden'), findsNothing);
   });
@@ -533,8 +607,14 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Inloggen'));
     await tester.pumpAndSettle();
 
+    // Instellingen openen via de balk onderaan het dashboard (v0.1.17).
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Instellingen'));
+    await tester.pumpAndSettle();
+
     // Dialoog openen + invullen.
-    await tester.scrollUntilVisible(find.text('Wachtwoord wijzigen'), 300);
+    await tester.scrollUntilVisible(
+        find.text('Wachtwoord wijzigen'), 300,
+        scrollable: _settingsScrollable());
     await tester.tap(find.widgetWithText(InkWell, 'Wachtwoord wijzigen'));
     await tester.pumpAndSettle();
     expect(find.text('Huidig wachtwoord'), findsOneWidget);
@@ -581,7 +661,13 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Inloggen'));
     await tester.pumpAndSettle();
 
-    await tester.scrollUntilVisible(find.text('Wachtwoord wijzigen'), 300);
+    // Instellingen openen via de balk onderaan het dashboard (v0.1.17).
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Instellingen'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+        find.text('Wachtwoord wijzigen'), 300,
+        scrollable: _settingsScrollable());
     await tester.tap(find.widgetWithText(InkWell, 'Wachtwoord wijzigen'));
     await tester.pumpAndSettle();
 
@@ -622,7 +708,13 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Inloggen'));
     await tester.pumpAndSettle();
 
-    await tester.scrollUntilVisible(find.text('Wachtwoord wijzigen'), 300);
+    // Instellingen openen via de balk onderaan het dashboard (v0.1.17).
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Instellingen'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+        find.text('Wachtwoord wijzigen'), 300,
+        scrollable: _settingsScrollable());
     await tester.tap(find.widgetWithText(InkWell, 'Wachtwoord wijzigen'));
     await tester.pumpAndSettle();
 
@@ -667,7 +759,13 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Inloggen'));
     await tester.pumpAndSettle();
 
-    await tester.scrollUntilVisible(find.text('Wachtwoord wijzigen'), 300);
+    // Instellingen openen via de balk onderaan het dashboard (v0.1.17).
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Instellingen'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+        find.text('Wachtwoord wijzigen'), 300,
+        scrollable: _settingsScrollable());
     await tester.tap(find.widgetWithText(InkWell, 'Wachtwoord wijzigen'));
     await tester.pumpAndSettle();
 
@@ -713,7 +811,13 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Inloggen'));
     await tester.pumpAndSettle();
 
-    await tester.scrollUntilVisible(find.text('Wachtwoord wijzigen'), 300);
+    // Instellingen openen via de balk onderaan het dashboard (v0.1.17).
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Instellingen'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+        find.text('Wachtwoord wijzigen'), 300,
+        scrollable: _settingsScrollable());
     await tester.tap(find.widgetWithText(InkWell, 'Wachtwoord wijzigen'));
     await tester.pumpAndSettle();
 

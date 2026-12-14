@@ -88,12 +88,36 @@ class AuthService {
     return result;
   }
 
-  /// `POST /auth/invitations/accept` (API.md §3): uitnodigingslink →
-  /// lidmaatschap + direct login-payload.
-  Future<LoginResult> acceptInvitation(String invitationToken, {String? password}) async {
-    final body = <String, dynamic>{'invitationToken': invitationToken};
-    if (password != null && password.isNotEmpty) {
-      body['password'] = password;
+  /// `POST /auth/invitations/accept` (API.md §3, v0.1.17) — geauthenticeerd:
+  /// de aanroeper (via de gateway-header `X-User-Id`) wordt als MEMBER aan
+  /// het uitgenodigde huishouden toegevoegd. De server maakt **nooit** een
+  /// account aan: de app is vóór acceptatie ingelogd (deep link: eerst
+  /// inloggen, daarna de link volgen).
+  ///
+  /// Machtiging — exact één van:
+  /// - [token] — de uitnodigingstoken uit de link/QR (deep-linkpad,
+  ///   [InvitePage]);
+  /// - [code] + [email] samen — de 6-cijferige code uit de uitnodigings-e-mail
+  ///   + het e-mailadres waar de uitnodiging naar is gestuurd (Settings →
+  ///   "Ik heb een uitnodiging"; de server accepteert de code alleen als ze
+  ///   tot dit adres hoort, anders dezelfde `404`).
+  ///
+  /// Retour: login-payload (tokens voor het uitgenodigde huishouden) —
+  /// de sessie wordt aangevuld, het uitgenodigde huishouden is actief.
+  /// Fouten: `400` onjuiste vorm · `404` onbekende token/code of code die
+  /// niet tot dit adres hoort · `410` verlopen · `409` al gebruikt of al
+  /// lid (allemaal als [ApiException] met de Nederlandse melding).
+  Future<LoginResult> acceptInvitation({
+    String? token,
+    String? code,
+    String? email,
+  }) async {
+    final body = <String, dynamic>{};
+    if (token != null) {
+      body['token'] = token;
+    } else {
+      if (code != null) body['code'] = code;
+      if (email != null) body['email'] = email;
     }
     final json = await _api
         .call('POST', '/auth/invitations/accept', body: body)

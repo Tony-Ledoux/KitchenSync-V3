@@ -7,6 +7,7 @@ import 'core/data/api_client.dart';
 import 'core/data/api_config.dart';
 import 'core/data/app_theme.dart';
 import 'features/auth/data/email_change_link.dart';
+import 'features/auth/data/invite_link.dart';
 import 'features/auth/data/reset_link.dart';
 import 'features/auth/services/auth_service.dart';
 
@@ -42,7 +43,18 @@ Future<void> main() async {
   final emailChangeLink = EmailChangeLink();
   EmailChangeLink.initDeepLinks(emailChangeLink);
 
+  // Uitnodigings deep link (API.md §3, v0.1.17): uitnodigingslink uit de
+  // e-mail → het uitnodigingsscherm (halt als niet ingelogd; de acceptatie
+  // is geauthenticeerd — dezelfde aanpak als de links hierboven).
+  final inviteLink = InviteLink();
+  InviteLink.initDeepLinks(inviteLink);
+
   runApp(
-    MyApp(auth: auth, resetLink: resetLink, emailChangeLink: emailChangeLink),
+    MyApp(
+      auth: auth,
+      resetLink: resetLink,
+      emailChangeLink: emailChangeLink,
+      inviteLink: inviteLink,
+    ),
   );
 }

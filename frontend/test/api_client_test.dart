@@ -366,7 +366,7 @@ void main() {
       await auth.restoreSession();
 
       expect(auth.session.isLoggedIn, isTrue);
-      expect(auth.session.currentHousehold, isNull); // → SetupPage
+      expect(auth.session.currentHousehold, isNull); // → dashboard (0 huishoudens)
     });
 
     test('geen tokens opgeslagen → geen calls, sessie blijft leeg', () async {

@@ -3,6 +3,8 @@ package be.kitchensync.auth;
 import be.kitchensync.auth.domain.Invitation;
 import be.kitchensync.auth.domain.InvitationStatus;
 import be.kitchensync.auth.repository.InvitationRepository;
+import be.kitchensync.auth.service.InvitationService;
+import be.kitchensync.auth.web.dto.CreateInvitationRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -65,6 +67,9 @@ class HouseholdIntegrationTest {
 
     @Autowired
     InvitationRepository invitations;
+
+    @Autowired
+    InvitationService invitationService;
 
     RestTemplate rest;
 
@@ -137,14 +142,22 @@ class HouseholdIntegrationTest {
         return new SeededOwner(userId, householdId, email);
     }
 
+    /** Register; retour de nieuwe userId (standaard-wachtwoord). */
+    private String register(String email) {
+        ResponseEntity<Map> registered = rest.postForEntity(url("/auth/register"),
+                Map.of("email", email, "password", "wachtwoord123"), Map.class);
+        assertThat(registered.getStatusCode()).isEqualTo(HttpStatus.OK);
+        // Register retourneert een UserResponse (id/email/…) — géén wrapper.
+        return (String) registered.getBody().get("id");
+    }
+
     /**
      * Tweede user in hetzelfde huishouden: register → uitnodiging (door eigenaar)
-     * → acceptatie met wachtwoord. Retour de userId van de nieuwe lid.
+     * → geauthenticeerde acceptatie (v0.1.17: de aanroeper is de aanmaker,
+     * er wordt géén account aangemaakt). Retour de userId van de nieuwe lid.
      */
-    @SuppressWarnings("unchecked")
     private String addMember(SeededOwner owner, String email) {
-        rest.postForEntity(url("/auth/register"),
-                Map.of("email", email, "password", "wachtwoord123"), Map.class);
+        String memberId = register(email);
 
         HttpHeaders ownerHeader = json();
         ownerHeader.set("X-User-Id", owner.userId());
@@ -154,17 +167,16 @@ class HouseholdIntegrationTest {
         assertThat(inv.getStatusCode()).isEqualTo(HttpStatus.OK);
 
         // Token via de (in de product-flow) e-mail; hier rechtstreeks uit de DB.
-        String token = invitations.findAll().stream()
-                .filter(i -> i.getEmail().equals(email) && i.getStatus() == InvitationStatus.PENDING)
-                .findFirst().map(Invitation::getToken).orElseThrow();
+        String token = invitationTokenFor(email);
 
-        // Account bestaat al → géén wachtwoord meesturen (API.md §3 regel 3)
-        ResponseEntity<Map> accepted = rest.postForEntity(url("/auth/invitations/accept"),
-                Map.of("invitationToken", token), Map.class);
+        // Acceptatie = geauthenticeerd (X-User-Id) + {token} (API.md §3 v0.1.17).
+        HttpHeaders memberHeader = json();
+        memberHeader.set("X-User-Id", memberId);
+        ResponseEntity<Map> accepted = rest.exchange(
+                url("/auth/invitations/accept"), HttpMethod.POST,
+                new HttpEntity<>(Map.of("token", token), memberHeader), Map.class);
         assertThat(accepted.getStatusCode()).isEqualTo(HttpStatus.OK);
-        @SuppressWarnings("unchecked")
-        Map<String, Object> userBody = (Map<String, Object>) accepted.getBody().get("user");
-        return (String) userBody.get("id");
+        return memberId;
     }
 
     // ── Leden ────────────────────────────────────────────────────────
@@ -323,10 +335,15 @@ class HouseholdIntegrationTest {
         assertThat(after.getBody()).isEmpty();
     }
 
+    // v0.1.17: acceptatie is geauthenticeerd (X-User-Id = de aanroeper) en
+    // maakt géén account aan; machtiging = {token} óf {code, email}.
+
     @Test
-    void acceptInvitationWithoutAccountCreatesUserAndMembership() {
+    void acceptWithTokenLinksLoggedInUserAsMember() {
         SeededOwner owner = seedOwner();
         String invited = uniqueEmail();
+        // Account bestond al (de app is vóór acceptatie altijd ingelogd).
+        String memberId = register(invited);
 
         HttpHeaders ownerHeader = new HttpHeaders();
         ownerHeader.set("X-User-Id", owner.userId());
@@ -334,61 +351,103 @@ class HouseholdIntegrationTest {
                 new HttpEntity<>(Map.of("email", invited), ownerHeader), Map.class);
         String token = invitationTokenFor(invited);
 
-        // Nieuw account + lidmaatschap in één transactie; login-payload als retour
-        ResponseEntity<Map> accepted = rest.postForEntity(url("/auth/invitations/accept"),
-                Map.of("invitationToken", token, "password", "nieuw-wachtwoord9"), Map.class);
+        // Geauthenticeerde acceptatie met de link-token; login-payload als retour.
+        HttpHeaders memberHeader = new HttpHeaders();
+        memberHeader.set("X-User-Id", memberId);
+        ResponseEntity<Map> accepted = rest.exchange(
+                url("/auth/invitations/accept"), HttpMethod.POST,
+                new HttpEntity<>(Map.of("token", token), memberHeader), Map.class);
         assertThat(accepted.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(accepted.getBody().get("accessToken")).isNotNull();
         assertThat(accepted.getBody().get("households")).as("huishoudenslijst in de payload").isNotNull();
 
         // Heracceptatie → 409 (nooit dupliceren)
-        ResponseEntity<Map> twice = rest.postForEntity(url("/auth/invitations/accept"),
-                Map.of("invitationToken", token, "password", "nieuw-wachtwoord9"), Map.class);
+        ResponseEntity<Map> twice = rest.exchange(
+                url("/auth/invitations/accept"), HttpMethod.POST,
+                new HttpEntity<>(Map.of("token", token), memberHeader), Map.class);
         assertThat(twice.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
 
-        // Inloggen met het nieuwe account lukt
+        // Inloggen met het (reeds bestaande) account lukt nog steeds
         ResponseEntity<Map> login = rest.postForEntity(url("/auth/login"),
-                Map.of("email", invited, "password", "nieuw-wachtwoord9"), Map.class);
+                Map.of("email", invited, "password", "wachtwoord123"), Map.class);
         assertThat(login.getStatusCode()).isEqualTo(HttpStatus.OK);
     }
 
     @Test
-    void acceptInvitationWithExistingAccountLinksOnly() {
+    void acceptWithCodeAndEmailLinksLoggedInUser() {
         SeededOwner owner = seedOwner();
         String invited = uniqueEmail();
-        // Account bestond AL vóór de uitnodiging
-        rest.postForEntity(url("/auth/register"),
-                Map.of("email", invited, "password", "bestaand-wachtwoord7"), Map.class);
+        String memberId = register(invited);
 
-        HttpHeaders ownerHeader = new HttpHeaders();
-        ownerHeader.set("X-User-Id", owner.userId());
-        rest.exchange(url("/auth/households/" + owner.householdId() + "/invitations"), HttpMethod.POST,
-                new HttpEntity<>(Map.of("email", invited), ownerHeader), Map.class);
-        String token = invitationTokenFor(invited);
+        // Via de service: de plaintext-code is in de product-flow alleen in de
+        // e-mail; die komt in de testomgeving niet aan (zelfde patroon als
+        // de reset-flow).
+        InvitationService.CreatedInvitation created = invitationService.create(
+                owner.householdId(), owner.userId(), new CreateInvitationRequest(invited, null));
+        assertThat(created.code()).matches("\\d{6}");
 
-        // Wachtwoord meesturen bij bestaand account → 400
-        ResponseEntity<Map> withPassword = rest.postForEntity(url("/auth/invitations/accept"),
-                Map.of("invitationToken", token, "password", "bestaand-wachtwoord7"), Map.class);
-        assertThat(withPassword.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-        assertThat(withPassword.getBody().get("code")).isEqualTo("VALIDATION_ERROR");
+        HttpHeaders memberHeader = new HttpHeaders();
+        memberHeader.set("X-User-Id", memberId);
+        ResponseEntity<Map> ok = rest.exchange(
+                url("/auth/invitations/accept"), HttpMethod.POST,
+                new HttpEntity<>(Map.of("code", created.code(), "email", invited), memberHeader), Map.class);
+        assertThat(ok.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(ok.getBody().get("accessToken")).isNotNull();
 
-        // Zonder wachtwoord → gekoppeld
-        ResponseEntity<Map> linked = rest.postForEntity(url("/auth/invitations/accept"),
-                Map.of("invitationToken", token), Map.class);
-        assertThat(linked.getStatusCode()).isEqualTo(HttpStatus.OK);
+        // Heracceptatie → 409 (éénmalig, code én token sluiten hetzelfde record af)
+        ResponseEntity<Map> twice = rest.exchange(
+                url("/auth/invitations/accept"), HttpMethod.POST,
+                new HttpEntity<>(Map.of("code", created.code(), "email", invited), memberHeader), Map.class);
+        assertThat(twice.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+    }
 
-        // Het oude wachtwoord blijft gelden
-        ResponseEntity<Map> login = rest.postForEntity(url("/auth/login"),
-                Map.of("email", invited, "password", "bestaand-wachtwoord7"), Map.class);
-        assertThat(login.getStatusCode()).isEqualTo(HttpStatus.OK);
+    @Test
+    void acceptCodeOfOtherEmailIs404EvenIfCodeIsValid() {
+        // De kern van de e-mailbinding: een geldige code mag níet met een
+        // ander adres worden gepaard — zelfde 404 als een onbekende code.
+        SeededOwner owner = seedOwner();
+        String invited = uniqueEmail();
+        String memberId = register(invited);
+        InvitationService.CreatedInvitation created = invitationService.create(
+                owner.householdId(), owner.userId(), new CreateInvitationRequest(invited, null));
+
+        HttpHeaders memberHeader = new HttpHeaders();
+        memberHeader.set("X-User-Id", memberId);
+        ResponseEntity<Map> wrongEmail = rest.exchange(
+                url("/auth/invitations/accept"), HttpMethod.POST,
+                new HttpEntity<>(Map.of("code", created.code(), "email", uniqueEmail()), memberHeader), Map.class);
+        assertThat(wrongEmail.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(wrongEmail.getBody().get("code")).isEqualTo("RESOURCE_NOT_FOUND");
+
+        // Het juiste adres wél
+        ResponseEntity<Map> rightEmail = rest.exchange(
+                url("/auth/invitations/accept"), HttpMethod.POST,
+                new HttpEntity<>(Map.of("code", created.code(), "email", invited), memberHeader), Map.class);
+        assertThat(rightEmail.getStatusCode()).isEqualTo(HttpStatus.OK);
     }
 
     @Test
     void acceptUnknownTokenIs404() {
-        ResponseEntity<Map> bad = rest.postForEntity(url("/auth/invitations/accept"),
-                Map.of("invitationToken", "niet-geen-token", "password", "wachtwoord123"), Map.class);
+        String memberId = register(uniqueEmail());
+        HttpHeaders memberHeader = new HttpHeaders();
+        memberHeader.set("X-User-Id", memberId);
+        ResponseEntity<Map> bad = rest.exchange(
+                url("/auth/invitations/accept"), HttpMethod.POST,
+                new HttpEntity<>(Map.of("token", "niet-geen-token"), memberHeader), Map.class);
         assertThat(bad.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(bad.getBody().get("code")).isEqualTo("RESOURCE_NOT_FOUND");
+    }
+
+    @Test
+    void acceptWithoutCredentialIs400() {
+        String memberId = register(uniqueEmail());
+        HttpHeaders memberHeader = new HttpHeaders();
+        memberHeader.set("X-User-Id", memberId);
+        ResponseEntity<Map> bad = rest.exchange(
+                url("/auth/invitations/accept"), HttpMethod.POST,
+                new HttpEntity<>(Map.of(), memberHeader), Map.class);
+        assertThat(bad.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(bad.getBody().get("code")).isEqualTo("VALIDATION_ERROR");
     }
 
     @Test

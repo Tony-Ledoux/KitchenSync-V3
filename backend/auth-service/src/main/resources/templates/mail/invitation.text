@@ -1,8 +1,14 @@
 Je bent uitgenodigd om samen te koken in dit huishouden.
 
-Accepteer je uitnodiging hier (geldig tot [[${expiresAt}]]):
-[[${link}]]
-
 <th:block th:if="${note != null and note != ''}">Persoonlijke notitie: [[${note}]]
 
-</th:block>— KitchenSync
+</th:block>Accepteer je uitnodiging in de app (geldig tot [[${expiry}]]):
+
+1. Log in bij KitchenSync en ga naar Instellingen → "Ik heb een uitnodiging"
+2. Vul dit e-mailadres en de 6-cijferige code in:
+[[${code}]]
+
+Of tik op deze link — die opent de app, en mits je ingelogd bent accepteer je er direct:
+[[${link}]]
+
+— KitchenSync
