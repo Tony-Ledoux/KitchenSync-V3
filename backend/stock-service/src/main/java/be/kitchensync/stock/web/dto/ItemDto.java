@@ -1,0 +1,40 @@
+package be.kitchensync.stock.web.dto;
+
+import be.kitchensync.stock.domain.InventoryItem;
+
+import java.time.Instant;
+import java.time.LocalDate;
+
+/**
+ * API-retour voor één voorraaditem (API.md §6: {@code InventoryItem}).
+ *
+ * <p>{@code locationId = null} betekent: het item ligt nog in de
+ * <b>Inname</b> (staging) — nog geen opslaglocatie toegewezen (v0.1.18).
+ */
+public record ItemDto(
+        String id,
+        String householdId,
+        String locationId,
+        String productId,
+        String customName,
+        String customUnit,
+        String quantityText,
+        LocalDate expiresAt,
+        ItemSource source,
+        Instant createdAt
+) {
+    public static ItemDto from(InventoryItem i) {
+        return new ItemDto(
+                i.getId(),
+                i.getHouseholdId(),
+                i.getLocationId(),
+                i.getProductId(),
+                i.getCustomName(),
+                i.getCustomUnit(),
+                i.getQuantityText(),
+                i.getExpiresAt(),
+                i.getSourceType() == null ? null
+                        : new ItemSource(i.getSourceType(), i.getSourceMealId(), i.getSourceRecipeId()),
+                i.getCreatedAt());
+    }
+}

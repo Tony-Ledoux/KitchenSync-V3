@@ -43,6 +43,7 @@ class StorageLocation {
     required this.householdId,
     required this.type,
     required this.name,
+    required this.physicalLocation,
   });
 
   final String id;
@@ -52,8 +53,16 @@ class StorageLocation {
   /// response echoet het terug.
   final String householdId;
 
+  /// Het soort toestel (ijskast, vriezer, kast, …) — een label.
   final StorageLocationType type;
+
+  /// Naam van het toestel ("koelkast", "vriezer", …).
   final String name;
+
+  /// Fysieke ruimte ("keuken", "gang", …). Samen met [name] vormt dit de
+  /// unieke identiteit in het huishouden (API v0.1.19): dezelfde naam mag
+  /// wél in een andere ruimte, maar in dezelfde ruimte niet (server: `409`).
+  final String physicalLocation;
 
   factory StorageLocation.fromJson(Map<String, dynamic> json) =>
       StorageLocation(
@@ -61,5 +70,6 @@ class StorageLocation {
         householdId: json['householdId'] as String? ?? '',
         type: StorageLocationType.parse(json['type'] as String?),
         name: json['name'] as String? ?? '',
+        physicalLocation: json['physicalLocation'] as String? ?? '',
       );
 }

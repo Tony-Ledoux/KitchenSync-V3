@@ -1,6 +1,6 @@
 # KitchenSync API-contract
 
-Versie: **0.1.16** · Datum: 2026-12-13
+Versie: **0.1.19** · Datum: 2026-12-14
 Dit document is het **enkele bron van waarheid** voor de API. Frontend (Flutter) en backend
 bouwen beide hierop; wijzigingen alleen via dit bestand + changelog onderaan.
 
@@ -347,10 +347,10 @@ ShoppingItem {
 
 ```
 StorageLocation {        // per tenant
-  id, householdId, type: IJSKAST|DIEPVRIEZER|KAST|ANDER, name
+  id, householdId, type: IJSKAST|DIEPVRIEZER|KAST|ANDER, name, physicalLocation
 }
 InventoryItem {          // per tenant
-  id, householdId, locationId,
+  id, householdId, locationId?,      // null = Inname (staging): nog geen locatie toegewezen (v0.1.18)
   productId?,                        // verwijst naar Product (§4, v0.1.15; vóór: CatalogItem hier)
   customName?, customUnit?,          // óf: eigen (huishoud-privé) item
   quantityText,                      // vrije tekst ("2 porties", "0,5 ui")
@@ -360,19 +360,41 @@ InventoryItem {          // per tenant
 }
 ```
 
+**Fysieke locatie + unieke identiteit (v0.1.19):** `type` is een **label**
+(ijskast, vriezer, kast, …) en `name` de naam van het toestel ("koelkast",
+"vriezer", …). Het veld `physicalLocation` is de **fysieke ruimte** waarin het
+toestel staat ("keuken", "gang", "bijkeuken", …) — zo kun je meerdere toestellen
+van hetzelfde type in verschillende ruimtes aanhouden. **Unieke identiteit:**
+de combinatie `(name, physicalLocation)` is per huishouden uniek
+(case-insensitief). Dezelfde **naam** mag wél in een **andere** ruimte, maar in
+dezelfde ruimte niet — een dubbel wordt afgewezen met `409 CONFLICT`.
+`physicalLocation` is **verplicht** bij `POST`; bij `PATCH` is het optioneel
+(alleen meegegeven velden) maar elke mutatie van `name` óf `physicalLocation`
+wordt opnieuw getoetst tegen deze regel. De server toetst case-insensitief en
+houdt ook een DB-unique-index `(household_id, name, physical_location)` aan als
+race-afvanger (concurrente exacte dupes → `409`).
+
+**Inname / staging (v0.1.18):** items die nog géén opslaglocatie hebben
+(`locationId = null`) liggen in de **Inname** — bijv. net uit de winkel,
+nog niet weggezet. De Inname is géén extra entiteit: het is de toestand
+van het item, en er is géén systeem-locatie in de DB. Flow:
+quick-add zonder locatie → Inname → sorteren (`PATCH` met `locationId`) →
+weggezet; terugbrengen met `PATCH {staged: true}`.
+
 | Methode | Path | Omschrijving |
 |---|---|---|
-| GET | `/stock/locations` | (lid) Opslaglocaties. |
-| POST | `/stock/locations` | (lid) `{type, name}`. |
-| PATCH | `/stock/locations/{id}` | (lid) Wijzigen. |
+| GET | `/stock/locations` | (lid) Opslaglocaties, gesorteerd op fysieke locatie, daarna naam. |
+| POST | `/stock/locations` | (lid) `{type, name, physicalLocation}` — alle drie verplicht. `409 CONFLICT` als `(name, physicalLocation)` in dit huishouden al bestaat (case-insensitief; dezelfde naam in een andere ruimte mag wél, v0.1.19). |
+| PATCH | `/stock/locations/{id}` | (lid) Wijzigen (alleen meegegeven velden: `name?`, `type?`, `physicalLocation?`). Elke mutatie van `name` óf `physicalLocation` wordt opnieuw getoetst tegen de unieke-regel → `409` bij een dubbel. |
 | DELETE | `/stock/locations/{id}` | (lid) Verwijderen (alleen als leeg, anders `409`). |
-| GET | `/stock/inventory?locationId=&expiringWithin=7d&search=` | (lid) Voorraad; filters: locatie, spoedig verloop, tekst. |
-| POST | `/stock/inventory` | (lid) `{locationId, productId? | customName?+customUnit?, quantityText, expiresAt?}`. |
-| PATCH | `/stock/inventory/{id}` | (lid) Aantal/locatie/verval wijzigen. |
+| GET | `/stock/inventory?locationId=&staged=&expiringWithin=&search=` | (lid) Voorraad; filters: `locationId` = items op die locatie, `staged=true\|false` = alleen Inname / alleen weggezet (v0.1.18), `expiringWithin=N` = verval binnen N dagen (ook al verlopen), `search` = tekst in `customName` of `quantityText` (case-insensitief). Sortering: snelst verlopend eerst (zonder verval achteraan), daarna nieuwste eerst. |
+| POST | `/stock/inventory` | (lid) `{locationId?, productId? \| customName?+customUnit?, quantityText, expiresAt?, source?}` — `locationId` optioneel: afwezig = Inname (v0.1.18); aangegeven moet het een locatie van dit huishouden zijn, anders `404`. Exact één van `productId` óf `customName` (`400`); `customUnit` vereist `customName` (`400`). |
+| PATCH | `/stock/inventory/{id}` | (lid) Aantal/locatie/verval wijzigen (alleen meegegeven velden): `{locationId?, staged?, quantityText?, expiresAt?}` — `staged: true` brengt het item terug naar de Inname (wint van `locationId`); `locationId` moet van dit huishouden zijn, anders `404`. |
 | DELETE | `/stock/inventory/{id}` | (lid) Verwijderen. |
-| POST | `/stock/inventory/{id}/consume` | (lid) `{quantityText?}` — boeking tijdens kookflow; volledig verbruiken (default) of hoeveelheid. |
-| GET | `/stock/inventory/expiring?days=7` | (lid) Spoedig verlopend (Home-dashboard). |
-| POST | `/stock/inventory` (intern, door planning-service) | Restjes-aanmaak uit planning (zelfde contract). |
+| POST | `/stock/inventory/{id}/consume` | (lid) `{quantityText?}` — boeking tijdens kookflow. Zonder `quantityText` = **volledig** verbruiken (item verdwijnt, `204`). Met `quantityText` = **deels** verbruiken: het veld is de <b>overgebleven</b> hoeveelheid die het item krijgt (vrije tekst — de server rekent niet) → `200` + item. |
+| GET | `/stock/inventory/expiring?days=7` | (lid) Spoedig verlopend (Home-dashboard): `expiresAt` ≤ vandaag+`days`, inclusief al verlopen (die gaan het hardst weg); default `days` = `stock.expiry-warning-days` (config, dev 7). |
+| POST | `/stock/inventory` (intern, door planning-service) | Restjes-aanmaak uit planning (zelfde contract, plus `source: {type: PREPARED_MEAL, mealId, recipeId}`). |
+| DELETE | `/internal/households/{id}` (intern, door auth-service) | Cascade bij `DELETE /auth/households/{id}` (§3): al de voorraad + opslaglocaties van het huishouden. `X-User-Id`-header vereist; `204`. Níét via de gateway routeerbaar (de gateway kent alleen `/stock/**`). |
 
 ## 7. file-service (`/files`) — RustFS
 
@@ -495,6 +517,33 @@ Client: bij `401` → sessie verlopen → login-scherm. Bij stream-herstel: eers
 
 ## Changelog
 
+- **0.1.19** (2026-12-14) — **Opslaglocaties: fysieke locatie (ruimte) + unieke identiteit `(naam, ruimte)` per huishouden (§6).**
+  Meerdere toestellen van hetzelfde type in verschillende ruimtes
+  (bijv. twee vriezers: een in de keuken, één in de bijkeuken) worden nu
+  onderscheiden.
+  - **Model** (`StorageLocation`): nieuw veld `physicalLocation` (ruimte,
+    bijv. "keuken", "gang", "bijkeuken"). `type` blijft een **label**;
+    `name` is de naam van het toestel. `physicalLocation` is **verplicht**
+    bij `POST /stock/locations` (missend/leeg → `400 VALIDATION_ERROR` met
+    `details.physicalLocation`).
+  - **Unieke identiteit (v0.1.19):** `(name, physicalLocation)` is per
+    huishouden uniek (case-insensitief). Dezelfde **naam** mag wél in een
+    **andere** ruimte; in dezelfde ruimte niet → `409 CONFLICT` (Nederlandse
+    melding, toont naam + ruimte). De server toetst case-insensitief én
+    houdt een DB-unique-index `(household_id, name, physical_location)` aan
+    als race-afvanger (concurrente exacte dupes → `409`, niet `500`).
+  - **PATCH** `/stock/locations/{id}`: `physicalLocation` optioneel
+    (alleen meegegeven velden); elke mutatie van `name` óf `physicalLocation`
+    wordt opnieuw getoetst tegen de unieke-regel (het item zelf telt niet
+    mee) → `409` bij een dubbel.
+  - **Sortering** `GET /stock/locations`: eerst fysieke locatie, daarna naam
+    (apparaten per ruimte bij elkaar).
+  - **Tests:** +6 (unit + integratie) — 409 bij dubbel (naam + ruimte),
+    zelfde naam in andere ruimte mag, PATCH-naar-dubbel → 409, validatie
+    verplichte ruimte. `mvn verify` groen (36/36).
+  - **Frontend (Flutter):** `StorageLocation`-model + service +
+    toevoeg-/bewerkdialoog collecten nu de fysieke locatie (verplicht);
+    de kaart toont `ruimte · type`; de verwijderdialoog noemt de ruimte.
 - **0.1.17** (2026-12-14) — **Uitnodigingsacceptatie herwerkt naar het reset-patroon:
   code + e-mailadres, en de backend maakt nooit een account aan (§3).**
   - `POST /auth/households/{id}/invitations` (OWNER of MEMBER): de uitnodiging
@@ -534,6 +583,43 @@ Client: bij `401` → sessie verlopen → login-scherm. Bij stream-herstel: eers
     `…/invite/{token}` (dev-default `http://localhost` + `kitchensync://`
     scheme, zelfde patroon als de reset-link v0.1.4) — zonder die filters
     opende Android de link in de browser i.p.v. de app.
+- **0.1.18** (2026-12-14) — **stock-service geïmplementeerd: opslaglocaties + voorraad met Inname-flow (§6).**
+  De endpoints bestonden al in het contract maar de service was een leeg
+  scaffold — de app kreeg `404`'s op het opslaglocaties-scherm. Nu compleet:
+  - **Opslaglocaties** (`/stock/locations`): CRUD per huishouden
+    (`X-Household-Id` uit de gateway-headers, nooit de body). `DELETE` op
+    een locatie die nog voorraad bevat → `409 CONFLICT` (Nederlandse
+    melding; de app toont die als snackbar). `PATCH` = alleen meegegeven
+    velden.
+  - **Voorraad** (`/stock/inventory`): CRUD + filters
+    (`locationId`, `staged`, `expiringWithin`, `search`) +
+    `/expiring?days=` (default uit `stock.expiry-warning-days`, dev 7;
+    inclusief al verlopen — die gaan het hardst weg). Sortering:
+    snelst verlopend eerst (zonder verval achteraan), daarna nieuwste
+    eerst.
+  - **Inname / staging:** `locationId` is nu **optioneel** bij
+    `POST /stock/inventory` — afwezig = het item ligt nog **niet weggezet**
+    (bijv. net uit de winkel). De Inname is géén entiteit en géén
+    systeem-locatie: het is de toestand `locationId = null`. Sorteren =
+    `PATCH` met `locationId`; terugbrengen = `PATCH {staged: true}`
+    (wint van `locationId`). `?staged=true|false` filtert.
+  - **Consume** (`POST /stock/inventory/{id}/consume`): zonder
+    `quantityText` = volledig verbruiken (`204`, item verdwijnt); met
+    `quantityText` = deels verbruiken — het veld is de **overgebleven**
+    hoeveelheid (vrije tekst; de server rekent niet) → `200` + item.
+  - **Tenancy & fouten:** buiten-jouw-tenant = `404` (anti-lek) op alle
+    endpoints; ontbrekende `X-User-Id`/`X-Household-Id` =
+    `401 UNAUTHENTICATED`; foutformaat strikt §1.1. `locationId`-referenties
+    (create/patch) buiten het huishouden → `404`.
+  - **Cascade:** nieuw intern endpoint
+    `DELETE /stock/internal/households/{id}` (door auth-service's
+    `HouseholdCascadeClient` bij `DELETE /auth/households/{id}`, §3):
+    wist alle voorraad + locaties van het huishouden. Auth-service wordt
+    in de infra compose aangemeld met
+    `CASCADE_BASE_URLS=http://stock-service:8084`.
+  - **Tests:** 19 unit (Mockito) + 11 integratie (Testcontainers, echte
+    Postgres 16) — CRUD, tenancy-isolatie, 409, Inname-flow, consume,
+    expiring, cascade. `mvn verify` groen.
 - **0.1.16** (2026-12-13) — **Feature 27, stap 3: "te vermijden producten" in het volwassenenprofiel (§3, §4).**
   - **§3 `GET /auth/me`:** nieuw veld `avoidProducts: [productId]` —
     **globale** product-ids uit de catalogus (§4, v0.1.15). Ongevalideerde,

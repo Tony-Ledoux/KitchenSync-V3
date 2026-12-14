@@ -1,0 +1,93 @@
+package be.kitchensync.stock.web;
+
+import be.kitchensync.stock.service.InventoryService;
+import be.kitchensync.stock.web.dto.ConsumeRequest;
+import be.kitchensync.stock.web.dto.CreateItemRequest;
+import be.kitchensync.stock.web.dto.ItemDto;
+import be.kitchensync.stock.web.dto.PatchItemRequest;
+import jakarta.validation.Valid;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+
+/**
+ * Voorraad van het actieve huishouden (API.md §6).
+ *
+ * <p>Staging (v0.1.18): zonder {@code locationId} ligt een item in de
+ * Inname; {@code ?staged=true} filtert die, {@code PATCH} met
+ * {@code staged: true} brengt een item er terug.
+ */
+@RestController
+@RequestMapping("/stock/inventory")
+public class InventoryController {
+
+    private final InventoryService inventoryService;
+
+    public InventoryController(InventoryService inventoryService) {
+        this.inventoryService = inventoryService;
+    }
+
+    @GetMapping
+    public List<ItemDto> list(@RequestHeader("X-User-Id") String userId,
+                              @RequestHeader("X-Household-Id") String householdId,
+                              @RequestParam(required = false) String locationId,
+                              @RequestParam(required = false) Boolean staged,
+                              @RequestParam(required = false) Integer expiringWithin,
+                              @RequestParam(required = false) String search) {
+        return inventoryService.list(householdId, locationId, staged, expiringWithin, search);
+    }
+
+    /** Spoedig verlopend voor het Home-dashboard (API.md §6). */
+    @GetMapping("/expiring")
+    public List<ItemDto> expiring(@RequestHeader("X-User-Id") String userId,
+                                  @RequestHeader("X-Household-Id") String householdId,
+                                  @RequestParam(defaultValue = "${stock.expiry-warning-days:7}") int days) {
+        return inventoryService.expiring(householdId, days);
+    }
+
+    @PostMapping
+    public ItemDto create(@RequestHeader("X-User-Id") String userId,
+                          @RequestHeader("X-Household-Id") String householdId,
+                          @Valid @RequestBody CreateItemRequest req) {
+        return inventoryService.create(householdId, req);
+    }
+
+    @PatchMapping("/{id}")
+    public ItemDto patch(@RequestHeader("X-User-Id") String userId,
+                         @RequestHeader("X-Household-Id") String householdId,
+                         @PathVariable String id,
+                         @Valid @RequestBody PatchItemRequest req) {
+        return inventoryService.patch(householdId, id, req);
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> delete(@RequestHeader("X-User-Id") String userId,
+                                       @RequestHeader("X-Household-Id") String householdId,
+                                       @PathVariable String id) {
+        inventoryService.delete(householdId, id);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/{id}/consume")
+    public ResponseEntity<ItemDto> consume(@RequestHeader("X-User-Id") String userId,
+                                           @RequestHeader("X-Household-Id") String householdId,
+                                           @PathVariable String id,
+                                           @RequestBody(required = false) ConsumeRequest req) {
+        if (inventoryService.consume(householdId, id, req)) {
+            // Deels verbruikt: het item (met de overgebleven hoeveelheid) retour.
+            return ResponseEntity.ok(inventoryService.findDto(householdId, id));
+        }
+        // Volledig verbruikt: het item is weg.
+        return ResponseEntity.noContent().build();
+    }
+}

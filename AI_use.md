@@ -2344,3 +2344,132 @@ Twee bugs na het draaien op een echt Android-apparaat:
      aangepushed instellingen tonen beide de knop).
    - **Resultaat:** `flutter analyze` schoon (0 issues) + **128/128
      frontend-tests groen**. Geen backend-wijziging.
+
+---
+
+## Feature 34 — stock-service geïmplementeerd: opslaglocaties + voorraad met Inname-flow (API v0.1.18) (2026-12-14)
+
+De 404's op het opslaglocaties-scherm (instellingen → huishoudens →
+opslaglocaties) hadden één oorzaak: stock-service was een **leeg scaffold**
+(alleen `StockServiceApplication`) — de §6-endpoints bestonden in het
+contract maar niet in code, dus de gateway-route `/stock/**` leverde 404's.
+
+**AI (OpenCode/Qwen):**
+- **Backend (stock-service, Postgres):**
+  - Domain: `StorageLocation` (id, householdId, type:
+    IJSKAST|DIEPVRIEZER|KAST|ANDER, name, timestamps),
+    `InventoryItem` (locationId **nullable** = Inname; productId óf
+    customName+customUnit; quantityText; expiresAt; source
+    PREPARED_MEAL + meal/recipe-id; timestamps). Repositories met
+    tenant-queries (`findByHouseholdId…`, `existsByIdAndHouseholdId`).
+  - Services: `LocationService` (CRUD; `DELETE` op gebruikte locatie →
+    `409 CONFLICT`), `InventoryService` (CRUD + filters `locationId`/
+    `staged`/`expiringWithin`/`search`; sortering snelst-verlopend eerst,
+    daarna nieuwste; `consume` = volledig `204` of deels `200` + item met
+    de **overgebleven** hoeveelheid — de server rekent niet),
+    `HouseholdCleanupService` (cascade).
+  - Controllers: `LocationsController` + `InventoryController` (alle
+    endpoints `@RequestHeader("X-User-Id")` + `("X-Household-Id")` —
+    afwezig → `401 UNAUTHENTICATED`; buiten-jouw-tenant → `404` anti-lek)
+    + `InternalHouseholdsController`
+    (`DELETE /internal/households/{id}` voor auth-service's
+    `HouseholdCascadeClient`; niet via de gateway bereikbaar — die kent
+    alleen `/stock/**`).
+  - Web-basis: `ApiException` + `ApiExceptionHandler` (zelfde patroon als
+    recipe-service; foutformaat strikt §1.1 `{code, message, details?}`,
+    Nederlandse meldingen, geen stacktraces).
+- **Inname / staging (nieuws in het contract, v0.1.18):**
+  `locationId` optioneel bij `POST /stock/inventory` — afwezig = item nog
+  niet weggezet (net uit de winkel). Géén extra entiteit, géén systeem-
+  locatie: het is de toestand `locationId = null`. Sorteren = `PATCH` met
+  `locationId`; terugbrengen = `PATCH {staged: true}` (wint van
+  `locationId`); `?staged=true|false` filtert.
+- **Tests (30/30 groen, `mvn verify` BUILD SUCCESS):**
+  - 19 unit (Mockito, `LocationServiceTest` + `InventoryServiceTest`):
+    tenancy (404 cross-tenant), 409 bij gebruikte locatie, PATCH-tri-state,
+    staging-flow, consume-semantiek, filters + sortering.
+  - 11 integratie (Testcontainers, echte Postgres 16, `RANDOM_PORT`):
+    location-CRUD, 409, validatie (400 + field-details), 401 bij
+    ontbrekende headers, tenant-isolatie (lijst leeg + PATCH/DELETE 404),
+    volledige Inname-flow (create → `?staged=true` → sort → terug),
+    404 vreemde locatie, consume volledig/deels, expiring (ook al verlopen),
+    search, interne cascade.
+  - **Build-notes:** `httpclient5` als test-dep toegevoegd (zelfde als de
+    andere services — RestTemplate-PATCH kan niet met HttpURLConnection);
+    per-test `deleteAll()` op beide repos (tests delen één context/DB).
+- **Config:** `infra/docker-compose.yml` — auth-service krijgt
+  `CASCADE_BASE_URLS: http://stock-service:8084` (cascade-delete bij
+  huishoudenverval, §3).
+- **Docs:** `docs/API.md` — §6 herschreven (model: `locationId?`;
+  Inname-paragraaf; endpoint-lijst met filters/semantiek incl. consume +
+  interne cascade), header → v0.1.18, changelog v0.1.18.
+- **Frontend:** géén wijziging — het scherm uit Feature 30 is
+  contract-conform en werkt nu dat de endpoints bestaan.
+
+**Mens (beslissingen):**
+- Architectuurkeuze (via vraag): **"Locaties in stock + staging als
+  toestand"** — opslaglocaties blijven in stock-service (tenant ≠
+  eigenaar; precedent: recepten in recipe-service) en de Inname is een
+  toestand van het item (`locationId = null`), geen 5e systeem-locatietype.
+
+**Status:** `mvn verify` groen (19 unit + 11 integratie, 30/30).
+`docs/API.md` v0.1.18 + deze entry. **Lokaal herbuilden:**
+`infra/docker compose up --build -d stock-service auth-service`.
+
+## Feature 35 — Opslaglocaties: fysieke locatie (ruimte) + unieke identiteit `(naam, ruimte)` (API v0.1.19) (2026-12-14)
+
+Uitbreiding op Feature 34: een opslaglocatie had alleen `type` (label) en
+`name`. Dat viel weg als een huishouden **meerdere toestellen van hetzelfde
+type in verschillende ruimtes** had (bijv. een vriezer in de keuken én een in
+de bijkeuken — beide "vriezer"). Nu draagt elke locatie ook een
+`physicalLocation` (ruimte), en `(naam, fysieke-locatie)` is per huishouden
+uniek: dezelfde **naam** mag wél in een **andere** ruimte, in dezelfde niet.
+
+**AI (OpenCode/Qwen):**
+- **Backend (stock-service, Postgres):**
+  - `StorageLocation`: nieuw niet-null veld `physicalLocation` (ruimte) +
+    getter/setter; `@Table(uniqueConstraints = …)` op
+    `(household_id, name, physical_location)` als race-afvanger (concurrente
+    exacte dupes → `409` i.p.v. `500`).
+  - `LocationRepository`: `findByHouseholdIdOrderByPhysicalLocationAscNameAsc`
+    (sortering ruimte, dan naam) + twee expliciete `@Query`-unieke-checks met
+    `lower()` (case-insensitief): `…IgnoreCase` (create) en
+    `…IgnoreCaseAndIdNot` (patch; het aangepaste item zelf telt niet mee).
+    De afgeleide `IgnoreCase`+`AndIdNot`-vorm bleek onbetrouwbaar bij
+    meerdere voorwaarden — vandaar expliciete queries.
+  - DTO's: `CreateLocationRequest` krijgt verplichte `physicalLocation`
+    (`@NotBlank`); `PatchLocationRequest` optioneel; `LocationDto` exposeert
+    het veld.
+  - `LocationService`: `create` + `patch` roepen
+    `requireNameUniqueInHousehold(…)` → `409 CONFLICT` (Nederlandse melding
+    met naam + ruimte) bij een dubbel; `patch` toetst na elke mutatie van
+    `name` óf `physicalLocation` opnieuw.
+  - `ApiExceptionHandler`: `DataIntegrityViolationException` → `409 CONFLICT`
+    (nette melding, geen stacktrace) voor de race die de DB-index vangt.
+- **Tests (36/36 groen, `mvn verify` BUILD SUCCESS):**
+  - Unit (`LocationServiceTest`): create met ruimte, 409 dubbel (naam +
+    ruimte), zelfde naam andere ruimte mag, PATCH-tri-state, 404's,
+    409 delete-met-voorraad, patch-naar-dubbel → 409, list-sorteer.
+  - Integratie (`StockIntegrationTest`): validatie verplichte ruimte
+    (400 + `details.physicalLocation`), 409 create-dubbel, zelfde naam
+    andere ruimte = 2 locaties, patch-naar-dubbel 409 dan patch-andere-ruimte
+    ok. Bestaande locatie-tests aangepast aan de nieuwe verplichte ruimte.
+- **Docs:** `docs/API.md` — §6 model + `physicalLocation` + unieke-identiteit-
+  paragraaf (v0.1.19), POST/PATCH/GET-rijen aangescherpt, header → v0.1.19,
+  changelog v0.1.19.
+- **Frontend (Flutter):** `StorageLocation`-model (+ `physicalLocation`),
+  `StorageLocationService` (`create`/`update` sturen het veld mee),
+  `StorageLocationDialog` (verplicht veld "Fysieke locatie" + validatie +
+  server-409 als snackbar), `StorageLocationsPage` (kaart toont
+  `ruimte · type`; verwijderdialoog noemt de ruimte).
+
+**Mens (beslissingen):**
+- **Unieke-regel** (geformuleerd door de gebruiker): **dezelfde naam in
+  dezelfde ruimte = `409` CONFLICT**; dezelfde naam in een andere ruimte mag.
+  `type` is een label, geen deel van de unieke identiteit. De server toetst
+  case-insensitief.
+
+**Status:** `mvn verify` groen (unit + integratie, 36/36). `docs/API.md`
+v0.1.19 + deze entry. **Lokaal herbuilden:**
+`infra/docker compose up --build -d stock-service` (en de Flutter-app herbouwen
+voor de aangepaste dialog/kaart).

@@ -1,0 +1,171 @@
+package be.kitchensync.stock.domain;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.Index;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+
+import java.time.Instant;
+import java.time.LocalDate;
+
+/**
+ * Voorraaditem per huishouden (API.md §6: {@code InventoryItem}).
+ *
+ * <p>Twee exclusieve manieren om te benoemen: een catalogus-/huishoudproduct
+ * ({@code productId}, woont bij recipe-service) óf een eigen vrij item
+ * ({@code customName} + optioneel {@code customUnit}).
+ *
+ * <p>{@code locationId = null} betekent: het item ligt nog in de
+ * <b>Inname</b> (staging) — bv. net uit de winkel gehaald, nog niet weggezet.
+ * Sorteren = {@code PATCH} met een {@code locationId} (API.md §6, v0.1.18).
+ */
+@Entity
+@Table(name = "inventory_items", indexes = {
+        @Index(name = "idx_inv_household", columnList = "household_id"),
+        @Index(name = "idx_inv_location", columnList = "location_id")
+})
+public class InventoryItem {
+
+    @Id
+    @Column(length = 36)
+    private String id;
+
+    @Column(name = "household_id", nullable = false, length = 36)
+    private String householdId;
+
+    /** Null = Inname (staging): nog geen opslaglocatie toegewezen. */
+    @Column(name = "location_id", length = 36)
+    private String locationId;
+
+    @Column(name = "product_id", length = 36)
+    private String productId;
+
+    @Column(name = "custom_name", length = 200)
+    private String customName;
+
+    @Column(name = "custom_unit", length = 50)
+    private String customUnit;
+
+    @Column(name = "quantity_text", nullable = false, length = 100)
+    private String quantityText;
+
+    @Column(name = "expires_at")
+    private LocalDate expiresAt;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "source_type", length = 20)
+    private ItemSourceType sourceType;
+
+    @Column(name = "source_meal_id", length = 36)
+    private String sourceMealId;
+
+    @Column(name = "source_recipe_id", length = 36)
+    private String sourceRecipeId;
+
+    @Column(nullable = false, updatable = false)
+    private Instant createdAt = Instant.now();
+
+    @Column(nullable = false)
+    private Instant updatedAt = Instant.now();
+
+    protected InventoryItem() {
+    }
+
+    public InventoryItem(String id, String householdId, String locationId) {
+        this.id = id;
+        this.householdId = householdId;
+        this.locationId = locationId;
+    }
+
+    public String getId() {
+        return id;
+    }
+
+    public String getHouseholdId() {
+        return householdId;
+    }
+
+    public String getLocationId() {
+        return locationId;
+    }
+
+    public void setLocationId(String locationId) {
+        this.locationId = (locationId == null || locationId.isBlank()) ? null : locationId;
+        this.updatedAt = Instant.now();
+    }
+
+    public String getProductId() {
+        return productId;
+    }
+
+    public void setProductId(String productId) {
+        this.productId = (productId == null || productId.isBlank()) ? null : productId;
+        this.updatedAt = Instant.now();
+    }
+
+    public String getCustomName() {
+        return customName;
+    }
+
+    public void setCustomName(String customName) {
+        this.customName = (customName == null || customName.isBlank()) ? null : customName;
+        this.updatedAt = Instant.now();
+    }
+
+    public String getCustomUnit() {
+        return customUnit;
+    }
+
+    public void setCustomUnit(String customUnit) {
+        this.customUnit = (customUnit == null || customUnit.isBlank()) ? null : customUnit;
+        this.updatedAt = Instant.now();
+    }
+
+    public String getQuantityText() {
+        return quantityText;
+    }
+
+    public void setQuantityText(String quantityText) {
+        this.quantityText = quantityText;
+        this.updatedAt = Instant.now();
+    }
+
+    public LocalDate getExpiresAt() {
+        return expiresAt;
+    }
+
+    public void setExpiresAt(LocalDate expiresAt) {
+        this.expiresAt = expiresAt;
+        this.updatedAt = Instant.now();
+    }
+
+    public ItemSourceType getSourceType() {
+        return sourceType;
+    }
+
+    public String getSourceMealId() {
+        return sourceMealId;
+    }
+
+    public String getSourceRecipeId() {
+        return sourceRecipeId;
+    }
+
+    public void setSource(ItemSourceType sourceType, String mealId, String recipeId) {
+        this.sourceType = sourceType;
+        this.sourceMealId = (mealId == null || mealId.isBlank()) ? null : mealId;
+        this.sourceRecipeId = (recipeId == null || recipeId.isBlank()) ? null : recipeId;
+        this.updatedAt = Instant.now();
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
+    public Instant getUpdatedAt() {
+        return updatedAt;
+    }
+}

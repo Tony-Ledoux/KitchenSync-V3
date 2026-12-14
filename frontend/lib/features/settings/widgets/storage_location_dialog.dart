@@ -33,22 +33,32 @@ class _StorageLocationDialogState extends State<StorageLocationDialog> {
   late final TextEditingController _name =
       TextEditingController(text: widget.location?.name ?? '');
 
+  late final TextEditingController _location =
+      TextEditingController(text: widget.location?.physicalLocation ?? '');
+
   late StorageLocationType _type = widget.location?.type ?? StorageLocationType.ijskast;
 
   bool _working = false;
   String? _nameError;
+  String? _locationError;
   String? _formError;
 
   @override
   void dispose() {
     _name.dispose();
+    _location.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
     final name = _name.text.trim();
+    final location = _location.text.trim();
     if (name.isEmpty) {
-      setState(() => _nameError = 'Geef de locatie een naam.');
+      setState(() => _nameError = 'Geef het toestel een naam.');
+      return;
+    }
+    if (location.isEmpty) {
+      setState(() => _locationError = 'Geef de fysieke locatie (ruimte) op.');
       return;
     }
 
@@ -62,9 +72,11 @@ class _StorageLocationDialogState extends State<StorageLocationDialog> {
           widget.location!.id,
           name: name,
           type: _type,
+          physicalLocation: location,
         );
       } else {
-        await widget.service.create(name: name, type: _type);
+        await widget.service.create(
+            name: name, type: _type, physicalLocation: location);
       }
       if (!mounted) return;
       // Sluit; de roepende pagina ververs de lijst en toont de bevestiging.
@@ -103,20 +115,31 @@ class _StorageLocationDialogState extends State<StorageLocationDialog> {
         children: [
           Text(
             _isEdit
-                ? 'Naam en type van "${widget.location!.name}" bijwerken.'
-                : 'Een huishouden kan meerdere opslaglocaties hebben: '
-                    'ijskast, vriezer, kasten, …',
+                ? 'Naam, ruimte en type van "${widget.location!.name}" bijwerken.'
+                : 'Geef het toestel een naam en de ruimte waarin het staat. '
+                    'Bijv. "koelkast" in "keuken".',
             style: theme.textTheme.bodySmall,
           ),
           const SizedBox(height: 16),
           AppTextField(
             controller: _name,
             label: 'Naam',
-            icon: Icons.place_outlined,
-            hint: 'bijv. Bovenste vriezer',
+            icon: Icons.device_thermostat,
+            hint: 'bijv. koelkast',
             error: _nameError,
             onChanged: (value) {
               if (_nameError != null) setState(() => _nameError = null);
+            },
+          ),
+          const SizedBox(height: 16),
+          AppTextField(
+            controller: _location,
+            label: 'Fysieke locatie',
+            icon: Icons.place_outlined,
+            hint: 'bijv. keuken, gang, bijkeuken',
+            error: _locationError,
+            onChanged: (value) {
+              if (_locationError != null) setState(() => _locationError = null);
             },
           ),
           const SizedBox(height: 16),

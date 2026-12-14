@@ -25,14 +25,19 @@ class StorageLocationService {
         .toList();
   }
 
-  /// `POST /stock/locations`: `{type, name}` → de nieuwe locatie.
+  /// `POST /stock/locations`: `{type, name, physicalLocation}` → de nieuwe
+  /// locatie. [name] + [physicalLocation] vormen samen de unieke identiteit
+  /// in het huishouden (API v0.1.19); een dubbel wordt door de server
+  /// afgewezen met `409 CONFLICT`.
   Future<StorageLocation> create({
     required String name,
     required StorageLocationType type,
+    required String physicalLocation,
   }) async {
     final json = await _api.call('POST', '/stock/locations', body: {
       'name': name,
       'type': type.apiValue,
+      'physicalLocation': physicalLocation,
     }) as Map<String, dynamic>;
     return StorageLocation.fromJson(json);
   }
@@ -44,6 +49,7 @@ class StorageLocationService {
     String locationId, {
     String? name,
     StorageLocationType? type,
+    String? physicalLocation,
   }) async {
     final json = await _api.call(
       'PATCH',
@@ -51,6 +57,7 @@ class StorageLocationService {
       body: {
         'name': ?name,
         'type': ?type?.apiValue,
+        'physicalLocation': ?physicalLocation,
       },
     ) as Map<String, dynamic>;
     return StorageLocation.fromJson(json);

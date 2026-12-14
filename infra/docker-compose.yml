@@ -57,6 +57,9 @@ services:
       # Één gezamenlijke base-URL voor alle app-links in mails
       # (uitnodigingen + wachtwoord-reset).
       BASE_URL: ${BASE_URL:-http://localhost:3000}
+      # Cascade-delete bij `DELETE /auth/households/{id}` (API.md §3):
+      # stock-service wist dan zijn voorraad + opslaglocaties (§6, v0.1.18).
+      CASCADE_BASE_URLS: http://stock-service:8084
     volumes:
       - ./keys:/keys:ro
     depends_on:

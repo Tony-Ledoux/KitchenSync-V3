@@ -110,8 +110,8 @@ class _StorageLocationsPageState extends State<StorageLocationsPage> {
       builder: (dialogCtx) => AlertDialog(
         title: const Text('Opslaglocatie verwijderen?'),
         content: Text(
-          '"${location.name}" wordt uit "$_householdName" verwijderd. '
-          'Dit kan niet ongedaan worden gemaakt.',
+          '"${location.name}" in "${location.physicalLocation}" wordt uit '
+          '"$_householdName" verwijderd. Dit kan niet ongedaan worden gemaakt.',
         ),
         actions: [
           TextButton(
@@ -245,7 +245,10 @@ class _StorageLocationsPageState extends State<StorageLocationsPage> {
                   Text(location.name,
                       style: theme.textTheme.titleSmall
                           ?.copyWith(fontWeight: FontWeight.w600)),
-                  Text(location.type.label, style: theme.textTheme.bodySmall),
+                  Text(
+                    '${location.physicalLocation} · ${location.type.label}',
+                    style: theme.textTheme.bodySmall,
+                  ),
                 ],
               ),
             ),

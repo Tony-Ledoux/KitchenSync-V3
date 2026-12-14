@@ -10,6 +10,7 @@ import 'package:frontend/core/data/api_client.dart';
 import 'package:frontend/core/data/api_config.dart';
 import 'package:frontend/core/data/token_backend.dart';
 import 'package:frontend/core/data/token_store.dart';
+import 'package:frontend/core/widgets/app_text_field.dart';
 import 'package:frontend/features/auth/models/user.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
 import 'package:frontend/features/settings/pages/child_profiles_page.dart';
@@ -447,7 +448,7 @@ void main() {
 
   // ── Opslaglocaties (API.md §6) ──────────────────────────────────────────
 
-  testWidgets('Opslaglocaties-pagina toont locaties met type',
+  testWidgets('Opslaglocaties-pagina toont naam, ruimte en type',
       (tester) async {
     final client = MockClient((request) async {
       final path = request.url.path;
@@ -458,12 +459,14 @@ void main() {
             'householdId': 'h1',
             'type': 'IJSKAST',
             'name': 'Woonkeuken',
+            'physicalLocation': 'keuken',
           },
           {
             'id': 'l2',
             'householdId': 'h1',
             'type': 'DIEPVRIEZER',
             'name': 'Bovenste vriezer',
+            'physicalLocation': 'bijkeuken',
           },
         ]);
       }
@@ -474,13 +477,14 @@ void main() {
     await tester.pumpWidget(_app(StorageLocationsPage(auth: auth)));
     await tester.pumpAndSettle();
 
+    // Naam op zich + subtitle "ruimte · type" (v0.1.19).
     expect(find.text('Woonkeuken'), findsOneWidget);
-    expect(find.text('IJskast'), findsOneWidget);
+    expect(find.text('keuken · IJskast'), findsOneWidget);
     expect(find.text('Bovenste vriezer'), findsOneWidget);
-    expect(find.text('Diepvriezer'), findsOneWidget);
+    expect(find.text('bijkeuken · Diepvriezer'), findsOneWidget);
   });
 
-  testWidgets('Locatie toevoegen: dialoog → POST {name, type} → lijst verversd',
+  testWidgets('Locatie toevoegen: dialoog → POST {name, type, physicalLocation}',
       (tester) async {
     final created = <Map<String, dynamic>>[
       {
@@ -488,6 +492,7 @@ void main() {
         'householdId': 'h1',
         'type': 'IJSKAST',
         'name': 'Woonkeuken',
+        'physicalLocation': 'keuken',
       },
     ];
     http.Request? postRequest;
@@ -504,6 +509,7 @@ void main() {
           'householdId': 'h1',
           'type': body['type'],
           'name': body['name'],
+          'physicalLocation': body['physicalLocation'],
         });
         return _json(201, created.last);
       }
@@ -522,21 +528,23 @@ void main() {
     expect(find.text('Annuleren'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, 'Toevoegen'), findsOneWidget);
 
-    // Naam invullen + type "Diepvriezer" kiezen + aanmaken.
+    // Naam + fysieke locatie invullen + type "Diepvriezer" kiezen + aanmaken.
     await tester.enterText(
-      find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)),
-      'Gazetenvriezer',
-    );
+        find.widgetWithText(AppTextField, 'Naam'), 'Gazetenvriezer');
+    await tester.enterText(
+        find.widgetWithText(AppTextField, 'Fysieke locatie'), 'bijkeuken');
     await tester.tap(find.widgetWithText(ChoiceChip, 'Diepvriezer'));
     await tester.tap(find.widgetWithText(FilledButton, 'Toevoegen'));
     await tester.pumpAndSettle();
 
-    // POST is verstuurd met naam + type (contract §6: `{type, name}`).
+    // POST is verstuurd met naam + type + ruimte (contract §6, v0.1.19).
     final body = jsonDecode(postRequest!.body) as Map<String, dynamic>;
     expect(body['name'], 'Gazetenvriezer');
     expect(body['type'], 'DIEPVRIEZER');
+    expect(body['physicalLocation'], 'bijkeuken');
     // De dialoog is gesloten en de lijst toont de nieuwe locatie.
     expect(find.text('Gazetenvriezer'), findsOneWidget);
+    expect(find.text('bijkeuken · Diepvriezer'), findsOneWidget);
     expect(find.text('Woonkeuken'), findsOneWidget);
     expect(find.text('Opslaglocatie toegevoegd.'), findsOneWidget);
   });
@@ -557,6 +565,7 @@ void main() {
                       'householdId': 'h1',
                       'type': 'KAST',
                       'name': 'Speceriskast',
+                      'physicalLocation': 'keuken',
                     },
                   ]);
       }
@@ -594,6 +603,7 @@ void main() {
             'householdId': 'h1',
             'type': 'IJSKAST',
             'name': 'Woonkeuken',
+            'physicalLocation': 'keuken',
           },
         ]);
       }
