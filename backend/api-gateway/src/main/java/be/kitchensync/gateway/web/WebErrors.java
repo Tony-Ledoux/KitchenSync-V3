@@ -1,12 +1,13 @@
 package be.kitchensync.gateway.web;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.server.reactive.ServerHttpResponse;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -18,7 +19,9 @@ import java.util.Map;
  */
 public final class WebErrors {
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    // Jackson 3 (tools.jackson): ObjectMapper is een interface —
+    // JsonMapper is de concrete implementatie.
+    private static final ObjectMapper MAPPER = new JsonMapper();
 
     private WebErrors() {
     }

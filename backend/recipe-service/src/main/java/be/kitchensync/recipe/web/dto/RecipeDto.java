@@ -9,7 +9,7 @@ import java.util.List;
  * API-retour voor één recept (API.md §4).
  *
  * <p>Volgorde/structuur volgt het {@code Recipe}-domeinmodel.
- * Optionele delen ({@code description}, {@code photoRefs},
+ * Optionele delen ({@code description}, {@code category}, {@code photoRefs},
  * {@code mainPhotoRef}, {@code portions}, {@code prepMinutes},
  * {@code cookMinutes}, {@code originRecipeId}) zijn {@code null}
  * wanneer afwezig.
@@ -20,6 +20,7 @@ public record RecipeDto(
         String householdId,
         String name,
         String description,
+        String category,
         List<PhotoDto> photoRefs,
         String mainPhotoRef,
         List<IngredientDto> ingredients,
@@ -58,6 +59,7 @@ public record RecipeDto(
                 r.getHouseholdId(),
                 r.getName(),
                 r.getDescription(),
+                r.getCategory(),
                 photos,
                 r.getMainPhotoRef(),
                 ingredients,

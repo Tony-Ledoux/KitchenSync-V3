@@ -171,7 +171,7 @@ Gateway-gedrag (per request, in deze volgorde):
 | Methode | Path | Omschrijving |
 |---|---|---|
 | POST | `/auth/households` | `{name}` → nieuw huishouden; aanmaker = `OWNER`. Retour = **login-payload** (zelfde vorm als `POST /auth/login`): tokens **voor het nieuwe huishouden**, `households[]` met `isCurrent=true` op het nieuwe — de app is na deze call klaar, geen aparte switch nodig. |
-| GET | `/auth/households/{id}/members` | (lid) Leden: `[{userId, email, name, role, allergens, addedAt}]` + `children: [{childId, name, birthDate?, allergens[], avoidProducts[], scheduleRef?}]`. |
+| GET | `/auth/households/{id}/members` | (lid) Leden: `[{userId, email, name, role, allergens, avoidProducts[], addedAt}]` (v0.1.26: `avoidProducts` toegevoegd — de te-voorkomende product-ids van het lid, zelfde conventie als `User.avoidProducts`) + `children: [{childId, name, birthDate?, allergens[], avoidProducts[], scheduleRef?}]`. |
 | POST | `/auth/households/{id}/invitations` | (OWNER of MEMBER) `{email, note?}` → uitnodiging (link-token + 6-cijferige code, TTL 72h) + e-mail via de **mail-service** (intern, §9): deep-link `{BASE_URL}/invite/{token}`, **QR-code van die link** én de **code** (v0.1.17, zelfde opbouw als de reset-e-mail). In de DB alleen de SHA-256-hashes. Retour `{invitationId, email, expiresAt}`. |
 | GET | `/auth/households/{id}/invitations` | (lid) Openstaande uitnodigingen. |
 | DELETE | `/auth/households/{id}/invitations/{invId}` | (lid) Intrekken openstaande uitnodiging. |
@@ -214,6 +214,7 @@ inloggen/registreren, daarna de link volgen; code-flow: de gebruiker is al ingel
 Recipe {
   id, householdId?,            // null = globaal (alleen-lezen)
   name, description?,
+  category?,                   // v0.1.26: recept-categorie-slug (zie note hieronder); null = niet gecategoriseerd
   photoRefs: [{ref, createdAt}], mainPhotoRef?,   // refs → file-service
   ingredients: [{productId?, customName?, quantity, unit}],   // productId → Product (§4)
   steps: [string],
@@ -250,6 +251,14 @@ ProductCategory { id, name }   // globale masterlist (ge-seed: 10 categorieën)
 > mensleesbaar in profiel- en receptdata. `examples` = voorbeelden die de
 > app als **tooltip** toont (bv. bij `noten`: "Amandel, Hazelnoot, …").
 
+> **Recept-categorieën (v0.1.26) zijn vaste slugs**:
+> `hoofdmaaltijd | snack | dessert | drank | andere` — dezelfde rationale
+> als de allergen-slugs (kleine, vaste, mensleesbare set; géén UUID).
+> Onbekende slug bij het schrijven → `400 VALIDATION_ERROR`; `null` op een
+> recept = niet gecategoriseerd. Niet te verwarren met de
+> **product**-categorieën (`ProductCategory`, UUIDs) — die is de 10-tal
+> ge-seedde masterlist voor producten.
+
 > **Storage-regels** (`Product.storage`, v0.1.15): `closed` = houdbaarheid
 > van het **gesloten** product per locatietype, `open` = na **openen**.
 > `"EXP"` = tot de fabrieksvervaldatum; ISO-8601-duration (bv. `P7D`,
@@ -273,9 +282,9 @@ ProductCategory { id, name }   // globale masterlist (ge-seed: 10 categorieën)
 | GET | `/recipes/catalog` | (auth) Globale (gezeede) receptencatalogus; `?search=&page=&size=` |
 | GET | `/recipes` | (lid) Huishoudrecepten; `?search=&page=&size=&sort=createdAt,name` |
 | GET | `/recipes/{id}` | (lid; globaal ook via catalog) Recept inclusief ingredienten. |
-| POST | `/recipes` | (lid) Nieuw huishoudrecept. |
+| POST | `/recipes` | (lid) Nieuw huishoudrecept; `category?` = recept-categorie-slug (§4 note) of weggelaten; ongeldige slug → `400 VALIDATION_ERROR`. |
 | POST | `/recipes/{id}/fork` | (lid) Globaal recept kopiëren naar huishouden → nieuw id, `originRecipeId` = bron. |
-| PATCH | `/recipes/{id}` | (lid, eigen recept) Wijzigen; tri-state: `null` = ongewijzigd, `""` = wissen (string-velden), lege lijst = wissen alle elementen (`ingredients`, `steps`), `0` = wissen (`prepMinutes`, `cookMinutes`); ongeldige waarde (leeg `name`, `portions` < 1, negatieve minuten) → `400 VALIDATION_ERROR`. Globaal recept → `404` (alleen-lezen). Foto-galerij wijzigt hier **niet** — die is via `PUT /recipes/{id}/photos`. |
+| PATCH | `/recipes/{id}` | (lid, eigen recept) Wijzigen; tri-state: `null` = ongewijzigd, `""` = wissen (string-velden, incl. `category`), lege lijst = wissen alle elementen (`ingredients`, `steps`), `0` = wissen (`prepMinutes`, `cookMinutes`); ongeldige waarde (leeg `name`, `portions` < 1, negatieve minuten, ongeldige `category`-slug) → `400 VALIDATION_ERROR`. Globaal recept → `404` (alleen-lezen). Foto-galerij wijzigt hier **niet** — die is via `PUT /recipes/{id}/photos`. |
 | DELETE | `/recipes/{id}` | (lid, eigen recept) Verwijderen (foto's blijven in storage tot GC). |
 | PUT | `/recipes/{id}/photos` | (lid) `{photoRefs, mainPhotoRef}` galerij bijwerken (na upload via file-service). |
 
@@ -441,10 +450,38 @@ Beveiliging:
 | DELETE | `/ai/settings` | (OWNER) Instelling (incl. opgeslagen key) definitief wissen → `204`. |
 | GET | `/ai/models` | (lid) Proxy → `{base}/models` met de **opgeslagen** key als Bearer-token. `[{id, owned_by?}]` voor de dropdown. Nog geen instelling → `400 LLM_CONFIG_MISSING`; fout provider-side → `502 LLM_UPSTREAM_ERROR` met Nederlands `message` (nooit met de key). |
 | POST | `/ai/suggest-menu` | (lid) `{weekFrom, presentProfiles?}` → context-gathering (planning: aanwezigheid + scores + allergenen; stock: voorraad + restjes; recipe: beschikbare recepten) → LLM met JSON-schema → **gevalideerd** `MenuSuggestion`: `{days: [{date, recipeId, reason?, warnings[]}], missingItems: [...]}`. App kan in 1 tap inplannen. |
-| POST | `/ai/generate-recipe` | (lid) `{description?, avoidAllergens: [allergenId], useFromStock: [productId], portions?}` → LLM → **gevalideerd** `Recipe`-object (conform §4, ingredienten op naam gematcht met de catalogus waar mogelijk, anders `customName`). App toont als **voorstel** en slaat op via `POST /recipes`. |
+| POST | `/ai/generate-recipe` | (lid) **AI-recept-voorstel (v0.1.26)** — `200` + `RecipeProposal`. Request `{description? (max 500 tekens), category? (recept-categorie-slug, §4), portions? (1–30)}`. Context wordt **server-side** verzameld uit de zusterservices (tenant alleen via gateway-headers, nooit uit de body): alle producten van het huishouden (globaal + eigen, via `GET /recipes/products?scope=global|household` — géén voorraadniveau), de namen van de eigen recepten (om overklap te vermijden), de product-categorie-masterlist (voor `newProducts[].category`), de allergen-masterlist, en de **allergenen + te-voorkomende producten van alle leden én kinderen** (auth-service; lege lijsten mogen). `newProducts[].storage` = voorgestelde opslagregels (conventie §4 Product). Ingrediënt met `productId: null` moet op naam overeenkomen met één `newProducts[]`-entry. |
 
-Validatie-regel: elk veld dat niet aan het schema voldoet wordt weggegooid of `null` gemaakt;
-een recept zonder naam/ingredienten → `422 LLM_OUTPUT_INVALID` ("Het model leverde onvolledig resultaat — probeer opnieuw").
+`RecipeProposal` (voorstel — de service bewaart **nooit** zelf):
+
+```
+RecipeProposal {
+  name, description?, category?,
+  portions, prepMinutes, cookMinutes,
+  ingredients: [{productId?, name, quantity, unit}],   // productId = catalogus-id of null (→ newProducts)
+  steps: [string],
+  newProducts: [{name, unit, units?: [{name, baseAmount, baseUnit}],
+                 category (ProductCategory-id, §4), allergens?: [slug],
+                 storage: {preferred (KAST|IJSKAST|DIEPVRIEZER|ANDER),
+                           closed: {locatietype → "EXP"|ISO-8601}, open?: {…}}}]
+}
+```
+
+App-flow: het voorstel tonen → pas na **expliciete goedkeuring** opslaan:
+éérst de ontbrekende producten via `POST /recipes/products` (met de
+voorgestelde velden), daarna het recept via `POST /recipes` — de
+ingrediënten refereren dan het **nieuwe product-id** (geen `customName`).
+
+Fouten bij `POST /ai/generate-recipe` (conform §1.1):
+
+| HTTP | `code` | `message` (Nederlands, sans-key) |
+|---|---|---|
+| 200 | — | `RecipeProposal`-voorstel (niet bewaard) |
+| 400 | `LLM_CONFIG_MISSING` | "Dit huishouden heeft nog geen AI-instelling — de eigenaar moet eerst de LLM-base URL en API-key invullen bij de instellingen." (ook: key niet meer leesbaar) |
+| 400 | `VALIDATION_ERROR` | "De invoer is onvolledig of ongeldig." + `details` (bv. `portions` buiten 1–30, `description` > 500) |
+| 502 | `CONTEXT_UNAVAILABLE` | "De {producten, allergenen, dieet-profiel}-service is niet bereikbaar / gaf een leeg of onherkenbaar antwoord — probeer het later opnieuw." |
+| 502 | `LLM_UPSTREAM_ERROR` | "De LLM-provider gaf een fout (…)" / "is niet bereikbaar (…)" / "gaf een leeg of onherkenbaar antwoord — probeer het later opnieuw." (nooit de API-key) |
+| 502 | `LLM_RESPONSE_INVALID` | "De AI gaf een onherkenbaar recept — probeer het nog een keer." (ook bij: geen receptnaam/stappen/ingredienten, te veel ingredienten, ingrediënt zonder eenheid, nieuw product zonder naam/basis-eenheid, of het voorstel **bevat een te-voorkomend allergeen** → veilig weigeren, géén automatische fix) |
 
 ## 9. mail-service (`/mail`) — dunne SMTP-relay (alleen intern)
 
@@ -530,6 +567,48 @@ Client: bij `401` → sessie verlopen → login-scherm. Bij stream-herstel: eers
 `GET /planning/shoppinglist` om de volledige staat te syncen, daarna events verwerken.
 
 ## Changelog
+
+- **0.1.26** (2026-12-15) — **AI-receptgeneratie: `POST /ai/generate-recipe` + recept-categorie + `avoidProducts` in het lid-profiel.**
+  - **Nieuw endpoint `POST /ai/generate-recipe`** (§8, elk lid): genereert
+    één recept-**voorstel** (`RecipeProposal`, `201`) — de service bewaart
+    niets; de app toont het voorstel en slaat het pas op na **expliciete
+    goedkeuring** (éérst ontbrekende producten via `POST /recipes/products`,
+    daarna `POST /recipes` met de nieuwe product-ids).
+    - Context server-side (tenant uitsluitend uit gateway-headers):
+      **alle producten** van het huishouden (globaal + eigen, géén
+      voorraadniveau), de namen van de eigen recepten (om overklap te
+      vermijden), de product-categorie- en allergen-masterlist, en de
+      **allergenen + te-voorkomende producten van alle leden én kinderen**
+      (via auth-service; lege lijsten mogen).
+    - `newProducts[]` dragen alle verplichte velden voor
+      `POST /recipes/products` (naam, productcategorie-id, basis-eenheid) +
+      een **opslagsvoorstel** (`storage`) + optionele eenheidsopties
+      (`units[]`) + allergenen.
+    - Ingrediënt met `productId: null` moet op naam matchen met
+      `newProducts[]`; het voorstel **bevat een te-voorkomend allergeen**
+      → `502 LLM_RESPONSE_INVALID` (veilig weigeren, géén auto-fix).
+    - Foutcodes: `400 LLM_CONFIG_MISSING`, `400 VALIDATION_ERROR`,
+      `502 CONTEXT_UNAVAILABLE`, `502 LLM_UPSTREAM_ERROR`,
+      `502 LLM_RESPONSE_INVALID` (Nederlandse meldingen, nooit de API-key).
+  - **Recept-categorie** (§4): nieuw optioneel veld `Recipe.category` met
+    de vaste slugs `hoofdmaaltijd | snack | dessert | drank | andere`
+    (leesbaar, géén UUID — zelfde rationale als de allergen-slugs).
+    `POST /recipes` accepteert `category?`; `PATCH /recipes/{id}` tri-state
+    (`""` = wissen); onbekende slug → `400 VALIDATION_ERROR`. De 4
+    ge-seedde globale recepten hebben voortaan een categorie; fork
+    draagt de categorie over. De app toont de categorie als badge op de
+    recept-kaarten en kan filteren.
+  - **auth-service:** `MemberDto` bevat voortaan `avoidProducts`
+    (was afwezig; `User.avoidProducts` bestond al) — nodig zodat
+    ai-service de te-voorkomende producten van **elk lid** kan opvragen
+    (kindprofielen hadden het veld al). `GET /auth/households/{id}/members`
+    retourneert dus nu `{allergens[], avoidProducts[]}` per lid.
+  - **Tests:** ai-service 56/56 (unit + integration: valse LLM-provider,
+    allergenen-weigering, context-storing, config-missing), recipe-service
+    64/64 (categorie-validatie), auth-service 88/88 (`avoidProducts` in het
+    lid-profiel), frontend 196/196 (voorstel-flow: goedkeuren = product vóór
+    recept met nieuw product-id; verwerpen = géén schrijfcalls; fouten
+    inline).
 
 - **0.1.25** (2026-12-15) — **Frontend-bugfix: productnamen in plaats van UUID's bij recepten — geén API-veranderingen.**
   - **Oorzaak 1:** een eenmalige mislukte per-id product-ophaling

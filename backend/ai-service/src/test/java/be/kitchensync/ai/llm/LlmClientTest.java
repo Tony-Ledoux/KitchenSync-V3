@@ -38,7 +38,7 @@ class LlmClientTest {
         provider = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         provider.start();
         port = provider.getAddress().getPort();
-        client = new LlmClient(Duration.ofSeconds(5), new JsonMapper());
+        client = new LlmClient(Duration.ofSeconds(5), 4096, new JsonMapper());
     }
 
     @AfterEach

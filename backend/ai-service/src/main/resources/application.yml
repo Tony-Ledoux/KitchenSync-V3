@@ -22,6 +22,10 @@ ai:
   # LLM-call timeout (ISO-8601 duration, bv. PT2M)
   request-timeout: ${LLM_REQUEST_TIMEOUT:PT2M}
   max-output-tokens: ${LLM_MAX_OUTPUT_TOKENS:4096}
+  # Zusterservices voor recept-generatie (API.md §8 v0.1.26: POST /ai/generate-recipe).
+  # Compose-servicenamen in infra; localhost voor standalone dev.
+  recipe-base-url: ${RECIPE_BASE_URL:http://localhost:8082}
+  auth-base-url: ${AUTH_BASE_URL:http://localhost:8081}
 
 management:
   endpoints:

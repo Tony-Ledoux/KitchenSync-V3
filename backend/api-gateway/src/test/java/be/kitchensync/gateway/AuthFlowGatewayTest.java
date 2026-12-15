@@ -1,7 +1,5 @@
 package be.kitchensync.gateway;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -11,6 +9,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.reactive.server.WebTestClient;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
@@ -37,7 +38,7 @@ class AuthFlowGatewayTest {
     static final String HOUSEHOLD_ID = "22222222-2222-4222-8222-222222222222";
     static final AtomicReference<String> LAST_REFRESH_BODY = new AtomicReference<>();
 
-    static final ObjectMapper MAPPER = new ObjectMapper();
+    static final ObjectMapper MAPPER = new JsonMapper();
     static final HttpServer STUB;
     static final int STUB_PORT;
 
@@ -375,7 +376,10 @@ class AuthFlowGatewayTest {
     /** Header-namen normaliseren naar lowercase voor case-insensitieve checks. */
     private static Map<String, JsonNode> lowerCasedHeaders(JsonNode headers) {
         Map<String, JsonNode> result = new HashMap<>();
-        headers.fieldNames().forEachRemaining(name -> result.put(name.toLowerCase(), headers.get(name)));
+        // Jackson 3: `properties()` retourneert een Iterable van entries (geén `fieldNames()`).
+        for (Map.Entry<String, JsonNode> e : headers.properties()) {
+            result.put(e.getKey().toLowerCase(), e.getValue());
+        }
         return result;
     }
 }

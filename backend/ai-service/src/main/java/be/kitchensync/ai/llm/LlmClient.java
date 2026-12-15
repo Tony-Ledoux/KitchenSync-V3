@@ -9,6 +9,8 @@ import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -16,7 +18,8 @@ import java.util.List;
 
 /**
  * Dunne client naar de OpenAI-compatibele provider (API.md §8):
- * {@code GET {base}/models} met {@code Authorization: Bearer <key>}.
+ * {@code GET {base}/models} en {@code POST {base}/chat/completions}, beide
+ * met {@code Authorization: Bearer <key>}.
  *
  * <p>Veiligheid (API.md §8): de API-key reist alleen in de
  * {@code Authorization}-header naar de provider en komt **nooit** in een
@@ -30,14 +33,89 @@ public class LlmClient {
 
     private final RestClient rest;
     private final ObjectMapper json;
+    private final int maxOutputTokens;
 
     public LlmClient(@Value("${ai.request-timeout:PT2M}") Duration requestTimeout,
+                     @Value("${ai.max-output-tokens:4096}") int maxOutputTokens,
                      ObjectMapper json) {
         this.json = json;
+        this.maxOutputTokens = maxOutputTokens;
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofSeconds(10));
         factory.setReadTimeout(requestTimeout);
         this.rest = RestClient.builder().requestFactory(factory).build();
+    }
+
+    /**
+     * Eén chat-completion (API.md §8, v0.1.26): {@code POST {base}/chat/completions}
+     * met system- + user-boodschap en {@code max_tokens} uit
+     * {@code ai.max-output-tokens}. Retourneert de ruwe
+     * {@code choices[0].message.content}-string (de service valideert die
+     * zelf tegen het verwachte JSON-schema).
+     *
+     * <p>Provider-fouten worden zoals bij {@code listModels} vertaald naar
+     * {@code 502 LLM_UPSTREAM_ERROR} (Nederlands, sans-key).
+     */
+    public String chat(String baseUrl, String apiKey, String model,
+                       String systemMessage, String userMessage) {
+        String base = normalizeBaseUrl(baseUrl);
+        try {
+            ObjectNode body = json.createObjectNode();
+            if (model != null && !model.isBlank()) {
+                body.put("model", model.trim());
+            }
+            body.put("temperature", 0.7);
+            body.put("max_tokens", maxOutputTokens);
+            ArrayNode messages = body.putArray("messages");
+            ObjectNode system = messages.addObject();
+            system.put("role", "system");
+            system.put("content", systemMessage);
+            ObjectNode user = messages.addObject();
+            user.put("role", "user");
+            user.put("content", userMessage);
+
+            String response = rest.post()
+                    .uri(base + "/chat/completions")
+                    .header("Authorization", "Bearer " + apiKey)
+                    .body(body)
+                    .retrieve()
+                    .body(String.class);
+            return parseChatResponse(response);
+        } catch (HttpStatusCodeException ex) {
+            throw new ApiException(502, "LLM_UPSTREAM_ERROR",
+                    "De LLM-provider gaf een fout (" + providerMessage(ex) + "). "
+                            + "Controleer de base URL en de API-key.");
+        } catch (ResourceAccessException ex) {
+            throw new ApiException(502, "LLM_UPSTREAM_ERROR",
+                    "De LLM-provider is niet bereikbaar (" + base + "). "
+                            + "Check de base URL en probeer het later opnieuw.");
+        }
+    }
+
+    /**
+     * Provider-antwoord {@code {"choices":[{"message":{"content":"…"}}]}} →
+     * de content-string. Ontbrekende/lege content →
+     * {@code 502 LLM_UPSTREAM_ERROR} (neutrale melding, géén body-lek).
+     */
+    private String parseChatResponse(String body) {
+        if (body == null || body.isBlank()) {
+            throw new ApiException(502, "LLM_UPSTREAM_ERROR",
+                    "De provider gaf een leeg antwoord — probeer het later opnieuw.");
+        }
+        try {
+            JsonNode root = json.readTree(body);
+            String content = root.path("choices").path(0).path("message").path("content").asText("");
+            if (content.isBlank()) {
+                throw new ApiException(502, "LLM_UPSTREAM_ERROR",
+                        "De provider gaf een onherkenbaar antwoord — probeer het later opnieuw.");
+            }
+            return content;
+        } catch (ApiException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new ApiException(502, "LLM_UPSTREAM_ERROR",
+                    "De provider gaf een onherkenbaar antwoord — probeer het later opnieuw.");
+        }
     }
 
     /**

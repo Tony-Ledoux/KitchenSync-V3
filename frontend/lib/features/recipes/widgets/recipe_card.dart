@@ -138,6 +138,24 @@ class RecipeCard extends StatelessWidget {
                         ),
                       ),
                     ),
+                    if (recipe.category != null) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.surfaceContainerHighest,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          recipeCategoryLabels[recipe.category] ??
+                              recipe.category!,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ],
                     if (recipe.originRecipeId != null)
                       Container(
                         padding: const EdgeInsets.symmetric(

@@ -59,6 +59,9 @@ public class RecipeSeed implements ApplicationRunner {
         r.setHouseholdId(null); // globaal
         r.setName(entry.name());
         r.setDescription(entry.description());
+        r.setCategory(be.kitchensync.recipe.domain.RecipeCategory.isValid(entry.category())
+                ? be.kitchensync.recipe.domain.RecipeCategory.normalize(entry.category())
+                : null);
         r.setPortions(entry.portions());
         r.setPrepMinutes(entry.prepMinutes());
         r.setCookMinutes(entry.cookMinutes());

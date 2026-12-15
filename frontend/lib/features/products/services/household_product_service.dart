@@ -70,11 +70,14 @@ class HouseholdProductService {
   /// `POST /recipes/products` — nieuw huishoud-eigen product.
   /// `storage` met lege `closed`/`open`-mappen = "geen regels, alleen
   /// voorkeur" — geldig per contract (`preferred` is verplicht).
+  /// [units] = verpakkingsvarianten met conversie naar de basis-eenheid
+  /// (API.md §4); leeg = géén varianten.
   /// Onbekende `category` → `400 VALIDATION_ERROR` (server-check).
   Future<Product> create({
     required String name,
     required String category,
     required String unit,
+    List<ProductUnit> units = const [],
     List<String> allergens = const [],
     String? photoRef,
     ProductStorage? storage,
@@ -83,6 +86,15 @@ class HouseholdProductService {
       'name': name,
       'category': category,
       'unit': unit,
+      if (units.isNotEmpty)
+        'units': [
+          for (final u in units)
+            {
+              'name': u.name,
+              'baseAmount': u.baseAmount,
+              'baseUnit': u.baseUnit,
+            },
+        ],
       if (allergens.isNotEmpty) 'allergens': allergens,
       if (photoRef != null && photoRef.isNotEmpty) 'photoRef': photoRef,
       if (storage != null) 'storage': storage.toJson(),

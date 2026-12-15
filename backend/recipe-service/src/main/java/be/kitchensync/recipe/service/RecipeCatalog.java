@@ -50,6 +50,7 @@ public final class RecipeCatalog {
             String slug,
             String name,
             String description,
+            String category,
             int portions,
             int prepMinutes,
             int cookMinutes,
@@ -69,6 +70,7 @@ public final class RecipeCatalog {
                     "Kipstoofpot",
                     "Tranquille zondagmaaltijd: gepaneerd kipfilet, gestoofd "
                             + "met ui, wortel en aardappelen.",
+                    "hoofdmaaltijd",
                     4, 20, 90,
                     List.of(
                             new IngredientEntry("kipfilet", 800, "gram"),
@@ -89,6 +91,7 @@ public final class RecipeCatalog {
                     "Pasta in tomaten-kaas",
                     "Snel weekdags gerecht: verse tomaten, ui en geschepte "
                             + "kaas over de verse pasta.",
+                    "hoofdmaaltijd",
                     4, 15, 30,
                     List.of(
                             new IngredientEntry("pasta", 500, "gram"),
@@ -107,6 +110,7 @@ public final class RecipeCatalog {
                     "Gebakte zalm met groenten",
                     "Lekker vet: zalmfilet in de koekenpan, met gekookte "
                             + "aardappelen en gestoomde broccoli.",
+                    "hoofdmaaltijd",
                     2, 15, 35,
                     List.of(
                             new IngredientEntry("zalm", 400, "gram"),
@@ -126,6 +130,7 @@ public final class RecipeCatalog {
                     "Appeltaart met amandelen",
                     "Klassieker: gouden appeljes op een zachte basis, "
                             + "bestrooid met amandelspietjes.",
+                    "dessert",
                     8, 30, 60,
                     List.of(
                             new IngredientEntry("appel", 1200, "gram"),

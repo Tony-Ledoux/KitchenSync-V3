@@ -2,14 +2,15 @@ package be.kitchensync.gateway.service;
 
 import be.kitchensync.gateway.config.RefreshProperties;
 import be.kitchensync.gateway.web.GatewayAuthException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.util.Map;
 
@@ -43,7 +44,9 @@ public class RefreshClient {
 
     private final WebClient webClient;
     private final String refreshUrl;
-    private final ObjectMapper mapper = new ObjectMapper();
+    // Jackson 3 (tools.jackson): ObjectMapper is hier een interface —
+    // JsonMapper is de concrete implementatie.
+    private final ObjectMapper mapper = new JsonMapper();
 
     public RefreshClient(RefreshProperties properties) {
         this.refreshUrl = properties.url();

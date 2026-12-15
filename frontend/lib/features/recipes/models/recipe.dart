@@ -14,6 +14,7 @@ class Recipe {
     this.householdId,
     required this.name,
     this.description,
+    this.category,
     this.photoRefs = const [],
     this.mainPhotoRef,
     this.ingredients = const [],
@@ -36,6 +37,10 @@ class Recipe {
 
   final String name;
   final String? description;
+
+  /// Recept-categorie-slug (API.md §4, v0.1.26): hoofdmaaltijd | snack |
+  /// dessert | drank | andere; `null` = niet gecategoriseerd.
+  final String? category;
 
   /// Foto-galerij (refs + opeindigingsmoment per foto).
   final List<RecipePhoto> photoRefs;
@@ -65,6 +70,7 @@ class Recipe {
         householdId: json['householdId'] as String?,
         name: json['name'] as String? ?? '',
         description: json['description'] as String?,
+        category: json['category'] as String?,
         photoRefs: (json['photoRefs'] as List<dynamic>? ?? const <dynamic>[])
             .whereType<Map<String, dynamic>>()
             .map(RecipePhoto.fromJson)
@@ -89,6 +95,16 @@ class Recipe {
   static DateTime? _parse(Object? value) =>
       value is String ? DateTime.tryParse(value) : null;
 }
+
+/// Recept-categorie-slags met de Nederlandse weergavenaam (API.md §4,
+/// v0.1.26) — de weergavevolgorde in keuzelijsten en op kaarten.
+const Map<String, String> recipeCategoryLabels = {
+  'hoofdmaaltijd': 'Hoofdmaaltijd',
+  'snack': 'Snack',
+  'dessert': 'Dessert',
+  'drank': 'Drank',
+  'andere': 'Andere',
+};
 
 /// Eén foto in de recept-galerij (API.md §4 `photoRefs[]`).
 class RecipePhoto {

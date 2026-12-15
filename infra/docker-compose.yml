@@ -143,6 +143,9 @@ services:
       RECIPE_BASE_URL: http://recipe-service:8082
       PLANNING_BASE_URL: http://planning-service:8083
       STOCK_BASE_URL: http://stock-service:8084
+      # v0.1.26: dieet-profielen (allergenen + te-voorkomende producten)
+      # voor POST /ai/generate-recipe.
+      AUTH_BASE_URL: http://auth-service:8081
     depends_on:
       postgres-ai:
         condition: service_healthy

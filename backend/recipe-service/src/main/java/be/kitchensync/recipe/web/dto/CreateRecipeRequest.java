@@ -29,6 +29,14 @@ public record CreateRecipeRequest(
 
         String description,
 
+        /**
+         * Geregelde categorie (API.md §4, v0.1.26): één van de
+         * {@code RecipeCategory}-slugs (bv. {@code hoofdmaaltijd});
+         * {@code null}/leeg = niet gecategoriseerd. Onbekende slug →
+         * {@code 400 VALIDATION_ERROR} (service-check).
+         */
+        String category,
+
         @Valid List<IngredientRequest> ingredients,
 
         List<String> steps,

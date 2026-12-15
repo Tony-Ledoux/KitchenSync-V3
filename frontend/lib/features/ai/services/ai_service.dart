@@ -1,6 +1,7 @@
 import 'package:frontend/core/data/api_client.dart';
 
 import '../models/ai_settings.dart';
+import '../models/recipe_proposal.dart';
 
 /// AI-instellingen per huishouden (API.md §8, v0.1.21):
 /// `GET/PUT/DELETE /ai/settings` + `GET /ai/models`.
@@ -70,5 +71,44 @@ class AiService {
         .whereType<Map<String, dynamic>>()
         .map(AiModel.fromJson)
         .toList();
+  }
+
+  /// `POST /ai/generate-recipe` (API.md §8, v0.1.26): de LLM stelt **één**
+  /// recept voor op basis van het huishoudens-context (producten,
+  /// bestaande recepten, allergenen + te-voorkomende producten van alle
+  /// leden/kinderen).
+  ///
+  /// **Alleen een voorstel** — de service bewaart niets; het opslaan
+  /// gebeurt na expliciete goedkeuring via `POST /recipes` (en
+  /// `POST /recipes/products` voor de ontbrekende producten).
+  ///
+  /// - [description]: vrije omschrijving (max 500 tekens), optioneel;
+  /// - [category]: wenselijke recept-categorie-slug (API.md §4), optioneel;
+  /// - [portions]: gewenste porties (1–30), optioneel.
+  ///
+  /// De LLM-call duurt lang (tot ~2 min) → een grotere timeout dan het
+  /// 30s-default. Onherkenbaar/allergeen-gevoelig antwoord van de LLM →
+  /// `502 LLM_RESPONSE_INVALID` ([ApiException]); nog geen instelling →
+  /// `400 LLM_CONFIG_MISSING`; zusterservices onbereikbaar →
+  /// `502 CONTEXT_UNAVAILABLE`.
+  Future<RecipeProposal> generateRecipe({
+    String? description,
+    String? category,
+    int? portions,
+  }) async {
+    final body = <String, dynamic>{};
+    final d = description?.trim();
+    if (d != null && d.isNotEmpty) body['description'] = d;
+    final c = category?.trim();
+    if (c != null && c.isNotEmpty) body['category'] = c;
+    if (portions != null) body['portions'] = portions;
+    final json = await _api.call(
+      'POST',
+      '/ai/generate-recipe',
+      body: body,
+      timeout: const Duration(minutes: 2),
+    );
+    return RecipeProposal.fromJson(
+        (json as Map).cast<String, dynamic>());
   }
 }

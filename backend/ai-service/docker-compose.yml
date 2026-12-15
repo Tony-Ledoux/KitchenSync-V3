@@ -21,6 +21,7 @@ services:
       RECIPE_BASE_URL: ${RECIPE_BASE_URL:-http://localhost:8082}
       PLANNING_BASE_URL: ${PLANNING_BASE_URL:-http://localhost:8083}
       STOCK_BASE_URL: ${STOCK_BASE_URL:-http://localhost:8084}
+      AUTH_BASE_URL: ${AUTH_BASE_URL:-http://localhost:8081}
     depends_on:
       postgres:
         condition: service_healthy

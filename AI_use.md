@@ -3460,3 +3460,220 @@ bestaande [StubPage]-conventie ("binnenkort").
 
 **Status:** contract ongewijzigd (UI-only, géén API-verandering);
 frontend `flutter analyze` schoon, **189/189 tests groen**.
+
+---
+
+## Feature 48 — AI-receptgeneratie: voorstel-flow + recept-categorie (API v0.1.26) (2026-12-15)
+
+Gebruikerstaak: "knop op de recepten-pagina die een recept genereert met de
+AI van het huishouden, op basis van alle producten die het huishouden heeft
+(geén voorraad), zonder zware overklap met bestaande recepten,
+categoriseerbaar (hoofdmaaltijd/snack/dessert/…). Het gegenereerde recept
+mag **niet onmiddellijk** toegevoegd worden — de gebruiker moet het eerst
+goedgekeuren."
+
+**AI (OpenCode/Qwen) — recipe-service:**
+- `Recipe.category` (optioneel) toegevoegd: domein, `RecipeDto`,
+  `CreateRecipeRequest`, `UpdateRecipeRequest`; mapping +
+  `normalizeCategory` in de service (tri-state op PATCH: `null` = ongewijzigd,
+  `""` = wissen, onbekende slug → `400 VALIDATION_ERROR`).
+- Nieuw `domain/RecipeCategory.java`: vaste slugs
+  `hoofdmaaltijd | snack | dessert | drank | andere` (bewuste uitzondering
+  op de UUID-conventie, zelfde rationale als de allergen-slugs).
+- Fork (`POST /recipes/{id}/fork`) draagt `category` over; de 4
+  ge-seedde globale recepten hebben voortaan een categorie.
+- **Tests:** 3 nieuwe categorie-tests (geldig normaliseert, ontbrekend
+  blijft leeg, onbekend → 400) — **64/64 groen**.
+
+**AI (OpenCode/Qwen) — auth-service:**
+- `MemberDto` krijgt `avoidProducts` (was afwezig; `User.avoidProducts`
+  bestond al — kindprofielen hadden het veld al).
+  `HouseholdService.toMemberDto` vult het in, zodat
+  `GET /auth/households/{id}/members` per lid `{allergens[],
+  avoidProducts[]}` retourneert.
+- **Tests: 88/88 groen.**
+
+**AI (OpenCode/Qwen) — ai-service:**
+- `LlmClient.chat()`: `POST {base}/chat/completions` (system+user,
+  temperature 0.7, `max-output-tokens` uit config, Bearer-key) →
+  content-string; provider-fouten → `502 LLM_UPSTREAM_ERROR` (Nederlands,
+  sans-key).
+- Nieuw `context/ContextClient.java`: verzamelt server-side de
+  generatie-context (tenant-headers doorgegeven, nooit uit de body):
+  - producten: `GET /recipes/products?scope=global|household` (gepagineerd)
+    — **alle producten** van het huishouden, géén voorraadniveau;
+  - recepten: `GET /recipes` (namen — om overklap te vermijden);
+  - product-categorieën: `GET /recipes/product-categories`;
+  - allergenen: `GET /recipes/allergens`;
+  - dieet-profielen: `GET /auth/households/{id}/members` → unie van
+    allergenen + te-voorkomende product-ids van **alle leden én kinderen**
+    (lege lijsten mogen).
+  Zusterservice onbereikbaar/leeg/onherkenbaar → `502 CONTEXT_UNAVAILABLE`.
+- `RecipeGenerationService`: system- + user-prompt (context + wens
+  `description?/category?/portions?` + restricties), LLM-antwoord
+  parsen/valideren (JSON, optioneel in markdown-hekken; naam, stappen,
+  ingrediënten met eenheid, ingredienten ≤ limiet, `productId: null` moet op
+  naam matchen met `newProducts[]`, nieuw product met naam + basis-eenheid +
+  productcategorie + opslagvoorstel — default `KAST`/`P30D` indien ontbreekt)
+  en **allergenen-safety**: voorstel bevat een te-voorkomend allergeen →
+  `502 LLM_RESPONSE_INVALID` (veilig weigeren, géén automatische fix).
+- `GenerateRecipeController`: `POST /ai/generate-recipe` (elk lid; tenant
+  alleen via `X-User-Id`/`X-Household-Id`).
+- DTO's: `GenerateRecipeRequest` (`description? ≤500`, `category?`,
+  `portions?` 1–30), `RecipeProposal` (+ `IngredientProposal`,
+  `NewProductProposal`, `UnitProposal`, `StorageProposal`).
+- **Tests: 56/56 groen** — unit (`RecipeGenerationServiceTest`: parse,
+  validatie, allergenen-weigering, markdown-fenced JSON, opslag-defaults,
+  leeg-stappen, prompt-inhoud incl. restricties en "geen bekend"-fallbacks)
+  + integration (`GenerateRecipeIntegrationTest`: valse LLM-provider + valse
+  auth/recipe + Testcontainers Postgres — happy path met Bearer-key +
+  tenant-headers in de prompt, `400 LLM_CONFIG_MISSING`, `502` allergenen,
+  `502 CONTEXT_UNAVAILABLE` bij auth-down, `502` onherkenbaar antwoord).
+
+**AI (OpenCode/Qwen) — frontend:**
+- `features/ai/models/recipe_proposal.dart`: Dart-mirror van
+  `RecipeProposal` (incl. `NewProductProposal`/`StorageProposal`).
+- `core/data/api_client.dart`: `call()` krijgt optionele `timeout`
+  (default 30s) — generatie duurt langer.
+- `features/ai/services/ai_service.dart`: `generateRecipe({description,
+  category, portions})` → `POST /ai/generate-recipe` (2-min-timeout).
+- `features/recipes/models/recipe.dart`: `category`-veld +
+  `recipeCategoryLabels` (Nederlandse labels per slug).
+- `features/recipes/services/recipe_service.dart`: `create()`/`update()`
+  met `category` (tri-state: `null` = ongewijzigd, `""` = wissen).
+- `features/products/services/household_product_service.dart`: `create()`
+  met `units[]` (naam + conversie naar basis-eenheid).
+- `features/ai/widgets/ai_recipe_sheet.dart`: `AiRecipeSheet` in
+  `AppFormSheet` — 4 fases: **formulier** (wens?, categorie? "Overal
+  geschikt" = null, porties? 1–30) → **genereren** (spinner) →
+  **voorstel** ("Dit is een voorstel — niets is nog opgeslagen",
+  ingrediënten met "nieuw"-badge, stappen, nieuwe-product-kaarten met
+  opslagvoorstel/eenheden/allergenen; acties Verwerp / Opnieuw / **Bewaar
+  recept**) → **opslaan**: eerst elk nieuw product via
+  `HouseholdProductService.create(name, category, unit, units, allergens,
+  storage)`, daarna het recept via `RecipeService.create(...)` — de
+  ingrediënten verwijzen het **nieuwe product-id** (geen `customName`);
+  pop't `true`; server-fouten inline via `ErrorBox`, sheet blijft open
+  (voorstelfase: gebruiker kan Opnieuw/Verwerp).
+- `features/recipes/pages/recipes_page.dart`: "AI-recept"-FAB boven de
+  bestaande FAB — alleen zichtbaar als `GET /ai/settings` een
+  geconfigureerde instelling aangeeft (best-effort, stil falen = FAB
+  verborgen), alleen op de "Mijn recepten"-tab; na goedkeuring:
+  lijst-verversen + succes-snackbar.
+- `features/recipes/widgets/recipe_card.dart`: categorie-badge naast de
+  naam (labels uit `recipeCategoryLabels`).
+- **Bugfix tijdens testen:** `ErrorBox` werd alleen in de
+  formulier-fase gerenderd → na een mislukte goedkeuring was de
+  server-fout onzichtbaar; nu ook in de voorstel-fase.
+- **Tests:** nieuw `test/ai_recipe_test.dart` (7 tests:
+  `RecipeProposal.fromJson` volledig + lenient, voorstel-fase toont
+  inhoud + badges, bewaar = product vóór recept + juiste bodies + nieuw
+  product-id in de ingrediënten, verwerp = géén schrijfcalls,
+  generate-fout inline, bewaar-fout blijft in voorstel + recept niet
+  aangemaakt) — **196/196 groen**, `flutter analyze` schoon.
+
+**AI (OpenCode/Qwen) — documentatie:**
+- `docs/API.md`: §3 `members`-retour `avoidProducts[]`; §4 `Recipe.category`
+  + categorie-slug-note (onderscheid met productcategorieën) + POST/PATCH
+  recepten-regels; §8 `POST /ai/generate-recipe` volledig (request, context,
+  `RecipeProposal`, app-flow, foutentabel met de daadwerkelijke
+  Nederlandse meldingen); changelog **0.1.26**.
+- Gateway: géén wijziging (route `/ai/** → ai:8086` bestond al).
+
+**Mens (beslissingen):**
+- De knop is alleen zichtbaar als de AI-instelling (URL, key, model)
+  correct is geconfigureerd.
+- **Context = alle producten die het huishouden heeft — expliciet géén
+  voorraad/inventaris** (correctie van de mens; de oorspronkelijke
+  specificatie in §8 met `useFromStock`/`avoidAllergens` in de body is
+  vervangen door server-side context).
+- Generatie mag **geen zware overklap** hebben met reeds beschikbare
+  huishoudrecepten.
+- Recepten moeten **categoriseerbaar** zijn (hoofdmaaltijd, snack,
+  dessert, …) → vaste slug-set, géén vrije tekst.
+- **Voorstel-flow:** het gegenereerde recept wordt nooit automatisch
+  bewaard; de gebruiker keurt expliciet goed (of verwerpt / genereert
+  opnieuw).
+- Ingrediënten **koppelen aan `productId`** (geen `customName` als het
+  product bestaat).
+- Bij goedkeuring: voor ontbrekende producten stelt de AI de
+  **beste bewaar-/opslagregels** voor en de app maakt het product aan
+  (`POST /recipes/products`) **vóórdat** het recept opgeslagen wordt.
+- Nieuwe producten moeten **alle verplichte velden** hebben (naam,
+  productcategorie-id, eenheid) + de opslagregels.
+- De **allergenen én te-voorkomende producten van alle leden én kinderen**
+  horen in de generatie-context; lege lijsten mogen (LLM mag dan alles
+  gebruiken).
+- Allergenen-safety: voorstel met een te-voorkomend allergeen →
+  **weigeren** (502), nooit automatisch corrigeren.
+- Testprovider: de lokale LLM (`192.168.0.116:12357`, model
+  `qwen3.8-27b`, key `nocookies`) — "je kan jezelf gebruiken als test".
+
+**End-to-end (2026-12-15):** volledige flow geslaagd tegen de lokale LLM
+(`scripts/e2e_ai_recipe.py`: register → huishouden → `PUT /ai/settings`
+[llama-server, model `qwen3.8-27b`] → allergeen `gluten` op eigen profiel →
+`POST /ai/generate-recipe` → **200 + geldig voorstel** [gluten-vrij, bestaande
+producten met id, nieuwe producten met categorie-UUID + opslagvoorstel,
+geen overklap met bestaande recepten] → goedkeuren: `POST /recipes/products`
+per nieuw product, daarna `POST /recipes` met de nieuwe product-ids →
+recept zichtbaar in `GET /recipes` met categorie `hoofdmaaltijd`).
+Tijdens de E2E gevonden + aangepast: `POST /ai/generate-recipe` retourneert
+**200** (geen 201 — er wordt niets op de server aangemaakt); API.md,
+de frontend-mocks en het E2E-script aangepast.
+
+**Status:** API **v0.1.26**; recipe-service **64/64**, auth-service **88/88**,
+ai-service **56/56** tests groen (`mvn verify`); frontend `flutter analyze`
+schoon, **196/196** tests groen; end-to-end met de lokale LLM **geslaagd**.
+
+## Feature 49 — Deprecatie-opschoning: gateway volledig op Jackson 3 (Boot 4) (2026-12-15)
+
+Gebruikerstaak: "bekijk alle javacode van de backend, er zit veel deprecated
+in, probeer de code zo herbruikbaar mogelijk te maken."
+
+**Scope-beslissing (mens + AI):** de codebase bestaat uit 8 losse Maven-modules
+(microservices) die Java-code **niet** mogen delen. De gedupliceerde
+`ApiException`/`ApiExceptionHandler` (5×), `InternalHouseholdsController` (2×)
+en `LocationType` (2×) zijn daarom **bewust** per-module gekopieerd — een
+`kitchensync-common`-shared-module zou de module-onafhankelijkheid breken
+(elke service bouwt/deplooit apart). De gebruiker bevestigde: alleen de
+deprecated code opruimen, architectuur niet veranderen.
+
+Het échte "deprecated-rest" was **Jackson 2 (`com.fasterxml.jackson`)** in de
+api-gateway, terwijl de rest van de codebase op **Jackson 3 (`tools.jackson`)**
+draait (Boot 4).
+
+**AI (OpenCode/Qwen) — api-gateway:**
+- `service/RefreshClient.java`: Jackson 2 `ObjectMapper`/`JsonNode` →
+  `tools.jackson.databind` (in Jackson 3 is `ObjectMapper` een interface →
+  concrete `JsonMapper`).
+- `web/WebErrors.java`: idem (het `{code, message}`-foutformulier §1.1 blijft
+  byte-van-woord identiek).
+- `AuthFlowGatewayTest`: idem; API-verschil Jackson 2→3 aangepast:
+  `JsonNode.fieldNames()` bestaat niet meer → `properties()` (retourneert een
+  `Iterable<Map.Entry<String,JsonNode>>`).
+- `pom.xml`: de expliciete `com.fasterxml jackson-databind`-dependency
+  verwijderd — Boot 4 levert Jackson 3 mee via
+  `spring-boot-starter-webflux` → `spring-boot-starter-jackson`
+  (geverifieerd: lokale repo + pom-chain). Het comment "niet transitief op de
+  WebFlux-classpath" gold alleen voor Boot 3. `jjwt` draait op de eigen
+  Jackson 2 (transitief via `jjwt-jackson`) — ongemoeid.
+- **Tests: 27/27 groen** (`AuthFlowGatewayTest` 16/16 — de refresh-flow met
+  de nieuwe JsonMapper, inclusief het `"householdId":null`-body).
+
+**AI (OpenCode/Qwen) — ai-service (enkele, omgekeerde wijziging):**
+- `llm/ModelDto.java` was tijdelijk op `tools.jackson.annotation` gezet, maar
+  dat pakket zit in een apart `jackson-annotations`-artifact dat op de
+  ai-service-classpath ontbreekt (en er is geen reden om een dependency toe te
+  voegen voor 2 annotations). **Teruggezet** op `com.fasterxml` — compileert
+  via `jjwt-annotations` en de runtime-gedrag wijzigt niet (de annotations
+  werden in Boot 4/Jackson 3 al genegeerd).
+- **Tests: 56/56 groen.**
+
+**Niet aangepast (bewust):** de gedupliceerde per-module classes (zie
+scope-beslissing); de gateway `WebClient` is de correcte reactieve keuze en
+geen deprecated API; géén `RestTemplate`, `javax.*` of `@Deprecated`-merken in
+productie-code gevonden.
+
+**Status:** api-gateway **27/27**, ai-service **56/56** tests groen
+(`mvn verify`); geen API-contractwijziging (response-formaten ongewijzigd);
+géén frontend-impact.

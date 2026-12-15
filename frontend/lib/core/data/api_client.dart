@@ -56,12 +56,15 @@ class ApiClient {
   }
 
   /// Een JSON-call: JSON-body → gedecodeerd resultaat (`Map`/`List`/`null`).
-  /// [body] = JSON-encodable body (of `null`), [headers] = extra headers.
+  /// [body] = JSON-encodable body (of `null`), [headers] = extra headers,
+  /// [timeout] = per-call timeout (default 30s; lange calls zoals AI-
+  /// receptgeneratie geven een grotere waarde expliciet mee).
   Future<dynamic> call(
     String method,
     String path, {
     Object? body,
     Map<String, String> headers = const {},
+    Duration timeout = const Duration(seconds: 30),
   }) async {
     final req = http.Request(method, ApiConfig.uriFor(path));
     req.headers.addAll(headers);
@@ -69,7 +72,7 @@ class ApiClient {
     if (body != null) {
       req.body = jsonEncode(body);
     }
-    final response = await _send(req);
+    final response = await _send(req, timeout: timeout);
     return _decode(response.body);
   }
 

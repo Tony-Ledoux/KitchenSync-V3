@@ -66,12 +66,10 @@
       <artifactId>spring-boot-starter-actuator</artifactId>
     </dependency>
 
-    <!-- JSON (fout-format Â§1.1 + refresh-body) â€” niet transitief op de WebFlux-classpath -->
-    <dependency>
-      <groupId>com.fasterxml.jackson.core</groupId>
-      <artifactId>jackson-databind</artifactId>
-    </dependency>
-
+    <!-- JSON: Boot 4 levert Jackson 3 (tools.jackson) mee via
+         spring-boot-starter-webflux → spring-boot-starter-jackson, dus géén
+         expliciete JSON-dep (jjwt draait op de eigen Jackson 2, transitief
+         via jjwt-jackson). -->
     <!-- RS256 signature verification (public key only) -->
     <dependency>
       <groupId>io.jsonwebtoken</groupId>

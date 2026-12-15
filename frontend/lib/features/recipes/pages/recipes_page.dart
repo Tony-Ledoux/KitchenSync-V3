@@ -6,8 +6,11 @@ import 'package:frontend/core/widgets/app_empty_state.dart';
 import 'package:frontend/core/widgets/app_error_retry.dart';
 import 'package:frontend/core/widgets/app_loading_view.dart';
 import 'package:frontend/core/widgets/app_snackbar.dart';
+import 'package:frontend/features/ai/services/ai_service.dart';
+import 'package:frontend/features/ai/widgets/ai_recipe_sheet.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
 import 'package:frontend/features/files/services/file_service.dart';
+import 'package:frontend/features/products/services/household_product_service.dart';
 import 'package:frontend/features/recipes/models/recipe.dart';
 import 'package:frontend/features/recipes/services/recipe_service.dart';
 import 'package:frontend/features/recipes/widgets/recipe_card.dart';
@@ -60,6 +63,13 @@ class _RecipesPageState extends State<RecipesPage> {
   late final AllergenMasterService _allergenService =
       AllergenMasterService(widget.auth.api);
   late final FileService _files = FileService(widget.auth.api);
+  late final AiService _ai = AiService(widget.auth.api);
+  late final HouseholdProductService _products =
+      HouseholdProductService(widget.auth.api);
+
+  /// `true` als dit huishouden een AI-instelling heeft (`GET /ai/settings`,
+  /// best-effort) — alleen dan is de "AI-recept"-FAB zichtbaar (API.md §8).
+  bool _aiAvailable = false;
 
   // ── "Mijn recepten"-state ────────────────────────────────────────────
   List<Recipe> _mine = const [];
@@ -83,8 +93,44 @@ class _RecipesPageState extends State<RecipesPage> {
   void initState() {
     super.initState();
     _loadAllergenNames();
+    _loadAiAvailability();
     _loadMine();
     _loadCatalog();
+  }
+
+  /// `GET /ai/settings` (best-effort): bepaalt of de "AI-recept"-FAB
+  /// zichtbaar is. Een mislukte call mag de pagina niet breken — de FAB
+  /// is dan gewoon afwezig (de AI-instellingenpagina is de bron van
+  /// waarheid voor de instelling zelf).
+  Future<void> _loadAiAvailability() async {
+    try {
+      final settings = await _ai.getSettings();
+      if (!mounted) return;
+      setState(() => _aiAvailable = settings.configured);
+    } catch (_) {
+      // best-effort: FAB blijft verborgen.
+    }
+  }
+
+  /// De AI-voorstel-flow (API.md §8, v0.1.26): sheet met formulier +
+  /// voorstel-weergave; na expliciete goedkeuring toont de sheet het
+  /// recept en pop't `true` — daarna verversen + bevestigen.
+  Future<void> _openAiRecipe() async {
+    final approved = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => AiRecipeSheet(
+        ai: _ai,
+        recipes: _recipes,
+        products: _products,
+      ),
+    );
+    if (approved != true || !mounted) return;
+    if (await _loadMine() && mounted) {
+      AppSnackbar.showSuccess(
+          context, 'AI-recept toegevoegd aan je eigen recepten.');
+    }
   }
 
   /// Allergen-masterlist (slug → naam, API.md §4) — best-effort: een
@@ -433,7 +479,17 @@ class _RecipesPageState extends State<RecipesPage> {
           child: Stack(
             children: [
               content,
-              if (isMine && !_mineLoading && _mineError == null)
+              if (isMine && !_mineLoading && _mineError == null) ...[
+                if (_aiAvailable)
+                  Positioned(
+                    right: 16,
+                    bottom: 88,
+                    child: FloatingActionButton.extended(
+                      onPressed: _openAiRecipe,
+                      icon: const Icon(Icons.auto_awesome),
+                      label: const Text('AI-recept'),
+                    ),
+                  ),
                 Positioned(
                   right: 16,
                   bottom: 16,
@@ -443,6 +499,7 @@ class _RecipesPageState extends State<RecipesPage> {
                     label: const Text('Recept toevoegen'),
                   ),
                 ),
+              ],
             ],
           ),
         ),

@@ -175,6 +175,54 @@ class RecipesIntegrationTest {
         assertThat(root.get("details").hasNonNull("portions")).isTrue();
     }
 
+    @Test
+    void createWithCategoryPersistsNormalizedSlug() {
+        HttpHeaders h = auth(HOUSEHOLD);
+        h.setContentType(MediaType.APPLICATION_JSON);
+        // Hoofdletters + spatie → moet normaliseren naar de lowercase-slug.
+        String body = """
+                {"name":"Kaasfondue","portions":2,
+                 "category":"Hoofdmaaltijd",
+                 "ingredients":[{"customName":"Kaas","quantity":100,"unit":"gram"}],
+                 "steps":["Ras de kaas."]}
+                """;
+        JsonNode created = jsonNode(exchange("/recipes", HttpMethod.POST,
+                new HttpEntity<>(body, h)).getBody());
+        assertThat(created.get("category").asText()).isEqualTo("hoofdmaaltijd");
+
+        JsonNode fetched = jsonNode(get("/recipes/" + created.get("id").asText(), auth(HOUSEHOLD)));
+        assertThat(fetched.get("category").asText()).isEqualTo("hoofdmaaltijd");
+    }
+
+    @Test
+    void createWithoutCategoryLeavesItEmpty() {
+        HttpHeaders h = auth(HOUSEHOLD);
+        h.setContentType(MediaType.APPLICATION_JSON);
+        String body = """
+                {"name":"ZonderCategorie","portions":2,
+                 "ingredients":[{"customName":"Zout","quantity":1,"unit":"gram"}],
+                 "steps":["Eet op."]}
+                """;
+        JsonNode created = jsonNode(exchange("/recipes", HttpMethod.POST,
+                new HttpEntity<>(body, h)).getBody());
+        assertThat(created.get("category").isNull() || created.get("category").asText().isBlank()).isTrue();
+    }
+
+    @Test
+    void createWithUnknownCategoryReturns400() {
+        HttpHeaders h = auth(HOUSEHOLD);
+        h.setContentType(MediaType.APPLICATION_JSON);
+        String body = """
+                {"name":"X","portions":2,"category":"vliegtuig",
+                 "ingredients":[{"customName":"Zout","quantity":1,"unit":"gram"}],
+                 "steps":["Eet op."]}
+                """;
+        JsonNode root = jsonNode(exchange("/recipes", HttpMethod.POST,
+                new HttpEntity<>(body, h)).getBody());
+        assertThat(root.get("code").asText()).isEqualTo("VALIDATION_ERROR");
+        assertThat(root.get("details").hasNonNull("category")).isTrue();
+    }
+
     // ── List ────────────────────────────────────────────────────────────
 
     @Test

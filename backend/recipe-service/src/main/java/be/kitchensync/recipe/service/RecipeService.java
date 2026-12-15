@@ -105,6 +105,7 @@ public class RecipeService {
         r.setHouseholdId(householdId);
         r.setName(req.name().trim());
         r.setDescription(blankToNull(req.description()));
+        r.setCategory(normalizeCategory(req.category(), "category"));
         r.setPhotoRefs(List.of());
         r.setMainPhotoRef(null);
         r.setIngredients(mapIngredients(req.ingredients()));
@@ -136,6 +137,7 @@ public class RecipeService {
         copy.setHouseholdId(householdId);
         copy.setName(source.getName());
         copy.setDescription(source.getDescription());
+        copy.setCategory(source.getCategory());
         copy.setPhotoRefs(source.getPhotoRefs() == null
                 ? List.of()
                 : source.getPhotoRefs().stream()
@@ -174,6 +176,9 @@ public class RecipeService {
         }
         if (req.description() != null) {
             r.setDescription(blankToNull(req.description())); // "" = wissen
+        }
+        if (req.category() != null) {
+            r.setCategory(normalizeCategory(req.category(), "category")); // "" = wissen
         }
         if (req.ingredients() != null) {
             r.setIngredients(mapIngredients(req.ingredients())); // leeg = wissen
@@ -352,6 +357,24 @@ public class RecipeService {
         }
         String t = s.trim();
         return t.isEmpty() ? null : t;
+    }
+
+    /**
+     * Categorie-slugs normaliseren (API.md §4, v0.1.26): {@code null}/leeg
+     * = niet gecategoriseerd; anders moet de slug geldig zijn
+     * (case-insensitief), anders {@code 400 VALIDATION_ERROR}.
+     */
+    private static String normalizeCategory(String category, String field) {
+        if (category == null || category.isBlank()) {
+            return null;
+        }
+        if (!be.kitchensync.recipe.domain.RecipeCategory.isValid(category)) {
+            throw validationError(field,
+                    "Onbekende recept-categorie: kies een van "
+                            + be.kitchensync.recipe.domain.RecipeCategory.IDS
+                            + " (of laat het veld leeg).");
+        }
+        return be.kitchensync.recipe.domain.RecipeCategory.normalize(category);
     }
 
     private static ApiException notFound() {

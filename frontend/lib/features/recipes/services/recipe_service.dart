@@ -95,10 +95,12 @@ class RecipeService {
 
   /// `POST /recipes` — nieuw huishoud-eigen recept. De foto-galerij zit
   /// **niet** in deze call (API.md §4: één schrijf-pad via
-  /// [updatePhotos]); [prepMinutes]/[cookMinutes] = `null` bij afwezig.
+  /// [updatePhotos]); [prepMinutes]/[cookMinutes] = `null` bij afwezig;
+  /// [category] = recept-categorie-slug (API.md §4, v0.1.26) of `null`.
   Future<Recipe> create({
     required String name,
     String? description,
+    String? category,
     List<RecipeIngredient> ingredients = const [],
     List<String> steps = const [],
     required int portions,
@@ -108,6 +110,7 @@ class RecipeService {
     final json = await _api.call('POST', '/recipes', body: {
       'name': name,
       'description': description,
+      'category': category,
       'ingredients': _ingredientBodies(ingredients),
       'steps': steps,
       'portions': portions,
@@ -123,11 +126,13 @@ class RecipeService {
   /// expliciet (het bezit de volledige staat van het recept), dus de
   /// tri-state-conventie (API.md §4) reduceert tot: `description: ''` =
   /// wissen, lege [ingredients]/[steps] = wissen alle, [prepMinutes]/
-  /// [cookMinutes] = `0` = wissen.
+  /// [cookMinutes] = `0` = wissen. [category]: `null` = ongewijzigd
+  /// (server-side), `''` = wissen, anders de nieuwe slug.
   Future<Recipe> update(
     String id, {
     required String name,
     required String description,
+    String? category,
     required List<RecipeIngredient> ingredients,
     required List<String> steps,
     required int portions,
@@ -140,6 +145,7 @@ class RecipeService {
       body: {
         'name': name,
         'description': description,
+        'category': category,
         'ingredients': _ingredientBodies(ingredients),
         'steps': steps,
         'portions': portions,

@@ -43,6 +43,14 @@ public class Recipe {
     /** Optionele omschrijving (vrije tekst). */
     private String description;
 
+    /**
+     * Geregelde categorie (API.md §4, v0.1.26): één van de vaste
+     * {@link RecipeCategory}-slugs ({@code hoofdmaaltijd}, {@code snack},
+     * {@code dessert}, {@code drank}, {@code andere}); {@code null} =
+     * niet (meer) gecategoriseerd.
+     */
+    private String category;
+
     /** Galerij: file-refs met het moment waarop ze in de galerij kwamen. */
     private List<PhotoRef> photoRefs;
 
@@ -193,6 +201,14 @@ public class Recipe {
 
     public void setDescription(String description) {
         this.description = description;
+    }
+
+    public String getCategory() {
+        return category;
+    }
+
+    public void setCategory(String category) {
+        this.category = category;
     }
 
     public List<PhotoRef> getPhotoRefs() {

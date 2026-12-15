@@ -34,6 +34,12 @@ public record UpdateRecipeRequest(
         /** {@code null} = ongewijzigd; {@code ""} = wissen. */
         String description,
 
+        /**
+         * {@code null} = ongewijzigd; {@code ""} = wissen;
+         * onbekende slug = {@code 400 VALIDATION_ERROR}.
+         */
+        String category,
+
         /** {@code null} = ongewijzigd; leeg = alle wissen. */
         @Valid List<CreateRecipeRequest.IngredientRequest> ingredients,
 

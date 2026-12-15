@@ -152,6 +152,7 @@ public class HouseholdService {
                 // normalizeIdList: oude NULL-`allergen_id`-rijen (vóór
                 // v0.1.14) lekken géén null de API in.
                 List.copyOf(AuthService.normalizeIdList(user.getAllergens())),
+                List.copyOf(AuthService.normalizeIdList(user.getAvoidProducts())),
                 membership.getAddedAt());
     }
 

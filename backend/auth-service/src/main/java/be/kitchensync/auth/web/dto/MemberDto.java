@@ -9,6 +9,13 @@ public record MemberDto(
         String name,
         String role,
         java.util.List<String> allergens,
+        /**
+         * Te-venijden producten (product-ids, API.md §3, v0.1.26):
+         * zelfde conventie als {@code UserResponse.avoidProducts}
+         * (altijd een lijst, ook leeg) — de app en de AI-generatie
+         * houden hier rekening mee.
+         */
+        java.util.List<String> avoidProducts,
         Instant addedAt
 ) {
 }
