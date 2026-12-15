@@ -220,7 +220,8 @@ Recipe {
   portions, prepMinutes?, cookMinutes?,
   originRecipeId?,             // herkomstlink bij fork van globaal recept
   createdAt, updatedAt
-}
+}                            // v0.1.23: 4 globale recepten ge-seed (alleen-lezen, forkbaar),
+                              //   met foto's op `files/public/recipes/{slug}.png`
 Allergen { id, name, examples: [string] }   // globale masterlist (ge-seed: EU-14)
 Product {                    // productcatalogus (v0.1.15; vóór: CatalogItem in §6)
   id,                        // UUIDv4 (huishoud-eigen) — globale producten: deterministische UUID
@@ -274,7 +275,7 @@ ProductCategory { id, name }   // globale masterlist (ge-seed: 10 categorieën)
 | GET | `/recipes/{id}` | (lid; globaal ook via catalog) Recept inclusief ingredienten. |
 | POST | `/recipes` | (lid) Nieuw huishoudrecept. |
 | POST | `/recipes/{id}/fork` | (lid) Globaal recept kopiëren naar huishouden → nieuw id, `originRecipeId` = bron. |
-| PATCH | `/recipes/{id}` | (lid, eigen recept) Wijzigen. |
+| PATCH | `/recipes/{id}` | (lid, eigen recept) Wijzigen; tri-state: `null` = ongewijzigd, `""` = wissen (string-velden), lege lijst = wissen alle elementen (`ingredients`, `steps`), `0` = wissen (`prepMinutes`, `cookMinutes`); ongeldige waarde (leeg `name`, `portions` < 1, negatieve minuten) → `400 VALIDATION_ERROR`. Globaal recept → `404` (alleen-lezen). Foto-galerij wijzigt hier **niet** — die is via `PUT /recipes/{id}/photos`. |
 | DELETE | `/recipes/{id}` | (lid, eigen recept) Verwijderen (foto's blijven in storage tot GC). |
 | PUT | `/recipes/{id}/photos` | (lid) `{photoRefs, mainPhotoRef}` galerij bijwerken (na upload via file-service). |
 
@@ -530,6 +531,72 @@ Client: bij `401` → sessie verlopen → login-scherm. Bij stream-herstel: eers
 
 ## Changelog
 
+- **0.1.25** (2026-12-15) — **Frontend-bugfix: productnamen in plaats van UUID's bij recepten — geén API-veranderingen.**
+  - **Oorzaak 1:** een eenmalige mislukte per-id product-ophaling
+    (bv. 429 rate-limiet) werd **permanent** als gefaald gemarkeerd →
+    de resterende sessie toonde de ruwe product-UUID in
+    ingrediënten-chips/detail. Nu: **tijdgebonden** herpoging (60 s),
+    daarna automatisch opnieuw.
+  - **Oorzaak 2:** met de cache "uit" (TTL = 0) leverden de bulk
+    naam/allergen-lookups systematisch een leeg map (de retour kwam
+    alleen uit de caches). Nu: de lookups lezen rechtstreeks uit de
+    ophaling; de caches zijn puur versnelling.
+  - **Verminderd request-volume:** parallelle naam- én
+    allergen-lookups delen nu per product-id **één**
+    `GET /recipes/products/{id}` en **één** brede globale ophaling
+    (was: tot 2 requests per id).
+  - **Tests:** frontend 189/189 — `flutter analyze` + `flutter test`
+    groen (3 nieuwe regressie-tests in `data_cache_test.dart`).
+
+- **0.1.24** (2026-12-15) — **Frontend: recept-ervaring (edit-knop + allergenen uit de ingrediënten) — geén API-veranderingen.**
+  - **Recepten "Mijn recepten":** tikken op een kaart opent nu het
+    (read-only) detail-scherm — bewerken ging via de kaart zelf; nu staat
+    er een **"Bewerk"-knop** op de kaart én onderin het detail-scherm
+    ("Bewerk recept") die het bewerkingsformulier opent. Globale
+    catalogus-recepten ongewijzigd (tikken = detail, "Kopieer" = forken).
+  - **Allergenen in het recept-detail:** de "Allergenen"-sectie toont de
+    **unie over de ingrediënten** van het recept — afgeleid uit de
+    productcatalogus (§4 `allergens`-velden), met de EU-14-namen uit
+    `GET /recipes/allergens`. Alleen frontend: geen nieuwe endpoints,
+    geen andere request-bodies (alle bestaande calls, allemaal gecacht).
+  - **Tests:** frontend 186/186 — `flutter analyze` + `flutter test` groen.
+
+- **0.1.23** (2026-12-15) — **Globale recept-catalogus: 4 ge-seedde recepten met foto's (§4), plus frontend-verbeteringen (geén API-veranderingen).**
+  - **§4 seed:** recipe-service start met 4 **globale** recepten (`householdId == null`,
+    alleen-lezen, forkbaar via `POST /recipes/{id}/fork`) die uitsluitend
+    catalogus-producten uit §4 gebruiken: *Kipstoofpot*, *Pasta met tomaten en kaas*,
+    *Gebakten zalm met groenten*, *Appeltaart met amandelen*. Idempotent
+    (deterministische UUID v3 per slug — zelfde conventie als de productcatalogus),
+    bestaande recepten blijven ongewijzigd.
+  - **§7 foto's:** bij elke seed-recept hoort een getekende foto op
+    `public/recipes/{slug}.png` (file-service, `RecipePhotoSeed`); de seed leest ze
+    uit de classpath en valt terug op de gegenereerde tegel als die afwezig is.
+    Afgeschakeld met `kitchensync.recipe.photos.seed=false` (test-default).
+  - **Frontend (geén contractverandering):**
+    - Producten-tab: nieuw "Catalogus"-segment — globale producten
+      alleen-lezen (géén wijzigen/verwijderen, géén FAB), naast "Mijn producten".
+    - Ingrediënt-picker bij recepten: live-zoek met 350 ms-debounce (server-side),
+      toont **globale én eigen** producten samen (geén `scope`-restrictie meer) en
+      een product-foto-tile per rij (fallback-icoon bij afwezigheid/fout).
+    - **Ingrediënt-namen (bugfix):** zowel het wijzigingsformulier als het
+      catalogus-scherm toonden de product-**UUID** in plaats van de naam —
+      nu lost de app de `productId`'s best-effort op tot een naam (zelfde
+      `namesFor`-lookup als de product-chips); onoplosbare ids blijven de id.
+    - **Read-only recept-detail:** tikken op een catalogus-kaart opent een
+      detail-scherm (hoofd-foto, beschrijving, meta-regel, ingrediënten met
+      naam + hoeveelheid + eenheid, bereidingsstappen). Globale recepten
+      blijven niet te wijzigen — de enige actie is forken ("Kopieer").
+    - **Data-cache (TTL):** product- en receptlijsten én productnaam-lookups
+      worden lokaal (in-memory, per sessie) gecacht — standaard **3 min**,
+      instelbaar onder *Instellingen → Algemeen → Gegevens-cache (TTL)*
+      (uit / 30 s / 1 / 3 / 5 / 10 min) — om de rate-limited gateway te
+      ontlasten. Caches worden leeggemaakt na een **eigen**
+      wijziging/verwijdering van dat product/recept (direct, niet pas na
+      TTL-expiry), bij logout/account-verwijdering/sessie-verloren en bij
+      huishoudenswissel (géén data-overloop tussen huishoudens);
+      "uit" = alles altijd live.
+  - **Tests:** recipe-service 61/61, file-service 51/51, frontend 183/183 —
+    `mvn verify` en `flutter analyze` + `flutter test` groen.
 - **0.1.22** (2026-12-14) — **Kindprofielen krijgen `avoidProducts` (§3), zelfde conventie als `User.avoidProducts` (v0.1.16).**
   Een kindprofiel had alleen allergenen; nu heeft het ook
   **te-vermijden-producten** — product-ids uit de globale productcatalogus

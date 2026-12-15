@@ -6,6 +6,7 @@ import 'app.dart';
 import 'core/data/api_client.dart';
 import 'core/data/api_config.dart';
 import 'core/data/app_theme.dart';
+import 'core/data/cache_config.dart';
 import 'features/auth/data/email_change_link.dart';
 import 'features/auth/data/invite_link.dart';
 import 'features/auth/data/reset_link.dart';
@@ -13,10 +14,11 @@ import 'features/auth/services/auth_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // Ladt de door de gebruiker ingestelde server-URL (default: localhost:8080)
-  // en de thememodus (default: systeem).
+  // Ladt de door de gebruiker ingestelde server-URL (default: localhost:8080),
+  // de thememodus (default: systeem) en de data-cache-TTL (default: 3 min).
   await ApiConfig.load();
   await AppTheme.load();
+  await CacheConfig.load();
 
   // Eén centrale API-laag (AGENTS.md: "API-calls alleen via serviceklassen")
   // + de auth-service die erop draait (docs/API.md §3).

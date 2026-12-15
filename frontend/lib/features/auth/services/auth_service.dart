@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import 'package:frontend/core/data/api_client.dart';
 import 'package:frontend/core/data/api_exception.dart';
+import 'package:frontend/core/data/cache_config.dart';
 
 import '../models/user.dart';
 
@@ -40,13 +41,26 @@ class SessionState extends ChangeNotifier {
   Household? get currentHousehold => result?.currentHousehold;
 
   void apply(LoginResult newResult) {
+    final previousHousehold = result?.currentHousehold?.id;
+    final nextHousehold = newResult.currentHousehold?.id;
     result = newResult;
     notifyListeners();
+    if (previousHousehold != nextHousehold) {
+      // Huishouden gewisseld (of een sessie verschaft i.p.v. none): de
+      // lokale product-/receptcaches behoren tot het oude huishouden →
+      // leeg, zodat "mijn producten/recepten" van het nieuwe huishouden
+      // live gehaald worden (géén data-overloop tussen huishoudens).
+      CacheConfig.clearCaches();
+    }
   }
 
   void clear() {
     result = null;
     notifyListeners();
+    // Sessie-eind (logout, account-verwijdering, sessie verloren,
+    // restore-fout): geen enkele cache mag overleven — de volgende user
+    // of huishouden begint met een lege cache.
+    CacheConfig.clearCaches();
   }
 }
 

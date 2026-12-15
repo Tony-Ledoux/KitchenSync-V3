@@ -48,6 +48,8 @@ import static org.assertj.core.api.Assertions.assertThat;
                 // en de exacte key-telling hieronder (hasSize(1)) door de
                 // kast tillen — dus expliciet uit in deze test.
                 "kitchensync.catalog.photos.seed=false",
+                // Zelfde reden voor de recept-foto-seed (4 afbeeldingen).
+                "kitchensync.recipe.photos.seed=false",
         })
 class FileApiIntegrationTest {
 

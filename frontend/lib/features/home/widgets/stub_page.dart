@@ -3,7 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:frontend/core/widgets/app_empty_state.dart';
 
 /// Herbruikbare "binnenkort"-pagina voor de nog-te-bouwen tabs
-/// (Inventaris, Recepten, Producten, Boodschappen).
+/// (Inventaris, Planning, Boodschappen — Recepten en Producten hebben
+/// al een eigen feature-pagina).
 ///
 /// Deliberate **stub**: géén feature-code (geen service/model), alleen
 /// icoon + titel + uitleg — de core-bouwsteen [AppEmptyState], dus

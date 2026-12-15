@@ -50,25 +50,56 @@ class FileService {
         'Alleen JPG- of PNG-afbeeldingen zijn toegestaan.');
   }
 
-  /// `POST /files` met `scope=avatars` (API.md §7) → de `files/…`-ref die
-  /// de caller koopt via `PATCH /auth/me` (`avatarRef`).
+  /// `POST /files` (API.md §7) — de kern-upload voor **alle** scopes
+  /// (`avatars` | `products` | `recipes` | `catalog`) → de `files/…`-ref
+  /// die de caller koopt (`avatarRef` via `PATCH /auth/me`, `photoRef` via
+  /// `POST`/`PATCH /recipes/products`, …).
   ///
   /// [contentType] moet `image/jpeg` of `image/png` zijn (ander → `415`
   /// UNSUPPORTED_MEDIA_TYPE, API.md §7).
-  Future<String> uploadAvatar({
+  Future<String> upload({
     required List<int> bytes,
     required String filename,
     required String contentType,
+    required String scope,
   }) async {
     final json = await _api.upload(
       '/files',
       fileBytes: bytes,
       filename: filename,
       contentType: contentType,
-      fields: const {'scope': 'avatars'},
+      fields: {'scope': scope},
     ) as Map<String, dynamic>;
     return json['ref'] as String;
   }
+
+  /// `POST /files` met `scope=avatars` (API.md §7) → de `files/…`-ref die
+  /// de caller koopt via `PATCH /auth/me` (`avatarRef`).
+  Future<String> uploadAvatar({
+    required List<int> bytes,
+    required String filename,
+    required String contentType,
+  }) =>
+      upload(
+        bytes: bytes,
+        filename: filename,
+        contentType: contentType,
+        scope: 'avatars',
+      );
+
+  /// `POST /files` met `scope=products` (API.md §7) → de `files/…`-ref die
+  /// `POST`/`PATCH /recipes/products` opslaat in `photoRef`.
+  Future<String> uploadProductPhoto({
+    required List<int> bytes,
+    required String filename,
+    required String contentType,
+  }) =>
+      upload(
+        bytes: bytes,
+        filename: filename,
+        contentType: contentType,
+        scope: 'products',
+      );
 
   /// `GET /files/{path…}` — de beeldbytes van een `files/…`-ref
   /// (tenant-check door de service; mismatch → `404`).
@@ -76,12 +107,20 @@ class FileService {
   /// Via [ApiClient.getBytes] en **niet** `Image.network`: de afbeeldingen
   /// zijn tenant-gescopet en vereisen de `Authorization`-header, die
   /// `Image.network` niet kan sturen.
-  Future<Uint8List> avatarBytes(String ref) => _api.getBytes('/$ref');
+  Future<Uint8List> fileBytes(String ref) => _api.getBytes('/$ref');
 
-  /// `DELETE /files/{path…}` — het avatar-bestand zelf opruimen (na
-  /// `patchMe(avatarRef: '')`). Best effort: een mislukte verwijdering
-  /// levert hooguit een verweesd bestand op, géén onjuiste profielstatus.
-  Future<void> deleteAvatar(String ref) => _api.call('DELETE', '/$ref');
+  /// Avatar-byte-ophaling (zelfde call als [fileBytes], avatar-naam voor
+  /// bestaande callers).
+  Future<Uint8List> avatarBytes(String ref) => fileBytes(ref);
+
+  /// `DELETE /files/{path…}` — het bestand zelf opruimen (na het
+  /// wissen van de ref op het domein-object). Best effort: een mislukte
+  /// verwijdering levert hooguit een verweesd bestand op, géén onjuiste
+  /// domeinstatus.
+  Future<void> deleteFile(String ref) => _api.call('DELETE', '/$ref');
+
+  /// Avatar-bestand opruimen (zelfde call als [deleteFile]).
+  Future<void> deleteAvatar(String ref) => deleteFile(ref);
 }
 
 /// Lokale validatiefout (grootte/type, API.md §7) — de Nederlandse

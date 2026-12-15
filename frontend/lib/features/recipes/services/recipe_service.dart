@@ -1,0 +1,205 @@
+import 'package:frontend/core/data/api_client.dart';
+import 'package:frontend/core/data/cache_config.dart';
+import 'package:frontend/core/data/ttl_cache.dart';
+
+import '../models/recipe.dart';
+
+/// Recepten (API.md §4): huishoud-recepten (CRUD) + de globale
+/// receptencatalogus (alleen-lezen, met forken) + de foto-galerij
+/// (refs naar de file-service, scope `recipes`).
+///
+/// De tenant-context (`householdId`) komt uitsluitend uit de
+/// gateway-headers (AGENTS.md) — geen enkele body hieronder bevat die.
+///
+/// **Schrijf-pad voor de galerij** is uitsluitend [updatePhotos]
+/// (`PUT /recipes/{id}/photos` = volledige vervanging); de foto's zelf
+/// worden vóóraf geüpload via de file-service (API.md §7,
+/// scope `recipes`). `originRecipeId` ontbreekt in de create/update-body —
+/// die staat alleen op een recept dat [fork] heeft gekopieerd.
+class RecipeService {
+  RecipeService(this._api);
+
+  final ApiClient _api;
+
+  /// Beide receptenlijsten (eigen + catalogus) in één **TTL-cache**
+  /// (standaard 3 min, instelbaar; [CacheConfig]) — de gateway is
+  /// rate-limited en de tab-pagina's haalden anders bij elke wissel
+  /// opnieuw op. Elke eigen CRUD/fork invalideert de cache direct
+  /// ([invalidateRecipes]); logout/huishoudenswissel leegt hem via
+  /// `SessionState`.
+  static final TtlCache<List<Recipe>> _listCache = _registerCache(
+      TtlCache<List<Recipe>>(ttl: () => CacheConfig.ttl));
+
+  static TtlCache<List<Recipe>> _registerCache(
+      TtlCache<List<Recipe>> cache) {
+    CacheConfig.registerCaches(cache.clear);
+    return cache;
+  }
+
+  /// Na een eigen recept-wijziging: eigen lijst én catalogus verversen
+  /// (een fork telt voor "mijn recepten"; de catalogus tonen we liever
+  /// vers). De cache dekt beide queries, één `clear()` volstaat.
+  static void invalidateRecipes() => _listCache.clear();
+
+  /// `GET /recipes?search=&sort=` — alle eigen huishoud-recepten
+  /// (page 0, size 100 = server-max; een huishouden heeft een beperkt
+  /// aantal recepten). `sort` = `name|createdAt|updatedAt`, optioneel
+  /// met `-` prefix voor dalend (server-side, API.md §4).
+  Future<List<Recipe>> listHousehold({String? search, String? sort}) async {
+    final key = 'household|${_keyPart(search)}|${_keyPart(sort)}';
+    final cached = _listCache.get(key);
+    if (cached != null) return cached;
+    final params = <String, String>{'page': '0', 'size': '100'};
+    final s = search?.trim();
+    if (s != null && s.isNotEmpty) params['search'] = s;
+    final o = sort?.trim();
+    if (o != null && o.isNotEmpty) params['sort'] = o;
+    final json =
+        await _api.call('GET', '/recipes?${Uri(queryParameters: params).query}');
+    final list = _recipes(json);
+    _listCache.put(key, list);
+    return list;
+  }
+
+  /// `GET /recipes/catalog?search=` — de globale receptencatalogus
+  /// (auth-only; alle leden zien dezelfde lijst).
+  Future<List<Recipe>> catalog({String? search}) async {
+    final key = 'catalog|${_keyPart(search)}';
+    final cached = _listCache.get(key);
+    if (cached != null) return cached;
+    final params = <String, String>{'page': '0', 'size': '100'};
+    final s = search?.trim();
+    if (s != null && s.isNotEmpty) params['search'] = s;
+    final json = await _api
+        .call('GET', '/recipes/catalog?${Uri(queryParameters: params).query}');
+    final list = _recipes(json);
+    _listCache.put(key, list);
+    return list;
+  }
+
+  /// Cache-sleutel-fragment: `null`/leeg → `-` (één enkele sleutel voor
+  /// "geen filter").
+  static String _keyPart(String? value) {
+    final v = value?.trim();
+    return (v == null || v.isEmpty) ? '-' : v;
+  }
+
+  List<Recipe> _recipes(Object? json) {
+    final page =
+        json is Map<String, dynamic> ? json : const <String, dynamic>{};
+    return (page['content'] as List<dynamic>? ?? const <dynamic>[])
+        .whereType<Map<String, dynamic>>()
+        .map(Recipe.fromJson)
+        .toList();
+  }
+
+  /// `POST /recipes` — nieuw huishoud-eigen recept. De foto-galerij zit
+  /// **niet** in deze call (API.md §4: één schrijf-pad via
+  /// [updatePhotos]); [prepMinutes]/[cookMinutes] = `null` bij afwezig.
+  Future<Recipe> create({
+    required String name,
+    String? description,
+    List<RecipeIngredient> ingredients = const [],
+    List<String> steps = const [],
+    required int portions,
+    int? prepMinutes,
+    int? cookMinutes,
+  }) async {
+    final json = await _api.call('POST', '/recipes', body: {
+      'name': name,
+      'description': description,
+      'ingredients': _ingredientBodies(ingredients),
+      'steps': steps,
+      'portions': portions,
+      'prepMinutes': prepMinutes,
+      'cookMinutes': cookMinutes,
+    }) as Map<String, dynamic>?;
+    final recipe = Recipe.fromJson(json ?? const {});
+    invalidateRecipes(); // het nieuwe recept verschijnt in "mijn recepten"
+    return recipe;
+  }
+
+  /// `PATCH /recipes/{id}` — het formulier stuurt **alle** velden
+  /// expliciet (het bezit de volledige staat van het recept), dus de
+  /// tri-state-conventie (API.md §4) reduceert tot: `description: ''` =
+  /// wissen, lege [ingredients]/[steps] = wissen alle, [prepMinutes]/
+  /// [cookMinutes] = `0` = wissen.
+  Future<Recipe> update(
+    String id, {
+    required String name,
+    required String description,
+    required List<RecipeIngredient> ingredients,
+    required List<String> steps,
+    required int portions,
+    required int prepMinutes,
+    required int cookMinutes,
+  }) async {
+    final json = await _api.call(
+      'PATCH',
+      '/recipes/$id',
+      body: {
+        'name': name,
+        'description': description,
+        'ingredients': _ingredientBodies(ingredients),
+        'steps': steps,
+        'portions': portions,
+        'prepMinutes': prepMinutes,
+        'cookMinutes': cookMinutes,
+      },
+    ) as Map<String, dynamic>?;
+    final recipe = Recipe.fromJson(json ?? const {});
+    invalidateRecipes(); // naam/inhoud/foto's kunnen gewijzigd zijn
+    return recipe;
+  }
+
+  /// `DELETE /recipes/{id}` — **hard-delete** (API.md §4 kent géén
+  /// soft-delete-flag voor recepten); de foto's blijven in de
+  /// file-storage staan tot GC.
+  Future<void> remove(String id) async {
+    await _api.call('DELETE', '/recipes/$id');
+    invalidateRecipes(); // het recept verdwijnt uit "mijn recepten"
+  }
+
+  /// `POST /recipes/{id}/fork` — een <b>globaal</b> recept kopiëren naar
+  /// het eigen huishouden (nieuw id, `originRecipeId` = bron). Niet-
+  /// globaal of niet-bestaand → `404` (anti-lek).
+  Future<Recipe> fork(String id) async {
+    final json = await _api.call('POST', '/recipes/$id/fork')
+        as Map<String, dynamic>?;
+    final recipe = Recipe.fromJson(json ?? const {});
+    invalidateRecipes(); // de kopie verschijnt in "mijn recepten"
+    return recipe;
+  }
+
+  /// `PUT /recipes/{id}/photos` — **volledige** vervanging van de
+  /// galerij. [mainPhotoRef] moet één van [photoRefs] zijn (server-check,
+  /// `400 VALIDATION_ERROR`); `null` = géén hoofd-foto.
+  Future<Recipe> updatePhotos(
+    String id, {
+    required List<String> photoRefs,
+    String? mainPhotoRef,
+  }) async {
+    final json = await _api.call(
+      'PUT',
+      '/recipes/$id/photos',
+      body: {
+        'photoRefs': photoRefs,
+        'mainPhotoRef': mainPhotoRef,
+      },
+    ) as Map<String, dynamic>?;
+    final recipe = Recipe.fromJson(json ?? const {});
+    invalidateRecipes(); // de foto-galerij van het recept is vervangen
+    return recipe;
+  }
+
+  List<Map<String, dynamic>> _ingredientBodies(List<RecipeIngredient> items) =>
+      [
+        for (final i in items)
+          {
+            'productId': i.productId,
+            'customName': i.customName,
+            'quantity': i.quantity,
+            'unit': i.unit,
+          },
+      ];
+}

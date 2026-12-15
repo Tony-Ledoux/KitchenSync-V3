@@ -16,9 +16,10 @@ import 'package:frontend/features/home/pages/home_page.dart';
 import 'package:frontend/features/home/widgets/stub_page.dart';
 import 'package:frontend/features/settings/pages/settings_page.dart';
 
-/// Tests voor het dashboard-frame (home → 6 tabs): de vier stub-tabs
-/// renderen hun "binnenkort"-pagina, de Home-tab blijft het dashboard,
-/// en "Instellingen" pusht het instellingen-scherm.
+/// Tests voor het dashboard-frame (home → 7 tabs): de stub-tabs
+/// (Inventaris, Planning, Boodschappen) renderen hun "binnenkort"-pagina,
+/// Recepten/Producten hun feature-pagina's, de Home-tab blijft het
+/// dashboard, en "Instellingen" pusht het instellingen-scherm.
 http.Response _json(int status, Object body) => http.Response(
       jsonEncode(body),
       status,
@@ -64,7 +65,7 @@ Widget _app(Widget page) => MaterialApp(
 void main() {
   setUp(() => ApiConfig.resetForTests());
 
-  testWidgets('Dashboard toont zes tabs (Home + 4 stubs + Instellingen)',
+  testWidgets('Dashboard toont zeven tabs (Home + 5 pagina\'s + Instellingen)',
       (tester) async {
     final auth = _auth(MockClient((_) async => _json(404, {})));
     await tester.pumpWidget(_app(HomePage(auth: auth)));
@@ -75,6 +76,7 @@ void main() {
       'Inventaris',
       'Recepten',
       'Producten',
+      'Planning',
       'Boodschappen',
       'Instellingen',
     ]) {
@@ -95,7 +97,41 @@ void main() {
   });
 
   testWidgets('Elke stub-tab toont zijn "binnenkort"-pagina', (tester) async {
-    final auth = _auth(MockClient((_) async => _json(404, {})));
+    // Producten én Recepten zijn geen stubs meer (eigen feature-pagina's):
+    // de mock levert voor die routes lege lijsten, voor de rest 404
+    // (best-effort masterlists → leeg).
+    final auth = _auth(MockClient((request) async {
+      if (request.method == 'GET' &&
+          request.url.path == '/recipes/products') {
+        return _json(200, {
+          'content': <dynamic>[],
+          'totalElements': 0,
+          'totalPages': 0,
+          'page': 0,
+          'size': 100,
+        });
+      }
+      if (request.method == 'GET' && request.url.path == '/recipes') {
+        return _json(200, {
+          'content': <dynamic>[],
+          'totalElements': 0,
+          'totalPages': 0,
+          'page': 0,
+          'size': 100,
+        });
+      }
+      if (request.method == 'GET' &&
+          request.url.path == '/recipes/catalog') {
+        return _json(200, {
+          'content': <dynamic>[],
+          'totalElements': 0,
+          'totalPages': 0,
+          'page': 0,
+          'size': 100,
+        });
+      }
+      return _json(404, {});
+    }));
     await tester.pumpWidget(_app(HomePage(auth: auth)));
     await tester.pumpAndSettle();
 
@@ -103,8 +139,7 @@ void main() {
     // balk, dus zoeken binnen de [StubPage] zelf.
     const tabs = [
       ('Inventaris', 'Inventaris', 'Kortingslijst & voorraad op één plek — binnenkort in de app.'),
-      ('Recepten', 'Recepten', 'Recepten en suggesties op basis van je voorraad — binnenkort in de app.'),
-      ('Producten', 'Producten', 'Je productcatalogus, eigen en global — binnenkort in de app.'),
+      ('Planning', 'Planning', 'Maaltijden per dag plannen op basis van je recepten en voorraad — binnenkort in de app.'),
       ('Boodschappen', 'Boodschappen', 'Samengestelde boodschappenlijst op basis van je voorraad — binnenkort in de app.'),
     ];
     for (final (tab, title, subtitle) in tabs) {
@@ -115,6 +150,25 @@ void main() {
       expect(find.text(subtitle), findsOneWidget,
           reason: 'stub "$tab" toont niet zijn uitleg');
     }
+
+    // Producten-tab: de feature-pagina — lege lijst + FAB.
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Producten'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nog geen eigen producten.'), findsOneWidget);
+    expect(
+        find.widgetWithText(FloatingActionButton, 'Product toevoegen'),
+        findsOneWidget);
+
+    // Recepten-tab: de feature-pagina — lege lijst + FAB + de segmenten
+    // "Mijn recepten"/"Catalogus" (deze test draait op het eerste segment).
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Recepten'));
+    await tester.pumpAndSettle();
+    expect(find.text('Mijn recepten'), findsOneWidget);
+    expect(find.text('Catalogus'), findsWidgets); // segment én eventueel leeg-state
+    expect(find.text('Nog geen recepten.'), findsOneWidget);
+    expect(
+        find.widgetWithText(FloatingActionButton, 'Recept toevoegen'),
+        findsOneWidget);
 
     // Terug naar Home: het dashboard-content is weer zichtbaar.
     await tester.tap(find.widgetWithText(NavigationDestination, 'Home'));

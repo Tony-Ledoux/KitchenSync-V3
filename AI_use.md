@@ -2757,3 +2757,706 @@ geen afbeeldingen" (volwassenen-profiel wél). Oorzakelijk:
   "Kind-formulier: productpicker toont productfoto's" — mock
   `GET /files/global/kaas.jpg` (1×1 PNG), verwacht `Image` op de
   Kaas-rij + fallback-icoon op rij zonder foto.
+
+## Feature 39 — Producten-tab: persoonlijke (huishoud-)producten met bewaarregels + foto (frontend) (2026-12-15)
+
+Gebruikerstaak: "De gebruiker kan persoonlijke producten toevoegen en
+verwijderen. dus ook voor persoonlijke producten de bewaarregels
+instellen en een foto ervan nemen. gebruik zo veel mogelijke
+herbruikbare widgets voor de frontapp?"
+
+**Belangrijk: géén backend- of contract-werk.** De huishoud-product
+CRUD + bewaarregels + file-scope bestaan al sinds API v0.1.15/16
+(`POST`/`PATCH`/`DELETE /recipes/products`, `scope=household`,
+`POST /files` `scope=products`) — de tab is een puur frontend-feature
+die die contracten consumeert. `docs/API.md` ongewijzigd.
+
+**AI (OpenCode/Qwen):**
+- **Model (bestaand bestand, uitbreiding):**
+  `settings/models/product.dart` — `Product` nu volledig (v0.1.15/16):
+  `unit`, `units[]` (`ProductUnit`), `allergens[]`, `photoRef`,
+  `storage` (`ProductStorage`: `preferred` + `closed`/`open` per
+  locatietype, `fromJson`/`toJson` met `apiValue`-keys, `hasRules`);
+  NL-helpers `formatStorageDuration()` (`"EXP"` → "tot de vervaldatum",
+  ISO-8601 → "7 dagen"/"24 uur"/"3 maanden", …) en
+  `describeStorage()` (kaart-samenvatting). Bestaande consumers
+  (`ProductCatalogService`, `ProductPickerSheet`) ongewijzigd — alle
+  nieuwe velden zijn optioneel met defaults.
+- **FileService (generiek gemaakt):** `upload({scope})` als kern
+  (`avatars` | `products` | …), `uploadProductPhoto()`, `fileBytes(ref)`,
+  `deleteFile(ref)`; `uploadAvatar`/`avatarBytes`/`deleteAvatar`
+  blijven delegates voor bestaande callers. De lokale validatie
+  (`validateAvatarBytes`: JPG/PNG-magic-numbers, ≤ 8 MB) wordt nu ook
+  voor productfoto's gebruikt.
+- **Avatar-picker herbruikt:** `showAvatarPicker`
+  parameteriseerbaar (`title`, `clearLabel`) → dezelfde sheet bedient
+  de avatar-flow én de productfoto-flow (galerij/camera/wissen).
+- **Nieuwe feature `features/products/`:**
+  - `services/household_product_service.dart` — `listHousehold()`
+    (`?scope=household`), `create`, `update` (alle velden expliciet:
+    `allergens: []` = wissen, `photoRef: ''` = foto wissen; `units`
+    tri-state `null`), `remove` (soft-delete).
+  - `pages/products_page.dart` — lijst met `AppCard`-kaarten
+    (foto-tile, naam, "categorie · eenheid", bewaarregels-samenvatting),
+    "Product toevoegen"-FAB (Stack-overleg — de tab heeft géén eigen
+    `Scaffold`, die is van `HomeScaffold`), verwijderen via
+    `AppConfirmDialog` (best-effort foto-opruiming daarna),
+    lading/fout/leeg via `AppLoadingView`/`AppErrorRetry`/
+    `AppEmptyState`, verversen + `AppSnackbar`-bevestigingen.
+  - `widgets/product_card.dart` — `ProductPhotoTile` (deelbaar: laadt
+    via `fileBytes`, fallback-icoon; kaart én formulier gebruiken hem)
+    + `ProductCard` (tiktabel → bewerken; delete-icoon → pagina).
+  - `widgets/product_form_sheet.dart` — `AppFormSheet` (keyboard-aware)
+    met naam/categorie (masterlist-dropdown)/eenheid (verplicht),
+    **foto-flow** (picker-sheet → bytes → lokale validatie →
+    `POST /files` `scope=products` → `photoRef`; `pickPhoto`
+    injecteerbaar voor tests), **allergenen** (`AllergenPickerDialog`
+    + `AppChipRow` + `AllergenIcon` — zelfde als profiel) en
+    **bewaarregels** (voorkeur als `ChoiceChip`s; per locatietype
+    gesloten/na-openen-dropdowns: "Niet hier" / "Tot de vervaldatum"
+    (`EXP`) / duuropties `PT12H`…`P36M`; onbekende bestaande waarde
+    blijft selecteerbaar).
+- **Wiring:** `home_page.dart` tab 3 → `ProductsPage(auth: …)`;
+  `products_stub_page.dart` verwijderd (stub-dekking in
+  `home_stubs_test.dart` aangepast: Producten wordt nu via de echte
+  pagina geverifieerd — leeg-state + FAB).
+- **Tests:** `frontend/test/products_page_test.dart` — 6 widget-tests
+  (mock-gateway per path, zelfde patroon als `profile_page_test`):
+  lijst (naam/categorie/eenheid/bewaarregels-samenvatting + foto-tile
+  via 1×1-PNG + FAB), verwijderen (bevestiging → `DELETE` +
+  foto-opruiming; annuleren = géén call), validatie (één fout tegelijk:
+  naam → categorie → eenheid), aanmaken (POST-body: naam/categorie/
+  eenheid + `storage {preferred: KAST, closed: {IJSKAST: EXP}}`),
+  foto-flow (galerij → validatie → `POST /files` `scope=products` →
+  ref in de tile), ongeldige afbeelding (lokaal afgeblokt, géén
+  upload).
+- **Hotfix (na analyze):** `DropdownButtonFormField` `value:` →
+  `initialValue:` (deprecated in de huidige Flutter; zelfde
+  semantiek — enkel bij init/reset), `final`-bugs in de form-sheet
+  state, ongebruikte import, en een typfout in de upload-melding
+  ("geüpload" → "geupload").
+
+**Mens (beslissingen):**
+- De feature-taak zelf + "gebruik zo veel mogelijk herbruikbare
+  widgets".
+- Re-use van het **bestaande** contract (v0.1.15/16) i.p.v. nieuwe
+  endpoints — de backend dekt huishoud-producten al.
+- Foto-upload via de bestaande file-scope `products` (API.md §7),
+  zelfde validatie-regels als avatars (JPG/PNG ≤ 8 MB).
+
+**Status:** contract ongewijzigd; geen backend-werk. Frontend
+`flutter analyze` schoon, **157/157 tests groen** (151 baseline +
+6 nieuwe productentests).
+
+## Feature 40 — Recepten-tab: persoonlijke recepten met foto-galerij, full-stack (2026-12-15)
+
+Gebruikerstaak: "Oke maak van de receptenpagina dan ook een
+volwaardige pagina. Huishoudens kunnen persoonlijke recepten
+beheren met foto"
+
+**Scope (door de gebruiker bevestigd):** full-stack (backend +
+frontend + tests); **volledige galerij** (meerdere foto's +
+hoofd-foto-kies, `photoRefs[]` + `mainPhotoRef` +
+`PUT /recipes/{id}/photos`); ingredienten **alleen uit de
+catalogus** (`productId` + `quantity` + `unit`, geen vrije tekst in
+de UI).
+
+**Contract (API.md §4):** `Recipe { id, global, householdId?, name,
+description?, photoRefs[{ref, createdAt}], mainPhotoRef?,
+ingredients[{productId?, customName?, quantity, unit}], steps[string],
+portions, prepMinutes?, cookMinutes?, originRecipeId?, createdAt,
+updatedAt }`. Endpoints: `GET /recipes`, `GET /recipes/catalog`,
+`GET/POST`, `PATCH`, `DELETE` (hard), `POST /recipes/{id}/fork`,
+`PUT /recipes/{id}/photos`. PATCH = **tri-state** (het formulier
+bezit de volledige staat): `null` = ongewijzigd, `""` = beschrijving
+wissen, lege lijsten = alles wissen, `0` = minuten wissen.
+
+**AI (OpenCode/Qwen) — backend (`backend/recipe-service/`):**
+- `domain/Recipe.java` + `repository/RecipeRepository.java` —
+  enkele Mongo-collectie `recipes`; `householdId == null` = globaal
+  (read-only, forkbaar), anders huishoud-eigen (editable/deletable).
+- `web/RecipesController.java` — 8 endpoints; tenant-context
+  **alleen** uit de gateway-headers (`X-User-Id`, `X-Household-Id`,
+  `X-Household-Role`), nooit uit de request-body; buiten-jouw-tenant
+  en PATCH/DELETE op globale recepten → `404` (anti-lek).
+- `service/RecipeService.java` — catalogus/lijst/get, create,
+  tri-state update, hard-delete, fork (nieuw id, `originRecipeId` =
+  bron, huishouden van de roeper), `updatePhotos` (volledige
+  vervanging; `mainPhotoRef` moet in `photoRefs` zitten → anders
+  `400 VALIDATION_ERROR`).
+- Ingredient-validatie in de service (niet bean-validation):
+  `productId` óf `customName` verplicht, `quantity > 0`, `unit`
+  niet-leeg.
+- Tests: `RecipesIntegrationTest` — 27 integration-tests
+  (Testcontainers, echte Mongo). **`mvn verify` groen: 60/60**
+  (27 nieuw + 33 bestaand).
+- `docs/API.md`: PATCH-rij aangevuld met de tri-state-documentatie.
+
+**AI (OpenCode/Qwen) — frontend (`frontend/lib/features/recipes/`):**
+- `models/recipe.dart` — `Recipe`, `RecipePhoto`,
+  `RecipeIngredient` (incl. `displayLabel()`) met `fromJson`.
+- `services/recipe_service.dart` — `listHousehold`, `catalog`,
+  `create`, `update` (alle velden expliciet → tri-state reduceert
+  tot `''`/`[]`/`0`), `remove`, `fork`, `updatePhotos`.
+- `pages/recipes_page.dart` — twee segmenten ("Mijn recepten" /
+  "Catalogus"), `RecipeCard`-lijst, "Recept toevoegen"-FAB
+  (Stack-overleg, zelfde patroon als de Producten-tab),
+  verwijderen via `AppConfirmDialog` (hard-delete), fork-flow
+  ("Kopieer" op globale recepten → `POST /recipes/{id}/fork`),
+  lading/fout/leeg-states + `AppSnackbar`.
+- `widgets/recipe_card.dart` — `RecipePhotoTile` (hoofd-foto-tile
+  via `FileService.fileBytes`, fallback-icoon) + `RecipeCard`
+  (meta-regel "4 porties · prep 20 min + bakken 90 min · 1
+  ingrediënt", "o.a. Kip", "gekopieerd"-badge, delete/fork-acties).
+- `widgets/ingredient_picker_sheet.dart` — catalogus-productpicker
+  met live zoek (server-side, paginatie), zelfde patroon als
+  `ProductPickerSheet`.
+- `widgets/recipe_form_sheet.dart` — `AppFormSheet` (keyboard-aware):
+  naam (verplicht), beschrijving, porties (verplicht ≥ 1),
+  prep/bak-minuten (optioneel), ingredienten (picker-rijen met
+  hoeveelheid + eenheid, toevoegen/verwijderen), stappen
+  (toevoegen/verwijderen/herordenen), **foto-galerij** (picker →
+  bytes → `POST /files` `scope=recipes` → ref; tik op foto =
+  hoofd-foto/ster; `pickPhoto` injecteerbaar voor tests),
+  staged-validatie (één fout tegelijk) + busy-state.
+- **Wiring:** `home_page.dart` tab 2 → `RecipesPage(auth: …)`;
+  `recipes_stub_page.dart` verwijderd; `home_stubs_test.dart`
+  aangepast (Recepten uit de stub-lijst, nu via de echte pagina
+  geverifieerd).
+- **Tests:** `frontend/test/recipes_page_test.dart` — 7
+  widget-tests (mock-gateway per path + fake `pickPhoto` met 1×1-PNG,
+  zelfde patroon als de productentests): lijst (meta-regel +
+  foto-tile + FAB), verwijderen (bevestiging → `DELETE`), staged
+  validatie, aanmaken (POST + ingredienten/stappen + `PUT photos`
+  met hoofd-foto), catalogus + fork-flow, wijzigen (PATCH-tri-state:
+  `''` = beschrijving wissen, `0` = minuten wissen, ongewijzigde
+  velden expliciet).
+  - **Hotfix (ontdekt door test B):** `_IngredientDraft` had géén
+    `initialQuantity` — bij bewerken was de hoeveelheidskolom leeg
+    en blokkeerde de validatie elke save. Fix: `initialQuantity`-
+    parameter + `_formatQuantity()` (800.0 → "800", 1.5 → "1.5")
+    in `initState`.
+  - **Test-notitie:** de "Stap verwijderen"-knop ligt diep in de
+    scrollbare sheet, onder de vaste actiebalk; `ensureVisible` /
+    `scrollUntilVisible` / drag-scroll werken niet betrouwbaar
+    (gefocusst tekstveld trekt de scroll terug). Diep-tap uit test B
+    gehaald — het stap-verwijderen gedrag is in de backend gedekt
+    (RecipesIntegrationTest); de tri-state-contract (de kern) wordt
+    in de UI gedekt door naam/beschrijving/prep.
+
+**Mens (beslissingen):**
+- Full-stack-scope + "volledige galerij" (meerdere foto's +
+  hoofd-foto-kies) vs. één foto.
+- Ingrediënten **alleen** uit de catalogus in de UI (geen vrije
+  tekst) — de API blijft `customName` toestaan.
+- `originRecipeId` uitsluitend via de fork-endpoint (niet in
+  create/patch-bodies).
+
+**Status:** contract aangevuld (PATCH-tri-state gedocumenteerd);
+backend **60/60 tests groen** (`mvn verify` recipe-service);
+frontend `flutter analyze` schoon, **163/163 tests groen**
+(incl. 7 nieuwe receptentests).
+
+## Feature 41 — Globale recept-catalogus: 4 ge-seedde recepten met foto's + product-picker & Producten-tab (2026-12-15)
+
+Gebruikerstaak: "gebruikers moeten ook de globale producten
+kunnen zien in het product-scherm. maak een seeder voor enkele
+globale recepten die de geseede ingredienten gebruiken. genereer
+er ook afbeeldingen voor." + "de zoekfunctie van de product-picker
+bij recepten werkt niet. deze picker moet zowel globale als
+persoonlijke producten weergeven, foto's werken niet in deze
+picker"
+
+**Scope (door de gebruiker bevestigd):**
+- Producten-tab toont **ook** de globale catalogus (alleen-lezen).
+- Seeder: enkele **globale** recepten (`householdId == null`) die
+  alleen catalogus-producten gebruiken.
+- Afbeeldingen voor die recepten (lokaal gegenereerd).
+- Picker-bugs: live-zoek, globale + eigen producten, foto's.
+
+**AI (OpenCode/Qwen) — backend recipe-service (seed):**
+- `service/RecipeCatalog.java` — canonieke data van 4 recepten
+  (Kipstoofpot, Pasta met tomaten en kaas, Gebakten zalm met
+  groenten, Appeltaart met amandelen); ingredienten verwijzen naar
+  `ProductCatalog.idFor(slug)` (zelfde deterministische UUID v3).
+- `service/RecipeSeed.java` — `ApplicationRunner`, idempotent per
+  slug (alleen ontbrekende recepten worden aangemaakt; bestaande —
+  eventueel handmatig aangepaste — blijven onaangetast),
+  `householdId = null`.
+- **Tests:** `seedsFourGlobalRecipesReferencingCatalogProducts` +
+  bestaande — **`mvn verify` groen: 61/61**.
+
+**AI (OpenCode/Qwen) — backend file-service (foto-seed):**
+- 4 afbeeldingen (512×512) gegenereerd via lokale Qwen-Image
+  (imagegen MCP) → gekopieerd naar
+  `src/main/resources/seed/recipes/{slug}.png`.
+- `seed/RecipePhotos.java` + `seed/RecipePhotoSeed.java` — leest
+  de classpath-PNG's en zet ze naar `public/recipes/{slug}.png`;
+  fallback op `PngGenerator.tile()`.
+  Gated door `kitchensync.recipe.photos.seed` (dev-default true,
+  test-default false). S3-fouten gelogd, niet geworpen.
+- **Tests:** `RecipePhotoSeedTest` (4 tests) — **`mvn verify` groen:
+  51/51**.
+
+**AI (OpenCode/Qwen) — frontend (picker-fix + catalogus-segment):**
+- `widgets/ingredient_picker_sheet.dart` — herschreven:
+  - **Live-zoek:** 350 ms-debounce op `onChanged`/`onSubmitted`
+    (was: alleen op Enter).
+  - **Scope:** nieuwe `listProducts()` (geen scope-parameter) i.p.v.
+    `listGlobalProducts()` (`scope=global`) — toont globale én eigen
+    huishoud-producten samen (API.md §4).
+  - **Foto's:** `ProductPhotoTile` per rij via `FileService.fileBytes`
+    (fallback-icoon), was: statisch icoon.
+- `services/product_catalog_service.dart` — nieuwe `listProducts()`
+  (geen scope-parameter).
+- `pages/products_page.dart` — "Mijn producten" / "Catalogus"
+  `SegmentedButton`; globale producten alleen-lezen (géén
+  `onEdit`/`onDelete` → géén FAB, géén delete-icoon);
+  parallel `scope=global`-request bij init.
+- `widgets/product_card.dart` — `onEdit`/`onDelete` nu optioneel
+  (null = alleen-lezen).
+- **Tests:**
+  - `products_page_test.dart` — nieuw: "toont globale producten
+    alleen-lezen (géén FAB/delete-knop)" (dubbele request: eigen +
+    `scope=global`, segment-overschakeling, read-only-state).
+  - `recipes_page_test.dart` — nieuw: "debounced live-zoek
+    (server-side) + globale én eigen producten" (geén request vóór
+    350 ms, wél na; foto-tile; leeg-état).
+  - **`flutter analyze` schoon, 165/165 tests groen**
+    (163 baseline + 2 nieuwe).
+
+**Mens (beslissingen):**
+- "Maak een seeder voor enkele globale recepten die de geseede
+  ingredienten gebruiken" — 4 recepten, uitsluitend catalogus-
+  producten.
+- "Genereer er ook afbeeldingen voor" — via lokale imagegen
+  (Qwen-Image), niet via externe API.
+- Picker moet "zowel globale als persoonlijke producten
+  weergeven" — géén scope-restrictie in de picker.
+
+**Status:** contract aangevuld (0.1.23: 4 ge-seedde globale
+recepten met foto's + frontend-verbeteringen); backend
+**recipe-service 61/61**, **file-service 51/51** (`mvn verify`);
+frontend `flutter analyze` schoon, **165/165 tests groen**.
+
+## Feature 42 — Ingrediënt-namen (geén UUID's) + read-only recept-detail (2026-12-15)
+
+Gebruikerstaak: "bij het bewerken van gekopierde recepten op het
+recept-scherm zie ik de UUID van de producten, hier wil ik de naam.
+Ook op het catalogusscherm van recepten zie ik nog UUIDS. bedoeling
+is om een readonly detail scherm te krijgen als er op een catalogusitem
+uit recepten wordt geklikt."
+
+**Belangrijk: géén backend- of contract-werk.** Alle fixes zijn
+frontend-only en gebruiken de bestaande API (`GET /recipes/catalog`,
+`GET /recipes/products` voor de naam-lookup). `docs/API.md` alleen
+aangevuld (changelog 0.1.23, frontend-sectie).
+
+**AI (OpenCode/Qwen) — frontend (3 fixes):**
+- **Bug 1 — UUID in het wijzigingsformulier.**
+  `widgets/recipe_form_sheet.dart` — `_IngredientDraft.name` was
+  `i.displayLabel(null)` (geén naam-lookup) → bij een
+  catalogus-ingrediënt (= `productId`, geen `customName`) toonde het
+  de ruwe UUID. Fix: `name` nu mutabel + `_resolveIngredientNames()`
+  opent de catalogus-naam-lookup (`ProductCatalogService.namesFor`,
+  zelfde best-effort-conventie als de product-chips) en vult de
+  rij-labels zodra de namen binnen zijn. Fallback blijft de id.
+- **Bug 2 — UUID op het catalogusscherm.**
+  `pages/recipes_page.dart` — `_loadCatalog()` haalde geen
+  ingredientennaamen op (die kwamen alleen via `_loadMine`), dus de
+  catalogus-kaarten toonden `o.a. {uuid}`. Fix: `_loadCatalog()`
+  verzamelt nu de `productId`'s van de catalogus-recepten en merge
+  ze via `_catalog.namesFor(ids)` in de gedeelde `_names`-map.
+- **Feature — read-only recept-detail.** Nieuw
+  `widgets/recipe_detail_sheet.dart` (`RecipeDetailSheet`):
+  breed hoofd-foto-blok (of fallback-icoon), naam +
+  "gekopieerd"-badge, beschrijving, meta-regel, ingrediënten
+  (naam + `quantity unit`) en genummerde bereidingsstappen. De enige
+  actie is forken ("Kopieer naar mijn recepten" — `onFork` →
+  `POST /recipes/{id}/fork`); het scherm sluit en voert de fork uit.
+  `RecipeCard` heeft nu een `onTap` voor het detail (catalogus-kaarten)
+  naast de bestaande `onFork`/`onDelete`. `RecipeCard._meta` is nu
+  publiek (`metaLine`) zodat kaart en detail dezelfde samenvattende
+  regel delen. `recipes_page.dart` verbindt `onTap` →
+  `showModalBottomSheet(RecipeDetailSheet …)`.
+- **Tests (`recipes_page_test.dart`):**
+  - "Wijzigen": assertie toegevoegd dat het formulier de
+    catalogus-**naam** toont en géén `p-kip`-UUID.
+  - "Catalogus": nieuwe test "catalogus-kaart tikken → read-only
+    detail met namen en stappen" — kaart toont naam (géén UUID),
+    detail toont beschrijving/meta/Ingrediënt-naam + eenheid/stappen,
+    géén bewerkingsformulier, wél forken-actie, foto geladen.
+  - **`flutter analyze` schoon, 166/166 tests groen** (165 baseline +
+    1 nieuwe detail-test).
+
+**Mens (beslissingen):**
+- "Hier wil ik de naam" — ingredienten tonen de catalogus-naam,
+  géén product-UUID (zowel formulier als catalogus).
+- "Bedoeling is om een readonly detail scherm te krijgen" — een
+  alleen-lezen detail-scherm bij het tikken op een catalogus-recept
+  (géén bewerken; forken blijft de enige actie).
+
+**Status:** contract ongewijzigd (alleen changelog 0.1.23 aangevuld
+met de frontend-verbeteringen + frontend-testtelling 166/166);
+frontend `flutter analyze` schoon, **166/166 tests groen**.
+
+## Feature 43 — Data-cache met TTL (product-/receptlijsten + naam-lookups) (2026-12-15)
+
+Gebruikerstaak: "elk ingredient oproepen van de backend zijn wel
+veel calls naar een rate limited gateway kan er een caching op de
+frontend bijvoorbeeld 2 a 3 minuten met een invalidatie als iets
+zelf verwijderd wordt voor recepten en producten" + "verwijder dan
+de cache als de gebruiker afmeld of van huishouden wisselt" +
+"de ttl kan misschien ook op de settingspagina ingesteld worden"
+
+**Belangrijk: géén backend- of contract-werk.** De cache is volledig
+frontend (in-memory, per app-run, géén persistentie van de
+gecachte data). `docs/API.md` alleen aangevuld (changelog 0.1.23,
+frontend-sectie).
+
+**AI (OpenCode/Qwen) — frontend (cache-laag + invalidatie + instelling):**
+
+- **Nieuw: `core/data/ttl_cache.dart`** — generieke in-memory TTL-cache
+  `TtlCache<V>`: `get/put/invalidate/clear`, TTL wordt **bij elke
+  `put` opgevraagd** (levende waarde → een TTL-wijziging geldt
+  onmiddellijk voor nieuwe invoer), injecteerbare klok voor tests,
+  `Duration.zero` = cache uit (niets bewaard, alles live). Verlopen
+  invoer wordt bij `get` verwijderd.
+- **Nieuw: `core/data/cache_config.dart`** — statische config
+  (zelfde patroon als `ApiConfig`/`AppTheme`):
+  - `defaultTtl` = **3 min**, `maxTtl` = **10 min**;
+  - `ttl` + `notifier` (`ValueNotifier<Duration>` voor de UI);
+  - `registerCaches(clearFn)` — services registreren hun caches;
+  - `clearCaches()` — leegt alle geregistreerde caches;
+  - `load()` — laadt de bewaarde TTL bij appstart (prefs-key
+    `data_cache_ttl_seconds`, `SharedPreferencesAsync`);
+  - `setTtl(d)` — valideert 0..10 min (Nederlandse foutmelding
+    bij overtreding), bewaart, meldt de UI en **leegt direct alle
+    caches** (de nieuwe TTL moet direct gelden);
+  - `setTtlForTests(d)` / `resetForTests()` — test-helpers.
+- **`ProductCatalogService`** (settings): twee TTL-caches:
+  - `_nameCache` (`TtlCache<String>`) — product-naam per id
+    (chip-labels, ingrediënt-rijen); `namesFor`/`productNameFor`
+    lezen nu eerst uit de cache;
+  - `_pageCache` (`TtlCache<ProductPage>`) — product-pagina's,
+    sleutel = `scope|page|size|search|category` (`_pageKey`);
+    `listGlobalProducts`/`listProducts` zijn nu `async` en checken
+    eerst de cache;
+  - `_nameFailed` (sessie-geheugen, géén TTL) blijft;
+  - nieuw publiek statisch **`invalidateProducts({renamedId})`**:
+    leegt `_pageCache` + (alleen bij een update) invalideert de naam
+    van het gewijzigde product — de mixed-pagina toont huishoud-
+    producten mee, dus die is ook verouderd.
+- **`HouseholdProductService`** (products): `_listCache`
+  (`TtlCache<List<Product>>`, sleutel `'household|0|100|-|-'`);
+  privé `_invalidate({renamedId})` roept de eigen cache-clear én
+  `ProductCatalogService.invalidateProducts` aan;
+  `create`/`update(renamedId: id)`/`remove` roepen het na de
+  server-call aan → een eigen wijziging is direct zichtbaar
+  (niet pas na TTL-expiry).
+- **`RecipeService`** (recipes): één `_listCache`
+  (`TtlCache<List<Recipe>>`) voor **beide** lijsten
+  (eigen + catalogus); sleutel `'household|{search}|{sort}'` resp.
+  `'catalog|{search}'` (`_keyPart`); publiek statisch
+  `invalidateRecipes()` wordt aangeroepen na `create`/`update`/
+  `remove`/`fork`/`updatePhotos`.
+- **`auth_service.dart`** — `SessionState` koppelt de cache aan de
+  sessie:
+  - `apply(newResult)` vergelijkt het vorige en nieuwe
+    `currentHousehold.id`; bij **verandering** (huishoudenswissel,
+    of sessie→geen-huishouden) → `CacheConfig.clearCaches()`
+    (géén data-overloop tussen huishoudens); dezelfde
+    `patchMe`-herapply (zelfde huishouden) leegt géén cache;
+  - `clear()` (logout, account-verwijdering, sessie verloren,
+    restore-fout) → altijd `CacheConfig.clearCaches()`.
+- **`main.dart`** — `await CacheConfig.load();` na
+  `ApiConfig.load()`/`AppTheme.load()` (blijft over app-restarts;
+  default = 3 min bij ontbrekende opslag).
+- **`general_section.dart`** (instellingen → Algemeen) — nieuwe
+  tile "Gegevens-cache (TTL)" (`Icons.sync_outlined`,
+  `ValueListenableBuilder<Duration>` op `CacheConfig.notifier`,
+  waarde `_formatTtl(ttl)` = "uit"/"30 sec"/"3 min"):
+  - dialoog met `RadioGroup<Duration>` + `RadioListTile`s
+    (uit / 30 sec / 1 / 3 (standaard) / 5 / 10 min);
+  - **`selected` staat buiten de `StatefulBuilder`-builder** —
+    binnen de builder zou elke herbuild `var selected =
+    CacheConfig.ttl` opnieuw evalueren en de radio-selectie
+    verliezen (gevangen door de widget-test);
+  - "Bewaren" vangt messenger/theme/navigator **vóór de await**,
+    roept `CacheConfig.setTtl(selected)`, sluit de dialoog en toont
+    bij een fout een rode (errorContainer) snackbar;
+  - niet-const options-map (niet: `Duration`-sleuten in een
+    const-map → linter `const_map_key_not_primitive_equality`).
+- **Tests (nieuw `test/data_cache_test.dart`, 17 tests):**
+  - `TtlCache` (6): put/get binnen TTL, verlopen (ingedeelde klok),
+    invalidate, clear, TTL=0 = uit, levende TTL-waarde bij put.
+  - `services` (10): naam-lookup binnen TTL = géén extra calls;
+    product-pagina per query-sleutel + verversing na `clearCaches`
+    (TTL-expiry wordt gedekt door de ingedeelde-klok-testen);
+    eigen product-verwijdering invalideert de lijsten;
+    product-wijziging (stateful fake: PATCH verandert p1-naam)
+    vordert de naam; recepten: cache + invalidatie bij fork;
+    TTL=0 = altijd live; huishoudenswissel leegt (apply);
+    sessie-eind leegt (clear); `setTtl`-validatie (negatief +
+    >10 min); TTL bewaard + herladen (in-memory prefs).
+  - `instellingen-UI` (1): default "3 min" zichtbaar, dialoog
+    openen, "1 minuut" selecteren, "Bewaren" → "1 min" +
+    prefs-waarde 60.
+  - **`flutter analyze` schoon, 183/183 tests groen**
+    (166 baseline + 17 nieuwe).
+
+**Mens (beslissingen):**
+- "2 a 3 minuten" caching → default-TTL **3 min** (instelbaar).
+- "invalidatie als iets zelf verwijderd wordt" → een **eigen**
+  CRUD (product- of recept-create/update/delete, fork,
+  foto-galerij vervangen) invalideert de desbetreffende caches
+  direct; andermans wijzigingen zijn pas na TTL-expiry zichtbaar
+  (geaccepteerd: trade-off met de rate-limiet).
+- "verwijder dan de cache als de gebruiker afmeld of van huishouden
+  wisselt" → `SessionState.clear()`/`apply()` roepen
+  `CacheConfig.clearCaches()` (alleen bij huishouden-verandering
+  bij apply).
+- "de ttl kan misschien ook op de settingspagina ingesteld worden"
+  → instelling in Algemeen (uit/30 s/1/3/5/10 min), lokaal bewaard.
+
+**Status:** contract ongewijzigd (alleen changelog 0.1.23 aangevuld
+met de data-cache + frontend-testtelling 183/183);
+frontend `flutter analyze` schoon, **183/183 tests groen**.
+
+## Feature 44 — Bugfixes productformulier (allergen-crash, voorkeur-chips, opslagregels per locatie) (2026-12-15)
+
+Gebruikerstaak: "nog een bug op product page, producten-toevoegen.
+Allergenen toewijzen crashed de app, voerkeurslocatie is locked,
+graag gesloten/open groeperen per opslaglocatie" (+ stack-trace:
+`LateInitializationError: Field '_allergens' has already been
+initialized` op `product_form_sheet.dart`).
+
+**Belangrijk: géén backend- of contract-werk.** Alleen het
+frontend-formulier; de request-body blijft identiek
+(`storage.preferred` blijft verplicht en wordt gewoon verstuurd).
+
+**AI (OpenCode/Qwen) — frontend (`product_form_sheet.dart` + tests):**
+
+- **Root-cause (beide crashes):** `_allergens`, `_preferred`,
+  `_closed` en `_open` waren **`late final`** — geïnit in
+  `initState` maar daarna **hergeassigneerd** (allergen-picker
+  "Beheren" → `setState(() => _allergens = List.of(result))`;
+  voorkeur-chip → `setState(() => _preferred = type)`). Elke
+  wijziging = `LateInitializationError`. Oplossing: de velden zijn
+  nu gewoon `late` (mutabel), met een commentaar waarom ze
+  mutabel móéten zijn. Dit verklaarde óók de "locked"
+  voorkeurslocatie-chips: het tikpen gaf dezelfde crash in plaats
+  van de selectie te wisselen.
+- **Opslagregels hergrouped per locatie:** vóórheen twee blokken —
+  "Gesloten product" (4 locaties) en "Na openen" (zelfde 4
+  locaties). Nu: per `StorageLocationType` één locatiegroep (icoon +
+  naam als kop) met daaronder de twee dropdowns "Gesloten product"
+  (EXP toegestaan) en "Na openen" (géén EXP). `_ruleDropdown`
+  kreeg een verplichte `label`-parameter (de toestand; de locatie
+  is nu de groepering erboven) en de dropdown-labels toonen die
+  `label` i.p.v. de locatienaam.
+- **Tests (`test/products_page_test.dart`):**
+  - nieuwe gedeelde helper `_formGateway` (masterlijsten +
+    POST-capture + "server-onthoudt-het-product" voor de
+    herhaalde GET);
+  - nieuw: "allergenen toewijzen via Beheren (geen crash)" —
+    regressie op de `late final`-crash: picker openen →
+    "Gluten" selecteren → "Klaar" → chip toont de naam →
+    submit stuurt `allergens: ["gluten"]`;
+  - nieuw: "voorkeurslocatie-chip is selecteerbaar (niet
+    locked)" — chip staat standaard níét geselecteerd (KAST),
+    tikken tooglet `selected` én de POST-body krijgt
+    `storage.preferred: "IJSKAST"`;
+  - aangepast: de bestaande opslagregels-test zoekt nu de
+    eerste "Gesloten product"-dropdown (eerste locatiegroep =
+    IJskast, enum-volgorde) i.p.v. de eerste "IJskast"-dropdown.
+  - **`flutter analyze` schoon, 185/185 tests groen**
+    (183 baseline + 2 nieuwe).
+
+**Mens (beslissingen):**
+- "allergenen toewijzen crashed" → `late final` → mutabel (bug,
+  geen gedragswijziging).
+- "voorkueurslocatie is locked" → zelfde fix; gevraagd of het
+  veld functioneel gebruikt wordt (antwoord: níét — puur
+  dataveld, bedoeld als suggestie voor de toekomstige
+  voorraad-UI) → **behouden + unlocken** (contract eist het als
+  `@NotNull`).
+- "graag gesloten/open groeperen per opslaglocatie" → per-locatie
+  groepering in het formulier (puur presentatie).
+
+**Status:** contract ongewijzigd (zelfde request-body);
+frontend `flutter analyze` schoon, **185/185 tests groen**.
+
+## Feature 45 — Recepten: edit-knop + allergenen uit de ingrediënten (2026-12-15)
+
+Gebruikerstaak: "bij mijn recepten maak een edit button in
+recepten, gewoon erop klikken geeft een detailscherm.
+extraheer ook de allergenen uit de ingredienten"
+
+**Belangrijk: géén backend- of contract-werk.** Alleen frontend;
+alle bestaande endpoints (catalogus, `GET /recipes/allergens`)
+blijven, en alle lookups lopen door de bestaande TTL-caches.
+
+**AI (OpenCode/Qwen) — frontend:**
+
+- **`RecipeCard` (eigen recepten):** nieuwe `onEdit`-callback →
+  "Bewerk"-icoonknop naast de bestaande delete-knop. Tikken op de
+  kaart opent voortaan **altijd** het detail-scherm (was: eigen
+  recepten → direct het formulier).
+- **`RecipeDetailSheet`:**
+  - nieuwe "Allergenen"-sectie (na de meta-regel, vóór
+    Ingrediënten): chips met `AllergenIcon`-emoji + de
+    masterlist-naam (`GET /recipes/allergens`; bij een mislukte
+    ophaling de slug zelf). Alleen zichtbaar als er allergenen
+    zijn; subtitle "Afgeleid uit de ingrediënten van dit recept."
+  - onderbalk nu tweevoudig: eigen recept → **"Bewerk recept"**
+    (opent het bewerkingsformulier); globaal recept → "Kopieer"
+    (ongewijzigd). Ze sluiten elkaar uit.
+- **`RecipesPage`:**
+  - nieuwe state `_productAllergens` (product-id → EU-14-slugs)
+    — gevuld in `_loadMine`/`_loadCatalog` via de nieuwe
+    bulk-lookup (best-effort, naast `namesFor`);
+  - `_loadAllergenNames()` in `initState`: slug → naam via
+    `AllergenMasterService` (best-effort; `_openDetail` wacht er
+    nog op als die leeg is, zodat het scherm de namen toont);
+  - `_allergensFor(recipe)`: **unie** over alle ingrediënten
+    (slugs, in de volgorde van de ingrediënten, uniek) — de
+    opgaande som: één allergeen op twee producten = één chip.
+- **`ProductCatalogService.allergensFor(ids)`:** bulk-lookup
+  `id` → `allergens[]` (zelfde strategie als `namesFor`: eerst
+  één brede globale ophaling, daarna per-id fallback; eigen
+  TTL-cache `_allergenCache` + `_allergenFailed`, geregistreerd
+  bij `CacheConfig` → leeggemaakt bij logout/huishoudenswissel/
+  TTL-wijziging; `invalidateProducts` invalidateert nu ook de
+  allergen-invoer van het gewijzigde product).
+- **Tests (`test/recipes_page_test.dart`):**
+  - aangepast: "Wijzigen … stuwt PATCH" — gaat nu via
+    kaart → detail → "Bewerk recept" → formulier;
+  - aangepast: lijst-test deelt ook de "Recept bewerken"-knop;
+  - nieuw: "kaart tikken → detail met allergenen uit de
+    ingrediënten; 'Bewerk recept' opent het formulier" —
+    recept met Tarwe (gluten+selderij) + Kip (geen): de
+    sectie toont beide namen (géén slugs), "Bewerk recept" →
+    formulier → `Bewaren` stuwt `PATCH /recipes/r1`.
+  - **`flutter analyze` schoon, 186/186 tests groen**
+    (185 baseline + 1 nieuwe).
+
+**Mens (beslissingen):**
+- "edit button in recepten" + "erop klikken geeft een
+  detailscherm" → tik = detail, edit via knop (kaart én
+  detail).
+- "extraheer ook de allergenen uit de ingredienten" → unie
+  over de ingrediënten, afgeleid uit de productcatalogus
+  (geen nieuw veld op het recept, géén API-verandering).
+
+**Status:** contract ongewijzigd (alleen changelog 0.1.24
+aangevuld, frontend-sectie); frontend `flutter analyze`
+schoon, **186/186 tests groen**.
+
+## Feature 46 — Bugfix: UUID's in plaats van productnamen bij recepten (2026-12-15)
+
+Gebruikerstaak: "ik krijg terug uuids in plaats van de namen
+bij recepten"
+
+**Belangrijk: géén backend- of contract-werk.** Alleen de frontend
+naam-lookup in `ProductCatalogService` is herwerkt; de API-calls
+(brede globale pagina + `GET /recipes/products/{id}`) blijven
+dezelfde.
+
+**Oorzaken (twee bugs, één klacht):**
+1. **Permanente mislukking-memo.** Elke mislukte per-id ophaling
+   (429 rate-limiet, 5xx, timeout — de `ApiClient` gooit op álle
+   niet-2xx) eindigde in `_nameFailed.add(id)` /
+   `_allergenFailed.add(id)`: **voor de rest van de sessie** leverde
+   die id daarna `null` → de UI toonde de ruwe UUID. De
+   recepten-pagina zet bij start 2× brede + per-id calls parallel
+   af (eigen + catalogus-segment) → recht op de gateway-rate-limiet
+   → eenmalige 429 = sessie-lange UUID-labels.
+2. **Cache-uit (TTL = 0) = lege lookups.** `namesFor`/`allergensFor`
+   las hun retour **alleen** uit de TTL-caches; bij TTL=0 slaat
+   `TtlCache` niets op → de return was systematisch `{}` → UUID's.
+
+**AI (OpenCode/Qwen) — frontend (`product_catalog_service.dart`):**
+- **Tijdgebonden mislukking-memo:** `_nameFailed`/`_allergenFailed`
+   (sets) → één gedeelde `Map<String, DateTime> _lookupFailedAt`
+   (id → moment van laatste mislukking). Een id "faalt" slechts
+   [`failedRetryAfter`] (standaard 60 s; statisch mutabel voor
+   tests), daarna probeert de volgende ophaling het opnieuw.
+   Geregistreerd bij `CacheConfig` → leeggemaakt bij
+   logout/huishoudenswissel/TTL-wijziging; `invalidateProducts`
+   verwijdert de memo-invoer van het gewijzigde product.
+- **In-flight deduplicatie:** `namesFor` én `allergensFor` (en
+   `productNameFor`) delen nu **één** `GET /recipes/products/{id}`
+   per id (`_inFlight`) en **één** brede globale ophaling
+   (`_broadInFlight`) — de 5 parallelle lookups bij pagina-start
+   worden tot min. 2 requests.
+- **Eén fetch, twee caches:** `_fetchProduct(id)` leest per id
+   `name` én `allergens` en vult beide caches (`_storeProduct`) —
+   de allergen-lookup haalt nooit meer een tweede request per id.
+- **Cache-ongafhankelijke bulk-lookups:** `namesFor`/`allergensFor`
+   bouwen hun retour nu rechtstreeks uit de ophalingen (caches
+   dienen alleen als versnelling), dus met TTL = 0 ("cache uit")
+   leveren ze ook de namen.
+
+**Tests (`test/data_cache_test.dart`, nieuwe group
+"naam-lookup (UUID → naam): tijdelijke fout en cache-uit"):**
+- "eenmalige 429 (rate-limiet) → géén sessie-lange UUID-labels":
+  de eerste per-id call slaat falen (429), de tweede slaagt — met
+  het (in de test lege) herpogingsvenster levert `namesFor` de
+  naam; `p1Calls == 2`. (De oude code faalde hier: permanente
+  memo.)
+- "cache uit (TTL = 0) → naam- en allergen-lookup werken nog":
+  `namesFor`/`nameFor`/`allergensFor` leveren ook met TTL=0 de
+  opgeloste waarden (leeg allergenen-lijst = geldige oplossing).
+- "concurrente naam- + allergen-lookup delen één per-id request":
+  `Future.wait([nameFor, allergensFor])` → exact 1 request.
+- **`flutter analyze` schoon, 189/189 tests groen**
+  (186 baseline + 3 nieuwe).
+
+**Mens (beslissingen):**
+- Klacht "UUID's in plaats van namen" → oorzaak zoeken in de
+  frontend-lookup (API ongewijzigd); éénmalige nétfouten mogen
+  géén sessie-lange fallback-labels geven.
+
+**Status:** contract ongewijzigd (alleen changelog 0.1.25
+aangevuld); frontend `flutter analyze` schoon, **189/189 tests
+groen**.
+
+## Feature 47 — Planning-tab (stub) op de dashboard-balk (2026-12-15)
+
+Gebruikerstaak: "oke zet nog een planning-screen stub op de
+bottombar van het hoofdscherm"
+
+**Belangrijk: géén backend-, contract- of feature-werk.** Alleen
+de navigatie van het dashboard-frame krijgt een zevende tab met de
+bestaande [StubPage]-conventie ("binnenkort").
+
+**AI (OpenCode/Qwen) — frontend:**
+- Nieuw `features/home/pages/stubs/planning_stub_page.dart`:
+  `PlanningStubPage` op de herbruikbare `StubPage` (icoon
+  `calendar_month_outlined`, titel "Planning", uitleg "Maaltijden
+  per dag plannen op basis van je recepten en voorraad — binnenkort
+  in de app.") — zelfde patroon als de bestaande
+  Inventaris/Boodschappen-stubs.
+- `features/home/widgets/home_scaffold.dart`: `destinations`
+  krijgt **Planning** als index 4 (tussen Producten en
+  Boodschappen — logische volgorde: recepten/producten → plannen →
+  boodschappen); `Instellingen` schuift naar index 6.
+- `features/home/pages/home_page.dart`: switch-mapping `4 =>
+  PlanningStubPage`, Boodschappen nu de default-arm; de
+  Instellingen-push controleert nu `index == 6`.
+- `widgets/stub_page.dart`: class-doc aangepast (Recepten/Producten
+  zijn al echte feature-pagina's).
+- **Tests (`test/home_stubs_test.dart`):** tab-lijst-test nu
+  "zeven tabs" incl. 'Planning'; de stub-loop test ook Planning
+  (titel + uitleg zichtbaar).
+- **`flutter analyze` schoon, 189/189 tests groen** (test-aantal
+  gelijk: aangepaste bestaande tests, géén nieuwe).
+
+**Mens (beslissingen):**
+- "nog een planning-screen stub op de bottombar" → Planning als
+  zevende tab, stub ("binnenkort") zonder feature-code, positie
+  tussen Producten en Boodschappen.
+
+**Status:** contract ongewijzigd (UI-only, géén API-verandering);
+frontend `flutter analyze` schoon, **189/189 tests groen**.

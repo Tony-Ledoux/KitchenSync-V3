@@ -1,0 +1,143 @@
+package be.kitchensync.recipe.web;
+
+import be.kitchensync.recipe.service.RecipeService;
+import be.kitchensync.recipe.web.dto.CreateRecipeRequest;
+import be.kitchensync.recipe.web.dto.PageResponse;
+import be.kitchensync.recipe.web.dto.RecipeDto;
+import be.kitchensync.recipe.web.dto.UpdateRecipePhotosRequest;
+import be.kitchensync.recipe.web.dto.UpdateRecipeRequest;
+import jakarta.validation.Valid;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * Recepten (API.md §4): huishoud-recepten (CRUD) + globale receptencatalogus
+ * + foto-galerij (refs naar file-service, scope {@code recipes}).
+ *
+ * <p>Tenant-context komt <b>alleen</b> uit de gateway-headers
+ * ({@code X-User-Id}/{@code X-Household-Id}), nooit uit de body (AGENTS.md).
+ * Schrijf-endpoints zijn <b>lid-only</b>: zonder {@code X-Household-Id}
+ * → {@code 401 UNAUTHENTICATED}. Globale recepten zijn alleen-lezen:
+ * {@code PATCH}/{@code DELETE}/{@code PUT photos} → {@code 404} (anti-lek).
+ */
+@RestController
+@RequestMapping("/recipes")
+public class RecipesController {
+
+    private final RecipeService service;
+
+    public RecipesController(RecipeService service) {
+        this.service = service;
+    }
+
+    /**
+     * Globale receptencatalogus (auth): {@code ?search=&page=&size=}.
+     * Letterlijke path-secant wint van {@code /{id}} — géén conflict.
+     */
+    @GetMapping("/catalog")
+    public PageResponse<RecipeDto> catalog(
+            @RequestHeader("X-User-Id") String userId,
+            @RequestParam(required = false) String search,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return service.catalog(search, page, size);
+    }
+
+    /**
+     * Huishoud-recepten (lid): {@code ?search=&page=&size=&sort=createdAt,name}.
+     * Zonder huishouden-header = leeg resultaat (conventie §4,
+     * {@code scope=household}).
+     */
+    @GetMapping
+    public PageResponse<RecipeDto> list(
+            @RequestHeader("X-User-Id") String userId,
+            @RequestHeader(value = "X-Household-Id", required = false) String householdId,
+            @RequestParam(required = false) String search,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) String sort) {
+        return service.list(householdId, search, page, size, sort);
+    }
+
+    /** Één recept (lid; globaal ook via catalog) inclusief ingredienten. */
+    @GetMapping("/{id}")
+    public RecipeDto get(
+            @RequestHeader("X-User-Id") String userId,
+            @RequestHeader(value = "X-Household-Id", required = false) String householdId,
+            @PathVariable String id) {
+        return service.get(id, householdId);
+    }
+
+    /** Nieuw huishoud-recept (lid). */
+    @PostMapping
+    public RecipeDto create(
+            @RequestHeader("X-User-Id") String userId,
+            @RequestHeader("X-Household-Id") String householdId,
+            @Valid @RequestBody CreateRecipeRequest req) {
+        return service.create(householdId, req);
+    }
+
+    /**
+     * Globaal recept kopiëren naar het huishouden (lid): nieuw id,
+     * {@code originRecipeId} = bron. Niet-globaal of niet-bestaand → 404.
+     */
+    @PostMapping("/{id}/fork")
+    public RecipeDto fork(
+            @RequestHeader("X-User-Id") String userId,
+            @RequestHeader("X-Household-Id") String householdId,
+            @PathVariable String id) {
+        return service.fork(id, householdId);
+    }
+
+    /**
+     * Wijzigen (lid, <b>eigen</b> recept; globaal → 404). Tri-state:
+     * {@code null} = ongewijzigd, {@code ""} = wissen (strings), leeg
+     * lijst = wissen alle, {@code 0} = wissen (minuten).
+     */
+    @PatchMapping("/{id}")
+    public RecipeDto update(
+            @RequestHeader("X-User-Id") String userId,
+            @RequestHeader("X-Household-Id") String householdId,
+            @PathVariable String id,
+            @Valid @RequestBody UpdateRecipeRequest req) {
+        return service.update(id, householdId, req);
+    }
+
+    /**
+     * Verwijderen (lid, <b>eigen</b> recept; globaal → 404). Hard-delete;
+     * foto's blijven in de file-storage staan tot GC.
+     */
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> delete(
+            @RequestHeader("X-User-Id") String userId,
+            @RequestHeader("X-Household-Id") String householdId,
+            @PathVariable String id) {
+        service.delete(id, householdId);
+        return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * Galerij bijwerken (lid, <b>eigen</b> recept; globaal → 404):
+     * {@code {photoRefs, mainPhotoRef}} — PUT = volledige vervanging.
+     * De foto's zelf worden eerst geupload via file-service
+     * ({@code POST /files}, scope {@code recipes}).
+     */
+    @PutMapping("/{id}/photos")
+    public RecipeDto updatePhotos(
+            @RequestHeader("X-User-Id") String userId,
+            @RequestHeader("X-Household-Id") String householdId,
+            @PathVariable String id,
+            @Valid @RequestBody UpdateRecipePhotosRequest req) {
+        return service.updatePhotos(id, householdId, req);
+    }
+}

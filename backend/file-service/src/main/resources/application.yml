@@ -26,6 +26,13 @@ kitchensync:
     # FileApiIntegrationTest) omdat die een exacte key-telling verwachten.
     photos:
       seed: ${CATALOG_PHOTOS_SEED:true}
+  recipe:
+    # Seedt bij opstart de 4 recept-afbeeldingen op public/recipes/
+    # (API.md §4/§7) — de gegenereerde foto's uit
+    # src/main/resources/seed/recipes/ (tegelfallback bij afwezigheid).
+    # Zelfde dev-default/test-conventie als de catalogus-tegels.
+    photos:
+      seed: ${RECIPE_PHOTOS_SEED:true}
 
 management:
   endpoints:

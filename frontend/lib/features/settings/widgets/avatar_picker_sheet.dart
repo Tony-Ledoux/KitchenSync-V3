@@ -10,11 +10,18 @@ enum AvatarSource { gallery, camera, clear }
 /// Avatar-kiesdialoog: "Kies uit galerij", "Maak een foto" en — als de
 /// user al een avatar heeft — "Avatar wissen".
 ///
-/// Retourneert `null` bij annuleren; de profielpagina voert de werkelijke
-/// actie uit (upload + `PATCH /auth/me`, of `avatarRef: ''` bij [AvatarSource.clear]).
+/// Retourneert `null` bij annuleren; de roepende pagina voert de
+/// werkelijke actie uit (upload + domein-update, of wissen bij
+/// [AvatarSource.clear]).
+///
+/// De titel en de "wissen"-label zijn parameteriseerbaar zodat de
+/// **zelfde** sheet ook de foto-flow van productentab bedient
+/// ([title] = "Foto wijzigen", [clearLabel] = "Foto verwijderen").
 Future<AvatarSource?> showAvatarPicker(
   BuildContext context, {
   required bool hasAvatar,
+  String title = 'Avatar wijzigen',
+  String clearLabel = 'Avatar wissen',
 }) {
   return showModalBottomSheet<AvatarSource>(
     context: context,
@@ -29,7 +36,7 @@ Future<AvatarSource?> showAvatarPicker(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Avatar wijzigen',
+                title,
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.w600,
                 ),
@@ -53,7 +60,7 @@ Future<AvatarSource?> showAvatarPicker(
                 _OptionTile(
                   context: dialogContext,
                   icon: Icons.delete_outline,
-                  label: 'Avatar wissen',
+                  label: clearLabel,
                   value: AvatarSource.clear,
                   isDestructive: true,
                 ),
