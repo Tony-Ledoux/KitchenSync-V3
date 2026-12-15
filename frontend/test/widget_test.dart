@@ -17,7 +17,9 @@ import 'package:frontend/features/auth/data/reset_link.dart';
 import 'package:frontend/features/auth/pages/login_page.dart';
 import 'package:frontend/features/auth/pages/reset_password_page.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
+import 'package:frontend/features/auth/widgets/forgot_password_dialog.dart';
 import 'package:frontend/features/settings/pages/settings_page.dart';
+import 'package:frontend/features/settings/widgets/url_dialog.dart';
 import 'package:frontend/app.dart';
 
 /// Test-helpers: een [MockClient] als valse gateway + een in-memory
@@ -79,8 +81,10 @@ Finder _settingsScrollable() => find
 
 /// Het e-mailveld in de reset-dialoog (het loginscherm heeft ook een
 /// AppTextField met label "E-mail" — dus zoeken binnen de dialoog).
+/// De dialoog is een bottom sheet (niet meer een AlertDialog), dus zoeken
+/// binnen [ForgotPasswordDialog].
 Finder _dialogEmailField() => find.descendant(
-      of: find.byType(AlertDialog),
+      of: find.byType(ForgotPasswordDialog),
       matching: find.byType(TextField),
     );
 
@@ -877,8 +881,8 @@ void main() {
     expect(
         find.text('Voer een geldige URL in, bijv. http://localhost:8080'),
         findsOneWidget);
-    // Dialog blijft open, URL ongewijzigd.
-    expect(find.byType(AlertDialog), findsOneWidget);
+    // Dialog blijft open, URL ongewijzigd. (Bottom sheet — [UrlDialog].)
+    expect(find.byType(UrlDialog), findsOneWidget);
     expect(ApiConfig.baseUrl, ApiConfig.defaultBaseUrl);
   });
 
@@ -989,11 +993,16 @@ void main() {
       await tester.tap(find.widgetWithText(TextButton, 'Wachtwoord vergeten?'));
       await tester.pumpAndSettle();
 
+      // Bottom sheet (niet meer AlertDialog): zoeken binnen [ForgotPasswordDialog].
       expect(
-          find.widgetWithText(AlertDialog, 'Wachtwoord vergeten?'), findsOneWidget);
+          find.widgetWithText(ForgotPasswordDialog, 'Wachtwoord vergeten?'),
+          findsOneWidget);
       expect(_dialogEmailField(), findsOneWidget);
-      expect(find.widgetWithText(AlertDialog, 'Annuleren'), findsOneWidget);
-      expect(find.widgetWithText(AlertDialog, 'Verstuur resetlink'), findsOneWidget);
+      expect(
+          find.widgetWithText(ForgotPasswordDialog, 'Annuleren'), findsOneWidget);
+      expect(
+          find.widgetWithText(ForgotPasswordDialog, 'Verstuur resetlink'),
+          findsOneWidget);
     });
 
     testWidgets(
@@ -1031,7 +1040,8 @@ void main() {
       expect(find.text('Voer een geldig e-mailadres in.'), findsOneWidget);
       expect(requestCalls, 0);
       // Dialoog blijft open.
-      expect(find.widgetWithText(AlertDialog, 'Annuleren'), findsOneWidget);
+      expect(
+          find.widgetWithText(ForgotPasswordDialog, 'Annuleren'), findsOneWidget);
     });
 
     testWidgets(
@@ -1064,10 +1074,11 @@ void main() {
       expect(seenBody, {'email': 'tonyl@voorbeeld.be'});
       // Anti-lek: dialoog toont ongetwijfeld de inbox-bevestiging.
       expect(find.textContaining('Check je inbox'), findsOneWidget);
-      expect(find.widgetWithText(AlertDialog, 'Sluiten'), findsOneWidget);
+      expect(find.widgetWithText(ForgotPasswordDialog, 'Sluiten'), findsOneWidget);
       // Het e-mailveld + Verstuur-knop zijn weg.
-      expect(find.widgetWithText(AlertDialog, 'Annuleren'), findsNothing);
-      expect(find.widgetWithText(AlertDialog, 'Verstuur resetlink'), findsNothing);
+      expect(find.widgetWithText(ForgotPasswordDialog, 'Annuleren'), findsNothing);
+      expect(find.widgetWithText(ForgotPasswordDialog, 'Verstuur resetlink'),
+          findsNothing);
     });
   });
 

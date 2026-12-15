@@ -1,8 +1,14 @@
 import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
+import 'package:frontend/core/widgets/app_card.dart';
+import 'package:frontend/core/widgets/app_confirm_dialog.dart';
+import 'package:frontend/core/widgets/app_error_retry.dart';
+import 'package:frontend/core/widgets/app_loading_view.dart';
+import 'package:frontend/core/widgets/app_section_header.dart';
 import 'package:frontend/core/widgets/app_snackbar.dart';
 import 'package:frontend/core/widgets/app_text_field.dart';
+import 'package:frontend/core/widgets/error_box.dart';
 import 'package:frontend/features/auth/models/user.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
 
@@ -206,34 +212,20 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
     }
   }
 
-  /// "Instelling wissen" → bevestiging → `DELETE /ai/settings` (204).
+  /// "Instelling wissen" → bevestiging → `DELETE /ai/settings` (204) —
+  /// één herbruikbare [AppConfirmDialog] in plaats van een inline AlertDialog.
   Future<void> _confirmDelete() async {
-    final theme = Theme.of(context);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('AI-instelling wissen?'),
-        content: const Text(
-            'De base-URL en de opgeslagen API-key van dit huishouden worden '
-            'definitief verwijderd. Alle leden zien de AI daarna als '
-            'niet-geconfigureerd. Dit kan niet ongedaan worden gemaakt.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Annuleren'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: theme.colorScheme.error,
-              foregroundColor: theme.colorScheme.onError,
-            ),
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Wissen'),
-          ),
-        ],
-      ),
+    final confirmed = await AppConfirmDialog.show(
+      context,
+      title: 'AI-instelling wissen?',
+      message:
+          'De base-URL en de opgeslagen API-key van dit huishouden worden '
+          'definitief verwijderd. Alle leden zien de AI daarna als '
+          'niet-geconfigureerd. Dit kan niet ongedaan worden gemaakt.',
+      confirmLabel: 'Wissen',
+      danger: true,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     await _delete();
   }
 
@@ -311,12 +303,12 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
   Widget _buildBody(ThemeData theme) {
     // Laden.
     if (_view == null && _loadError == null) {
-      return const Center(child: CircularProgressIndicator());
+      return const AppLoadingView();
     }
 
     // Laadfout.
     if (_view == null && _loadError != null) {
-      return _errorBody(theme, _loadError!, onRetry: _load);
+      return AppErrorRetry(message: _loadError!, onRetry: _load);
     }
 
     final view = _view!;
@@ -328,26 +320,24 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
         children: [
           _statusCard(theme, view),
           const SizedBox(height: 16),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                children: [
-                  Icon(
-                    view.configured ? Icons.info_outline : Icons.lock_outline,
-                    color: theme.colorScheme.outline,
+          AppCard(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                Icon(
+                  view.configured ? Icons.info_outline : Icons.lock_outline,
+                  color: theme.colorScheme.outline,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    view.configured
+                        ? 'De eigenaar van dit huishouden beheert de AI-instellingen. Je kunt de AI hier wel gebruiken.'
+                        : 'De eigenaar van dit huishouden beheert de AI-instellingen. De AI is nog niet geconfigureerd.',
+                    style: theme.textTheme.bodyMedium,
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      view.configured
-                          ? 'De eigenaar van dit huishouden beheert de AI-instellingen. Je kunt de AI hier wel gebruiken.'
-                          : 'De eigenaar van dit huishouden beheert de AI-instellingen. De AI is nog niet geconfigureerd.',
-                      style: theme.textTheme.bodyMedium,
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ],
@@ -423,19 +413,10 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
         // ── Instelling wissen (alleen als er iets is opgeslagen) ───────
         if (view.configured) ...[
           const SizedBox(height: 28),
-          Row(
-            children: [
-              Icon(Icons.delete_outline,
-                  size: 18, color: theme.colorScheme.error),
-              const SizedBox(width: 8),
-              Text(
-                'Instelling wissen',
-                style: theme.textTheme.titleSmall?.copyWith(
-                  color: theme.colorScheme.error,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
+          AppSectionHeader(
+            title: 'Instelling wissen',
+            icon: Icons.delete_outline,
+            danger: true,
           ),
           const SizedBox(height: 8),
           OutlinedButton.icon(
@@ -459,28 +440,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
         // ── API-fout ────────────────────────────────────────────────────
         if (_apiError != null) ...[
           const SizedBox(height: 20),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.errorContainer,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Row(
-              children: [
-                Icon(Icons.error_outline,
-                    color: theme.colorScheme.onErrorContainer),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    _apiError!,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: theme.colorScheme.onErrorContainer,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+          ErrorBox(message: _apiError!),
         ],
       ],
     );
@@ -567,74 +527,42 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
   /// Statuskaart: of de AI ingesteld is (beide rollen).
   Widget _statusCard(ThemeData theme, AiSettingsView view) {
     final ok = view.configured;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          children: [
-            Icon(
-              ok ? Icons.check_circle_outline : Icons.radio_button_unchecked,
-              color: ok
-                  ? theme.colorScheme.primary
-                  : theme.colorScheme.outline,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    ok ? 'AI ingesteld' : 'Nog niet ingesteld',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  if (ok) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      'Base-URL: ${view.baseUrl ?? '—'}',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                    Text(
-                      'Model: ${view.model ?? 'provider-default'}'
-                      '${view.keyPreview != null ? ' · key ${view.keyPreview}' : ''}',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// Foutbody met "Opnieuw proberen".
-  Widget _errorBody(
-    ThemeData theme,
-    String message, {
-    VoidCallback? onRetry,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
+    return AppCard(
+      padding: const EdgeInsets.all(16),
+      child: Row(
         children: [
-          Icon(Icons.error_outline, size: 40, color: theme.colorScheme.error),
-          const SizedBox(height: 12),
-          Text(
-            message,
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodyLarge,
+          Icon(
+            ok ? Icons.check_circle_outline : Icons.radio_button_unchecked,
+            color: ok
+                ? theme.colorScheme.primary
+                : theme.colorScheme.outline,
           ),
-          if (onRetry != null) ...[
-            const SizedBox(height: 16),
-            OutlinedButton.icon(
-              onPressed: onRetry,
-              icon: const Icon(Icons.refresh),
-              label: const Text('Opnieuw proberen'),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  ok ? 'AI ingesteld' : 'Nog niet ingesteld',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                if (ok) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Base-URL: ${view.baseUrl ?? '—'}',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  Text(
+                    'Model: ${view.model ?? 'provider-default'}'
+                    '${view.keyPreview != null ? ' · key ${view.keyPreview}' : ''}',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
+              ],
             ),
-          ],
+          ),
         ],
       ),
     );

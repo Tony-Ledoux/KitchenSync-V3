@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
+import 'package:frontend/core/widgets/app_empty_state.dart';
+import 'package:frontend/core/widgets/app_error_retry.dart';
+import 'package:frontend/core/widgets/app_loading_view.dart';
+import 'package:frontend/core/widgets/app_picker_row.dart';
 import 'package:frontend/core/widgets/app_text_field.dart';
 import 'package:frontend/features/settings/models/allergen_master.dart';
 import 'package:frontend/features/settings/services/allergen_master_service.dart';
@@ -107,7 +111,6 @@ class _AllergenPickerDialogState extends State<AllergenPickerDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final master = _master ?? const <AllergenMaster>[];
     final query = _search.text.trim().toLowerCase();
 
@@ -119,15 +122,13 @@ class _AllergenPickerDialogState extends State<AllergenPickerDialog> {
     /// Rijen voor de kieslijst: de EU-14 masterlist.
     final rows = <Widget>[];
     for (final entry in masterRows) {
-      final selected = _selectionKeys.contains(entry.id);
       rows.add(
-        _pickerRow(
-          context,
+        AppPickerRow(
           title: entry.name,
-          subtitle:
-              entry.examples.isEmpty ? null : entry.examples.join(', '),
-          slug: entry.id,
-          selected: selected,
+          subtitle: entry.examples.isEmpty ? null : entry.examples.join(', '),
+          // Pictogram per EU-14-slug; onbekende slug → fallback-icoon.
+          leading: AllergenIcon(slug: entry.id, size: 20),
+          selected: _selectionKeys.contains(entry.id),
           onTap: () => _toggle(entry.id),
         ),
       );
@@ -176,43 +177,16 @@ class _AllergenPickerDialogState extends State<AllergenPickerDialog> {
               // expliciete melding in plaats van een lege lijst.
               Expanded(
                 child: _loading
-                    ? const Center(
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(vertical: 24),
-                          child: CircularProgressIndicator(),
-                        ),
-                      )
+                    ? const AppLoadingView()
                     : _loadError != null
-                    ? Center(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 16),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                _errorMessage(_loadError!),
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: theme.colorScheme.error,
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              FilledButton.tonal(
-                                onPressed: _load,
-                                child: const Text('Opnieuw proberen'),
-                              ),
-                            ],
-                          ),
-                        ),
+                    ? AppErrorRetry(
+                        message: _errorMessage(_loadError!),
+                        onRetry: _load,
                       )
                     : rows.isEmpty
-                    ? Center(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 16),
-                          child: Text(
-                            'Geen allergenen gevonden op "$query".',
-                            style: theme.textTheme.bodyMedium,
-                          ),
-                        ),
+                    ? AppEmptyState(
+                        icon: Icons.search_off,
+                        title: 'Geen allergenen gevonden op "$query".',
                       )
                     : ListView(children: rows),
               ),
@@ -245,31 +219,5 @@ class _AllergenPickerDialogState extends State<AllergenPickerDialog> {
     if (e is ApiException) return e.message;
     if (e is NetworkException) return e.message;
     return 'De allergenlijst kon niet geladen worden.';
-  }
-
-  /// Een kiesbare rij: pictogram links (EU-14-emoji of fallback), naam
-  /// (+ optionele voorbeeld-subtitle), selectietoestand rechts.
-  Widget _pickerRow(
-    BuildContext context, {
-    required String title,
-    String? subtitle,
-    required String slug,
-    required bool selected,
-    required VoidCallback onTap,
-  }) {
-    final theme = Theme.of(context);
-    return ListTile(
-      dense: true,
-      title: Text(title),
-      subtitle: subtitle == null ? null : Text(subtitle),
-      // Pictogram per EU-14-slug; onbekende slug → fallback-icoon.
-      leading: AllergenIcon(slug: slug, size: 20),
-      trailing: Icon(
-        selected ? Icons.check_circle : Icons.circle_outlined,
-        size: 20,
-        color: selected ? theme.colorScheme.primary : theme.colorScheme.outline,
-      ),
-      onTap: onTap,
-    );
   }
 }

@@ -19,7 +19,7 @@ import 'package:frontend/core/data/token_backend.dart';
 import 'package:frontend/core/data/token_store.dart';
 import 'package:frontend/features/auth/models/user.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
-import 'package:frontend/features/auth/widgets/app_avatar.dart';
+import 'package:frontend/core/widgets/app_avatar.dart';
 import 'package:frontend/features/files/services/file_service.dart';
 import 'package:frontend/features/settings/pages/profile_page.dart';
 import 'package:frontend/features/settings/services/allergen_master_service.dart';
@@ -940,7 +940,12 @@ void main() {
     await _openProfile(tester, calls);
 
     expect(find.text('15/03/1987'), findsOneWidget);
-    await tester.tap(find.widgetWithText(TextButton, 'Wissen'));
+    // "Wissen" = de close-suffixIcon in het Geboortedatum-veld
+    // (AppDateField — geen aparte knop meer op smal scherm).
+    final dateField = find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.labelText == 'Geboortedatum');
+    await tester.tap(
+        find.descendant(of: dateField, matching: find.byIcon(Icons.close)));
     await tester.pump();
     // Veld leeg (hint 'dd/mm/jjjj' zichtbaar).
     expect(find.text('15/03/1987'), findsNothing);
@@ -1005,12 +1010,12 @@ void main() {
     expect(find.text('Kies uit galerij'), findsOneWidget);
     expect(find.text('Maak een foto'), findsOneWidget);
     expect(find.text('Avatar wissen'), findsNothing);
-    // Enige calls = de ophalingen bij het openen van de pagina (allergen-
-    // en product-namen voor de chips); de dialoog zelf doet niets.
+    // Enige call = de allergen-masterlist bij het openen van de pagina;
+    // géén `avoidProducts` → géén catalogus-ophaling (bulk-lookup
+    /// skippt een lege lijst); de dialoog zelf doet niets.
     expect(
         calls.where((r) => r.url.path == '/recipes/allergens'), hasLength(1));
-    expect(
-        calls.where((r) => r.url.path == '/recipes/products'), hasLength(1));
+    expect(calls.where((r) => r.url.path == '/recipes/products'), isEmpty);
     expect(
         calls.where((r) =>
             r.url.path != '/recipes/allergens' &&
@@ -1084,12 +1089,12 @@ void main() {
     await tester.tap(find.widgetWithText(ListTile, 'Kies uit galerij'));
     await tester.pumpAndSettle();
 
-    // Enige calls = de ophalingen bij het openen van de pagina (allergen-
-    // en product-namen); de geannuleerde keuzeflow zelf doet géén calls.
+    // Enige call = de allergen-masterlist bij het openen van de pagina
+    /// (géén `avoidProducts` → géén catalogus-ophaling); de geannuleerde
+    // keuzeflow zelf doet géén calls.
     expect(
         calls.where((r) => r.url.path == '/recipes/allergens'), hasLength(1));
-    expect(
-        calls.where((r) => r.url.path == '/recipes/products'), hasLength(1));
+    expect(calls.where((r) => r.url.path == '/recipes/products'), isEmpty);
     expect(
         calls.where((r) =>
             r.url.path != '/recipes/allergens' &&

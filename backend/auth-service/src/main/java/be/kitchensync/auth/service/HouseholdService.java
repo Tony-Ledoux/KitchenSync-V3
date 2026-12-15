@@ -161,6 +161,7 @@ public class HouseholdService {
                 child.getName(),
                 child.getBirthDate(),
                 List.copyOf(AuthService.normalizeIdList(child.getAllergens())),
+                List.copyOf(AuthService.normalizeIdList(child.getAvoidProducts())),
                 child.getScheduleRef());
     }
 }

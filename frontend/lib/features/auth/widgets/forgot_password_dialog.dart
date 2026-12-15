@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
+import 'package:frontend/core/widgets/app_form_sheet.dart';
 import 'package:frontend/core/widgets/app_text_field.dart';
 
 import '../services/auth_service.dart';
@@ -173,87 +174,15 @@ class _ForgotPasswordDialogState extends State<ForgotPasswordDialog> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return AlertDialog(
-      title: const Text('Wachtwoord vergeten?'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (!_sent) ...[
-              Text(
-                'Geef het e-mailadres van je account. Als het adres bekend '
-                'is, sturen we een e-mail met een link, een QR-code én een '
-                '6-cijferige code om je wachtwoord te resetten.',
-                style: theme.textTheme.bodySmall,
-              ),
-              const SizedBox(height: 16),
-              AppTextField(
-                controller: _emailController,
-                label: 'E-mail',
-                icon: Icons.email_outlined,
-                hint: 'jouw@voorbeeld.be',
-                keyboardType: TextInputType.emailAddress,
-                autofillHints: const ['email'],
-                error: _error,
-                textInputAction: TextInputAction.done,
-                onSubmitted: (_) => _send(),
-              ),
-            ] else ...[
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.primaryContainer,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.mark_email_read,
-                        color: theme.colorScheme.onPrimaryContainer),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Check je inbox — als dit e-mailadres aan een account '
-                        'is gekoppeld, is er een e-mail gestuurd met een '
-                        'resetlink, een QR-code én een 6-cijferige code.',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                            color: theme.colorScheme.onPrimaryContainer),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              // Code-veld (v0.1.8): alleen cijfers, max 6 — via
-              // _filterCode, want AppTextField heeft geen inputFormatters.
-              TextField(
-                controller: _codeController,
-                keyboardType: TextInputType.number,
-                textInputAction: TextInputAction.done,
-                onChanged: (value) {
-                  final filtered = _filterCode(_codeController.text, value);
-                  if (filtered != null) {
-                    _codeController.text = filtered;
-                    _codeController.selection =
-                        TextSelection.collapsed(offset: filtered.length);
-                  }
-                  setState(() {
-                    _codeError = null;
-                  });
-                },
-                onSubmitted: (_) => _verifyCode(),
-                decoration: InputDecoration(
-                  labelText: '6-cijferige code uit de e-mail',
-                  helperText: _codeError == null ? 'bijv. 482913' : null,
-                  errorText: _codeError,
-                  prefixIcon: const Icon(Icons.pin_outlined),
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
+    // Bottom sheet (niet AlertDialog): met het open toetsenbord blijft
+    // [AppFormSheet] binnen het zichtbare venster, een dialog zou vastschuiven.
+    return AppFormSheet(
+      title: 'Wachtwoord vergeten?',
+      subtitle: !_sent
+          ? 'Geef het e-mailadres van je account. Als het adres bekend '
+              'is, sturen we een e-mail met een link, een QR-code én een '
+              '6-cijferige code om je wachtwoord te resetten.'
+          : null,
       actions: [
         if (!_sent)
           TextButton(
@@ -288,6 +217,76 @@ class _ForgotPasswordDialogState extends State<ForgotPasswordDialog> {
           ),
         ],
       ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (!_sent)
+            AppTextField(
+              controller: _emailController,
+              label: 'E-mail',
+              icon: Icons.email_outlined,
+              hint: 'jouw@voorbeeld.be',
+              keyboardType: TextInputType.emailAddress,
+              autofillHints: const ['email'],
+              error: _error,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => _send(),
+            )
+          else ...[
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.primaryContainer,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.mark_email_read,
+                      color: theme.colorScheme.onPrimaryContainer),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Check je inbox — als dit e-mailadres aan een account '
+                      'is gekoppeld, is er een e-mail gestuurd met een '
+                      'resetlink, een QR-code én een 6-cijferige code.',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                          color: theme.colorScheme.onPrimaryContainer),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            // Code-veld (v0.1.8): alleen cijfers, max 6 — via
+            // _filterCode, want AppTextField heeft geen inputFormatters.
+            TextField(
+              controller: _codeController,
+              keyboardType: TextInputType.number,
+              textInputAction: TextInputAction.done,
+              onChanged: (value) {
+                final filtered = _filterCode(_codeController.text, value);
+                if (filtered != null) {
+                  _codeController.text = filtered;
+                  _codeController.selection =
+                      TextSelection.collapsed(offset: filtered.length);
+                }
+                setState(() {
+                  _codeError = null;
+                });
+              },
+              onSubmitted: (_) => _verifyCode(),
+              decoration: InputDecoration(
+                labelText: '6-cijferige code uit de e-mail',
+                helperText: _codeError == null ? 'bijv. 482913' : null,
+                errorText: _codeError,
+                prefixIcon: const Icon(Icons.pin_outlined),
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

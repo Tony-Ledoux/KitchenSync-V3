@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
+import 'package:frontend/core/widgets/app_form_sheet.dart';
+import 'package:frontend/core/widgets/app_section_header.dart';
 import 'package:frontend/core/widgets/app_text_field.dart';
+import 'package:frontend/core/widgets/error_box.dart';
 import 'package:frontend/features/settings/models/storage_location.dart';
 import 'package:frontend/features/settings/services/storage_location_service.dart';
 
@@ -104,23 +107,35 @@ class _StorageLocationDialogState extends State<StorageLocationDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return AlertDialog(
-      title: Text(_isEdit
-          ? 'Opslaglocatie wijzigen'
-          : 'Opslaglocatie toevoegen'),
-      content: Column(
+    // Bottom sheet (niet AlertDialog): met het open toetsenbord blijft
+    // [AppFormSheet] binnen het zichtbare venster, een dialog zou vastschuiven.
+    return AppFormSheet(
+      title:
+          _isEdit ? 'Opslaglocatie wijzigen' : 'Opslaglocatie toevoegen',
+      subtitle: _isEdit
+          ? 'Naam, ruimte en type van "${widget.location!.name}" bijwerken.'
+          : 'Geef het toestel een naam en de ruimte waarin het staat. '
+              'Bijv. "koelkast" in "keuken".',
+      actions: [
+        TextButton(
+          onPressed: _working ? null : () => Navigator.of(context).pop(false),
+          child: const Text('Annuleren'),
+        ),
+        FilledButton.icon(
+          onPressed: _working ? null : _submit,
+          icon: _working
+              ? const SizedBox.square(
+                  dimension: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : Icon(_isEdit ? Icons.save_outlined : Icons.add),
+          label: Text(_isEdit ? 'Bewaren' : 'Toevoegen'),
+        ),
+      ],
+      child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            _isEdit
-                ? 'Naam, ruimte en type van "${widget.location!.name}" bijwerken.'
-                : 'Geef het toestel een naam en de ruimte waarin het staat. '
-                    'Bijv. "koelkast" in "keuken".',
-            style: theme.textTheme.bodySmall,
-          ),
-          const SizedBox(height: 16),
           AppTextField(
             controller: _name,
             label: 'Naam',
@@ -143,20 +158,7 @@ class _StorageLocationDialogState extends State<StorageLocationDialog> {
             },
           ),
           const SizedBox(height: 16),
-          Row(
-            children: [
-              Icon(Icons.category_outlined,
-                  size: 18, color: theme.colorScheme.primary),
-              const SizedBox(width: 8),
-              Text(
-                'Type',
-                style: theme.textTheme.titleSmall?.copyWith(
-                  color: theme.colorScheme.primary,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
+          AppSectionHeader(title: 'Type', icon: Icons.category_outlined),
           const SizedBox(height: 8),
           Wrap(
             spacing: 8,
@@ -177,38 +179,10 @@ class _StorageLocationDialogState extends State<StorageLocationDialog> {
           ),
           if (_formError != null) ...[
             const SizedBox(height: 8),
-            Row(
-              children: [
-                Icon(Icons.error_outline,
-                    size: 18, color: theme.colorScheme.error),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    _formError!,
-                    style: TextStyle(color: theme.colorScheme.error),
-                  ),
-                ),
-              ],
-            ),
+            ErrorBox(message: _formError!),
           ],
         ],
       ),
-      actions: [
-        TextButton(
-          onPressed: _working ? null : () => Navigator.of(context).pop(false),
-          child: const Text('Annuleren'),
-        ),
-        FilledButton.icon(
-          onPressed: _working ? null : _submit,
-          icon: _working
-              ? const SizedBox.square(
-                  dimension: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : Icon(_isEdit ? Icons.save_outlined : Icons.add),
-          label: Text(_isEdit ? 'Bewaren' : 'Toevoegen'),
-        ),
-      ],
     );
   }
 }

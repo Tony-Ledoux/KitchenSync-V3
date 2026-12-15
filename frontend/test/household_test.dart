@@ -16,6 +16,7 @@ import 'package:frontend/features/auth/services/auth_service.dart';
 import 'package:frontend/features/settings/pages/child_profiles_page.dart';
 import 'package:frontend/features/settings/pages/members_page.dart';
 import 'package:frontend/features/settings/pages/storage_locations_page.dart';
+import 'package:frontend/features/settings/widgets/invite_dialog.dart';
 
 /// Tests voor de huishoudensspecifieke pagina's (API.md §3, v0.1.1):
 /// kindprofielen en leden & uitnodigingen. Zelfde harness als
@@ -26,6 +27,20 @@ http.Response _json(int status, Object body) => http.Response(
       status,
       headers: {'content-type': 'application/json'},
     );
+
+/// Geldige 1×1-PNG — productfoto in de picker (`Image.memory` decodeert
+/// deze zonder echte server).
+const List<int> _kPhotoPng = <int>[
+  0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+  0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+  0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+  0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89,
+  0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54,
+  0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00, 0x05,
+  0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4,
+  0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44,
+  0xAE, 0x42, 0x60, 0x82,
+];
 
 User _me() => const User(
       id: 'u1',
@@ -140,30 +155,117 @@ void main() {
     await tester.pumpWidget(_app(ChildProfilesPage(auth: auth)));
     await tester.pumpAndSettle();
 
-    // Nieuw kind via de FAB + dialoog.
+    // Nieuw kind via de FAB + bottom-sheet-formulier (keyboard-aware,
+    // géén AlertDialog — Android-toetsenbord).
     await tester.tap(find.widgetWithText(FloatingActionButton, 'Kind toevoegen'));
     await tester.pumpAndSettle();
-    // Dialoog is open (eigen titel + Annuleren/Toevoegen-acties).
+    // Sheet is open (titel — ook de paginatitel — + Annuleren/Toevoegen).
+    expect(find.text('Kind toevoegen'), findsWidgets);
     expect(find.text('Annuleren'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, 'Toevoegen'), findsOneWidget);
 
-    // Naam invullen (eerste veld in de dialoog) en aanmaken.
+    // Naam invullen en aanmaken.
     await tester.enterText(
-      find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)).first,
+      find.widgetWithText(AppTextField, 'Naam'),
       'Piet',
     );
     await tester.tap(find.widgetWithText(FilledButton, 'Toevoegen'));
     await tester.pumpAndSettle();
 
-    // POST is verstuurd met naam + lege allergenenlijst (contract:
-    // `{name, birthDate?, allergens[]}`).
+    // POST is verstuurd met naam + lege allergenen- én
+    /// te-venijden-productenlijsten (contract:
+    // `{name, birthDate?, allergens[], avoidProducts[]}` — v0.1.22).
     final body = jsonDecode(postRequest!.body) as Map<String, dynamic>;
     expect(body['name'], 'Piet');
     expect(body['allergens'], isEmpty);
-    // De dialoog is gesloten en de lijst toont het nieuwe kind.
+    expect(body['avoidProducts'], isEmpty);
+    // De sheet is gesloten en de lijst toont het nieuwe kind.
     expect(find.text('Piet'), findsOneWidget);
     expect(find.text('Jan'), findsOneWidget);
     expect(find.text('Kind toegevoegd.'), findsOneWidget);
+  });
+
+  testWidgets('Kind-formulier: productpicker toont productfoto\'s',
+      (tester) async {
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (request.method == 'GET' && path == '/auth/households/h1/children') {
+        return _json(200, <Map<String, dynamic>>[
+          {
+            'childId': 'c1',
+            'name': 'Jan',
+            'birthDate': null,
+            'allergens': <String>[],
+            'avoidProducts': <String>[],
+            'scheduleRef': null,
+          },
+        ]);
+      }
+      if (request.method == 'GET' && path == '/recipes/allergens') {
+        return _json(200, <Map<String, dynamic>>[]);
+      }
+      if (request.method == 'GET' && path == '/recipes/products') {
+        // Eén product mét foto (ref → `GET /files/{…}`).
+        return _json(200, {
+          'content': [
+            {
+              'id': 'p-kaas',
+              'global': true,
+              'name': 'Kaas',
+              'category': 'zuivel',
+              'photoRef': 'files/global/kaas.jpg',
+            },
+            {
+              'id': 'p-rijst',
+              'global': true,
+              'name': 'Rijst',
+              'category': 'granen',
+              'photoRef': null,
+            },
+          ],
+          'totalElements': 2,
+          'totalPages': 1,
+          'page': 0,
+          'size': 25,
+        });
+      }
+      if (request.method == 'GET' && path == '/recipes/product-categories') {
+        return _json(200, <Map<String, dynamic>>[]);
+      }
+      if (request.method == 'GET' && path == '/files/global/kaas.jpg') {
+        // Geldige 1×1-PNG (zelfde truc als de avatar-tests).
+        return http.Response.bytes(_kPhotoPng, 200,
+            headers: {'content-type': 'image/png'});
+      }
+      return _json(404, {'code': 'NOT_FOUND', 'message': 'Niet gevonden.'});
+    });
+    final auth = _auth(client);
+
+    await tester.pumpWidget(_app(ChildProfilesPage(auth: auth)));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.widgetWithText(FloatingActionButton, 'Kind toevoegen'));
+    await tester.pumpAndSettle();
+    // De sheet-body is scrollbaar — de productknop kan onder de
+    // zichtbare rand staan (510 px sheet op het 600 px testoppervlak).
+    await tester.scrollUntilVisible(
+      find.widgetWithText(TextButton, 'Producten beheren'),
+      200,
+      scrollable: find.ancestor(
+        of: find.widgetWithText(TextButton, 'Producten beheren'),
+        matching: find.byType(Scrollable),
+      ).last,
+    );
+    await tester.tap(find.widgetWithText(TextButton, 'Producten beheren'));
+    await tester.pumpAndSettle();
+
+    // De picker is open en de rij met foto toont daadwerkelijk de
+    // afbeelding (via FileService.avatarBytes → Image.memory); de rij
+    // zonder foto toont het fallback-icoon.
+    expect(find.text('Te vermijden producten'), findsWidgets);
+    expect(find.text('Kaas'), findsOneWidget);
+    expect(find.byType(Image), findsOneWidget);
+    expect(find.byIcon(Icons.image_not_supported_outlined), findsOneWidget);
   });
 
   testWidgets('Kind verwijderen: bevestiging → DELETE → lijst verversd',
@@ -433,7 +535,7 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.enterText(
-      find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)).first,
+      find.descendant(of: find.byType(InviteDialog), matching: find.byType(TextField)).first,
       'marie@voorbeeld.be',
     );
     await tester.tap(find.widgetWithText(FilledButton, 'Uitnodigen'));

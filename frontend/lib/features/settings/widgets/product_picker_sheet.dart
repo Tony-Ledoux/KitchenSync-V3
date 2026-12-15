@@ -4,6 +4,10 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
+import 'package:frontend/core/widgets/app_empty_state.dart';
+import 'package:frontend/core/widgets/app_error_retry.dart';
+import 'package:frontend/core/widgets/app_loading_view.dart';
+import 'package:frontend/core/widgets/app_picker_row.dart';
 import 'package:frontend/core/widgets/app_text_field.dart';
 import 'package:frontend/features/settings/models/product.dart';
 import 'package:frontend/features/settings/services/product_catalog_service.dart';
@@ -350,75 +354,37 @@ class _ProductPickerSheetState extends State<ProductPickerSheet> {
 
   Widget _buildList(ThemeData theme) {
     if (_loadingFirst) {
-      return const Center(
-        child: Padding(
-          padding: EdgeInsets.symmetric(vertical: 24),
-          child: CircularProgressIndicator(),
-        ),
-      );
+      return const AppLoadingView();
     }
     if (_error != null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                _errorMessage(_error!),
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.error,
-                ),
-              ),
-              const SizedBox(height: 8),
-              FilledButton.tonal(
-                onPressed: () => _loadFirst(
-                  search: _search.text.trim(),
-                  categoryId: _categoryId,
-                ),
-                child: const Text('Opnieuw proberen'),
-              ),
-            ],
-          ),
+      return AppErrorRetry(
+        message: _errorMessage(_error!),
+        onRetry: () => _loadFirst(
+          search: _search.text.trim(),
+          categoryId: _categoryId,
         ),
       );
     }
     if (_products.isEmpty) {
       final query = _search.text.trim();
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 16),
-          child: Text(
-            query.isEmpty
-                ? 'Geen (globale) producten gevonden.'
-                : 'Geen producten gevonden op "$query".',
-            style: theme.textTheme.bodyMedium,
-          ),
-        ),
+      return AppEmptyState(
+        icon: Icons.search_off,
+        title: query.isEmpty
+            ? 'Geen (globale) producten gevonden.'
+            : 'Geen producten gevonden op "$query".',
       );
     }
 
     final rows = <Widget>[
       for (final p in _products)
-        ListTile(
-          dense: true,
-          title: Text(p.name),
-          subtitle: _categoryName(p.category) == null
-              ? null
-              : Text(_categoryName(p.category)!),
+        AppPickerRow(
+          title: p.name,
+          subtitle: _categoryName(p.category),
           leading: _ProductPhoto(
             ref: p.photoRef,
             loader: widget.photoLoader,
           ),
-          trailing: Icon(
-            _selectionKeys.contains(p.id)
-                ? Icons.check_circle
-                : Icons.circle_outlined,
-            size: 20,
-            color: _selectionKeys.contains(p.id)
-                ? theme.colorScheme.primary
-                : theme.colorScheme.outline,
-          ),
+          selected: _selectionKeys.contains(p.id),
           onTap: () => _toggle(p),
         ),
       if (_canLoadMore || _loadingMore)

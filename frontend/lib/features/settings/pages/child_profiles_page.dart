@@ -1,23 +1,32 @@
 import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
+import 'package:frontend/core/widgets/app_confirm_dialog.dart';
+import 'package:frontend/core/widgets/app_empty_state.dart';
+import 'package:frontend/core/widgets/app_error_retry.dart';
+import 'package:frontend/core/widgets/app_loading_view.dart';
 import 'package:frontend/core/widgets/app_snackbar.dart';
-import 'package:frontend/core/widgets/error_box.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
+import 'package:frontend/features/files/services/file_service.dart';
 import 'package:frontend/features/settings/models/child_profile.dart';
 import 'package:frontend/features/settings/services/allergen_master_service.dart';
 import 'package:frontend/features/settings/services/household_service.dart';
-import 'package:frontend/features/settings/widgets/allergen_icon.dart';
-import 'package:frontend/features/settings/widgets/child_form_dialog.dart';
+import 'package:frontend/features/settings/services/product_catalog_service.dart';
+import 'package:frontend/features/settings/widgets/child_profile_card.dart';
+import 'package:frontend/features/settings/widgets/child_profile_form_sheet.dart';
 
-/// Kindprofielen van het **actieve huishouden** (API.md §3, v0.1.1):
-/// `GET/POST/PATCH/DELETE /auth/households/{id}/children`.
+/// Kindprofielen van het **actieve huishouden** (API.md §3, v0.1.1 +
+/// v0.1.22): `GET/POST/PATCH/DELETE /auth/households/{id}/children`.
 ///
-/// - Lijst met naam, geboortedatum en allergenen (chips uit de
-///   masterlist, EU-14).
-/// - **Toevoegen/bewerken** via [ChildFormDialog] (naam + datum +
-///   allergenen).
-/// - **Verwijderen** met bevestigingsdialoog.
+/// - Lijst met naam, geboortedatum, allergenen (chips uit de masterlist,
+///   EU-14) en **te-venijden-producten** (chips uit de productcatalogus)
+///   — elk profiel in een [ChildProfileCard].
+/// - **Toevoegen/bewerken** via [ChildProfileFormSheet] (bottom sheet:
+///   naam + datum + allergenen + te-venijden-producten; Android-
+///   toetsenbord-proof).
+/// - **Verwijderen** met bevestigingsdialoog ([AppConfirmDialog]).
+/// - Lading-/fout-/leeg-states via de core-widgets [AppLoadingView],
+///   [AppErrorRetry] en [AppEmptyState].
 ///
 /// De pagina werkt alleen met het actieve huishouden
 /// (`SessionState.currentHousehold`) — de tenant-context komt uit de
@@ -37,6 +46,9 @@ class _ChildProfilesPageState extends State<ChildProfilesPage> {
       HouseholdService(widget.auth.api);
   late final AllergenMasterService _allergenService =
       AllergenMasterService(widget.auth.api);
+  late final ProductCatalogService _products =
+      ProductCatalogService(widget.auth.api);
+  late final FileService _files = FileService(widget.auth.api);
 
   List<ChildProfile> _children = const [];
   bool _loading = true;
@@ -45,6 +57,10 @@ class _ChildProfilesPageState extends State<ChildProfilesPage> {
   /// Chip-namen (`id` → `name` uit de masterlist); onbekende ids tonen
   /// de slug zelf (zelfde fallback als de profielpagina).
   Map<String, String> _allergenNames = const {};
+
+  /// Chip-namen van de te-venijden-producten (`id` → `name` uit de
+  /// catalogus, v0.1.22); onbekende ids tonen de id zelf.
+  Map<String, String> _avoidNames = const {};
 
   /// Het huishouden van de pagina (actief huishouden uit de sessie).
   String get _householdId =>
@@ -58,6 +74,26 @@ class _ChildProfilesPageState extends State<ChildProfilesPage> {
     super.initState();
     _load();
     _loadAllergenNames();
+  }
+
+  /// Chip-namen van alle te-venijden-producten van de geladen kinderen
+  /// (v0.1.22) via de **deelbare** bulk-lookup (zie
+  /// [ProductCatalogService.namesFor]). Best-effort: bij een laadfout
+  /// tonen de chips de id zelf.
+  Future<void> _loadAvoidNames() async {
+    final ids = <String>{
+      for (final c in _children) ...c.avoidProducts,
+    };
+    if (ids.isEmpty) return;
+    try {
+      final names = await _products.namesFor(ids);
+      if (!mounted) return;
+      setState(() {
+        _avoidNames = names;
+      });
+    } catch (_) {
+      // negeren: fallback = de id.
+    }
   }
 
   /// Masterlist laden voor de **chip-namen** (id → menselijke naam).
@@ -87,6 +123,7 @@ class _ChildProfilesPageState extends State<ChildProfilesPage> {
         _children = list;
         _loading = false;
       });
+      _loadAvoidNames();
       return true;
     } catch (e) {
       if (!mounted) return false;
@@ -107,11 +144,15 @@ class _ChildProfilesPageState extends State<ChildProfilesPage> {
   // ── Acties ───────────────────────────────────────────────────────────
 
   Future<void> _openCreate() async {
-    final ok = await showDialog<bool>(
+    final ok = await showModalBottomSheet<bool>(
       context: context,
-      builder: (dialogContext) => ChildFormDialog(
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (dialogContext) => ChildProfileFormSheet(
         service: _households,
         allergens: _allergenService,
+        products: _products,
+        files: _files,
         householdId: _householdId,
       ),
     );
@@ -122,11 +163,15 @@ class _ChildProfilesPageState extends State<ChildProfilesPage> {
   }
 
   Future<void> _openEdit(ChildProfile child) async {
-    final ok = await showDialog<bool>(
+    final ok = await showModalBottomSheet<bool>(
       context: context,
-      builder: (dialogContext) => ChildFormDialog(
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (dialogContext) => ChildProfileFormSheet(
         service: _households,
         allergens: _allergenService,
+        products: _products,
+        files: _files,
         householdId: _householdId,
         child: child,
       ),
@@ -137,33 +182,18 @@ class _ChildProfilesPageState extends State<ChildProfilesPage> {
     }
   }
 
-  void _confirmDelete(ChildProfile child) {
-    showDialog<void>(
-      context: context,
-      builder: (dialogCtx) => AlertDialog(
-        title: const Text('Kind verwijderen?'),
-        content: Text(
+  /// Bevestigingsdialoog vóór de destructieve `DELETE /auth/households/{id}/children/{childId}`.
+  Future<void> _confirmDelete(ChildProfile child) async {
+    final confirmed = await AppConfirmDialog.show(
+      context,
+      title: 'Kind verwijderen?',
+      message:
           '"${child.name}" wordt uit "$_householdName" verwijderd. '
           'Dit kan niet ongedaan worden gemaakt.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(),
-            child: const Text('Annuleren'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(dialogCtx).colorScheme.error,
-            ),
-            onPressed: () {
-              Navigator.of(dialogCtx).pop();
-              _deleteChild(child);
-            },
-            child: const Text('Verwijderen'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Verwijderen',
+      danger: true,
     );
+    if (confirmed) _deleteChild(child);
   }
 
   Future<void> _deleteChild(ChildProfile child) async {
@@ -183,150 +213,41 @@ class _ChildProfilesPageState extends State<ChildProfilesPage> {
     }
   }
 
-  /// `YYYY-MM-DD` (API) → `dd/mm/jjjj` (toon); onherkenbaar = ongewijzigd.
-  String _formatBirthDate(String iso) {
-    final parts = iso.split('-');
-    if (parts.length != 3) return iso;
-    return '${parts[2]}/${parts[1]}/${parts[0]}';
-  }
-
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Kindprofielen')),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const AppLoadingView()
           : _loadError != null
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        ErrorBox(message: _message(_loadError!)),
-                        const SizedBox(height: 12),
-                        FilledButton.tonal(
-                          onPressed: _load,
-                          child: const Text('Opnieuw proberen'),
-                        ),
-                      ],
-                    ),
-                  ),
+              ? AppErrorRetry(
+                  message: _message(_loadError!),
+                  onRetry: _load,
                 )
               : _children.isEmpty
-                  ? Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.child_care_outlined,
-                                size: 48, color: theme.colorScheme.outline),
-                            const SizedBox(height: 12),
-                            Text(
-                              'Nog geen kindprofielen.',
-                              style: theme.textTheme.titleSmall,
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Een kindprofiel is een profiel zonder account — '
-                              'voor aanwezigheid en allergenen.',
-                              textAlign: TextAlign.center,
-                              style: theme.textTheme.bodySmall
-                                  ?.copyWith(color: theme.colorScheme.outline),
-                            ),
-                          ],
-                        ),
-                      ),
+                  ? const AppEmptyState(
+                      icon: Icons.child_care_outlined,
+                      title: 'Nog geen kindprofielen.',
+                      subtitle:
+                          'Een kindprofiel is een profiel zonder account — '
+                          'voor aanwezigheid en allergenen.',
                     )
                   : ListView.separated(
                       padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
                       itemCount: _children.length,
                       separatorBuilder: (_, _) => const SizedBox(height: 12),
-                      itemBuilder: (context, index) =>
-                          _childCard(context, _children[index]),
+                      itemBuilder: (context, index) => ChildProfileCard(
+                        child: _children[index],
+                        allergenNames: _allergenNames,
+                        avoidProductNames: _avoidNames,
+                        onEdit: () => _openEdit(_children[index]),
+                        onDelete: () => _confirmDelete(_children[index]),
+                      ),
                     ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _openCreate,
         icon: const Icon(Icons.child_care_outlined),
         label: const Text('Kind toevoegen'),
-      ),
-    );
-  }
-
-  Widget _childCard(BuildContext context, ChildProfile child) {
-    final theme = Theme.of(context);
-    return Card(
-      elevation: 0,
-      color: theme.colorScheme.surfaceContainerLow,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                CircleAvatar(
-                  radius: 16,
-                  backgroundColor: theme.colorScheme.primaryContainer,
-                  child: Text(
-                    child.name.isNotEmpty
-                        ? child.name[0].toUpperCase()
-                        : '?',
-                    style: TextStyle(
-                      color: theme.colorScheme.onPrimaryContainer,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(child.name,
-                          style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w600)),
-                      if (child.birthDate != null)
-                        Text(
-                          'Geb. ${_formatBirthDate(child.birthDate!)}',
-                          style: theme.textTheme.bodySmall,
-                        ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Bewerken',
-                  icon: const Icon(Icons.edit_outlined, size: 20),
-                  onPressed: () => _openEdit(child),
-                ),
-                IconButton(
-                  tooltip: 'Verwijderen',
-                  icon: const Icon(Icons.delete_outline, size: 20),
-                  color: theme.colorScheme.error,
-                  onPressed: () => _confirmDelete(child),
-                ),
-              ],
-            ),
-            if (child.allergens.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final id in child.allergens)
-                    Chip(
-                      label: Text(_allergenNames[id] ?? id),
-                      avatar: AllergenIcon(slug: id),
-                    ),
-                ],
-              ),
-            ],
-          ],
-        ),
       ),
     );
   }

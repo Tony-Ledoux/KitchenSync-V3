@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_config.dart';
+import 'package:frontend/core/widgets/app_form_sheet.dart';
 import 'package:frontend/core/widgets/app_text_field.dart';
 
 /// Dialog om de gateway-URL te wijzigen: veld, live-validatie,
@@ -33,32 +34,14 @@ class _UrlDialogState extends State<UrlDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return AlertDialog(
-      title: const Text('Server-URL (gateway)'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            'Alle requests gaan via deze gateway. Lokaal default: '
-            '${ApiConfig.defaultBaseUrl}',
-            style: theme.textTheme.bodySmall,
-          ),
-          const SizedBox(height: 16),
-          AppTextField(
-            controller: _controller,
-            label: 'Gateway-URL',
-            icon: Icons.link,
-            keyboardType: TextInputType.url,
-            helper: 'Bijv. http://192.168.1.50:8080 of de tunnel-URL',
-            error: _error,
-            onChanged: (value) {
-              if (_error != null) setState(() => _error = _validate(value));
-            },
-          ),
-        ],
-      ),
+    // Bottom sheet in plaats van AlertDialog (Android): met het open
+    // toetsenbord blijft [AppFormSheet] binnen het zichtbare venster,
+    // een dialog zou vastschuiven.
+    return AppFormSheet(
+      title: 'Server-URL (gateway)',
+      subtitle:
+          'Alle requests gaan via deze gateway. Lokaal default: '
+          '${ApiConfig.defaultBaseUrl}',
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(false),
@@ -77,6 +60,23 @@ class _UrlDialogState extends State<UrlDialog> {
           child: const Text('Opslaan'),
         ),
       ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AppTextField(
+            controller: _controller,
+            label: 'Gateway-URL',
+            icon: Icons.link,
+            keyboardType: TextInputType.url,
+            helper: 'Bijv. http://192.168.1.50:8080 of de tunnel-URL',
+            error: _error,
+            onChanged: (value) {
+              if (_error != null) setState(() => _error = _validate(value));
+            },
+          ),
+        ],
+      ),
     );
   }
 }

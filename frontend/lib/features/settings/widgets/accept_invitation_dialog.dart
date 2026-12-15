@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
+import 'package:frontend/core/widgets/app_form_sheet.dart';
 import 'package:frontend/core/widgets/app_text_field.dart';
+import 'package:frontend/core/widgets/error_box.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
 
 /// "Ik heb een uitnodiging" (API.md §3, v0.1.17) — acceptatie via
@@ -134,68 +136,14 @@ class _AcceptInvitationDialogState extends State<AcceptInvitationDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Ik heb een uitnodiging'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              'Vul het e-mailadres waar de uitnodiging naar is gestuurd en '
-              'de 6-cijferige code uit die e-mail in. Je wordt als lid aan '
-              'dat huishouden toegevoegd — met je ingelogde account.',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-            const SizedBox(height: 16),
-            AppTextField(
-              controller: _emailController,
-              label: 'E-mailadres uit de uitnodiging',
-              icon: Icons.email_outlined,
-              hint: 'jouw@voorbeeld.be',
-              keyboardType: TextInputType.emailAddress,
-              autofillHints: const ['email'],
-              error: _emailError,
-              textInputAction: TextInputAction.next,
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _codeController,
-              keyboardType: TextInputType.number,
-              textInputAction: TextInputAction.done,
-              onChanged: (value) {
-                final filtered = _filterCode(_codeController.text, value);
-                if (filtered != null) {
-                  _codeController.text = filtered;
-                  _codeController.selection =
-                      TextSelection.collapsed(offset: filtered.length);
-                }
-                setState(() {
-                  _codeError = null;
-                });
-              },
-              onSubmitted: (_) => _accept(),
-              decoration: InputDecoration(
-                labelText: '6-cijferige code uit de e-mail',
-                helperText: _codeError == null ? 'bijv. 482913' : null,
-                errorText: _codeError,
-                prefixIcon: const Icon(Icons.pin_outlined),
-                border: OutlineInputBorder(),
-              ),
-            ),
-            if (_formError != null) ...[
-              const SizedBox(height: 16),
-              Text(
-                _formError!,
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.error,
-                  fontSize: 13,
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
+    // Bottom sheet (niet AlertDialog): met het open toetsenbord blijft
+    // [AppFormSheet] binnen het zichtbare venster, een dialog zou vastschuiven.
+    return AppFormSheet(
+      title: 'Ik heb een uitnodiging',
+      subtitle:
+          'Vul het e-mailadres waar de uitnodiging naar is gestuurd en '
+          'de 6-cijferige code uit die e-mail in. Je wordt als lid aan '
+          'dat huishouden toegevoegd — met je ingelogde account.',
       actions: [
         TextButton(
           onPressed: _accepting ? null : _close,
@@ -212,6 +160,51 @@ class _AcceptInvitationDialogState extends State<AcceptInvitationDialog> {
           label: Text(_accepting ? 'Accepteren…' : 'Uitnodiging accepteren'),
         ),
       ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AppTextField(
+            controller: _emailController,
+            label: 'E-mailadres uit de uitnodiging',
+            icon: Icons.email_outlined,
+            hint: 'jouw@voorbeeld.be',
+            keyboardType: TextInputType.emailAddress,
+            autofillHints: const ['email'],
+            error: _emailError,
+            textInputAction: TextInputAction.next,
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _codeController,
+            keyboardType: TextInputType.number,
+            textInputAction: TextInputAction.done,
+            onChanged: (value) {
+              final filtered = _filterCode(_codeController.text, value);
+              if (filtered != null) {
+                _codeController.text = filtered;
+                _codeController.selection =
+                    TextSelection.collapsed(offset: filtered.length);
+              }
+              setState(() {
+                _codeError = null;
+              });
+            },
+            onSubmitted: (_) => _accept(),
+            decoration: InputDecoration(
+              labelText: '6-cijferige code uit de e-mail',
+              helperText: _codeError == null ? 'bijv. 482913' : null,
+              errorText: _codeError,
+              prefixIcon: const Icon(Icons.pin_outlined),
+              border: OutlineInputBorder(),
+            ),
+          ),
+          if (_formError != null) ...[
+            const SizedBox(height: 16),
+            ErrorBox(message: _formError!),
+          ],
+        ],
+      ),
     );
   }
 }

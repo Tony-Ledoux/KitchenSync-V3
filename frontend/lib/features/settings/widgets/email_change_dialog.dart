@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
+import 'package:frontend/core/widgets/app_form_sheet.dart';
 import 'package:frontend/core/widgets/app_text_field.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
 
@@ -33,10 +34,15 @@ class EmailChangeDialog extends StatefulWidget {
   final String currentEmail;
 
   /// `true` als de wijziging is bevestigd, anders `null`.
+  ///
+  /// Bottom sheet (niet AlertDialog): met het open toetsenbord blijft de
+  /// sheet binnen het zichtbare venster, een dialog zou vastschuiven.
   static Future<bool?> show(BuildContext context, AuthService auth,
           String currentEmail) =>
-      showDialog<bool>(
+      showModalBottomSheet<bool>(
         context: context,
+        showDragHandle: true,
+        isScrollControlled: true,
         builder: (_) => EmailChangeDialog(
           auth: auth,
           currentEmail: currentEmail,
@@ -160,68 +166,16 @@ class _EmailChangeDialogState extends State<EmailChangeDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return AlertDialog(
-      title: Text(
-        _step == 0
-            ? 'E-mailadres wijzigen'
-            : 'Verificatie-code invoeren',
-      ),
-      content: SizedBox(
-        width: 400,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (_step == 0) ...[
-              Text(
-                'Jouw account staat nu op ${widget.currentEmail}. '
-                'Voer het nieuwe adres in — je krijgt daar een e-mail met '
-                'een code en een link om de wijziging te bevestigen.',
-                style: theme.textTheme.bodyMedium
-                    ?.copyWith(color: theme.colorScheme.outline),
-              ),
-              const SizedBox(height: 12),
-              AppTextField(
-                controller: _newEmailCtrl,
-                label: 'Nieuw e-mailadres',
-                icon: Icons.alternate_email,
-                keyboardType: TextInputType.emailAddress,
-                textInputAction: TextInputAction.done,
-                error: _error,
-                onSubmitted: (_) => _request(),
-              ),
-            ] else ...[
-              if (_requestMessage != null) ...[
-                Text(_requestMessage!,
-                    style: theme.textTheme.bodyMedium
-                        ?.copyWith(color: theme.colorScheme.outline)),
-                const SizedBox(height: 12),
-              ],
-              AppTextField(
-                controller: _codeCtrl,
-                label: '6-cijferige code',
-                icon: Icons.pin,
-                keyboardType: TextInputType.number,
-                textInputAction: TextInputAction.done,
-                error: _error,
-                helper: 'De code uit de e-mail op ${_newEmailCtrl.text.trim()}.',
-                onSubmitted: (_) => _verifyAndConfirm(),
-              ),
-            ],
-            if (_step == 1) ...[
-              const SizedBox(height: 4),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton(
-                  onPressed: _busy ? null : _backToAddress,
-                  child: const Text('Ander adres / opnieuw versturen'),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
+    // Bottom sheet (niet AlertDialog): met het open toetsenbord blijft
+    // [AppFormSheet] binnen het zichtbare venster, een dialog zou vastschuiven.
+    return AppFormSheet(
+      title:
+          _step == 0 ? 'E-mailadres wijzigen' : 'Verificatie-code invoeren',
+      subtitle: _step == 0
+          ? 'Jouw account staat nu op ${widget.currentEmail}. '
+              'Voer het nieuwe adres in — je krijgt daar een e-mail met '
+              'een code en een link om de wijziging te bevestigen.'
+          : _requestMessage,
       actions: [
         TextButton(
           onPressed: _busy ? null : () => Navigator.of(context).pop(),
@@ -247,6 +201,43 @@ class _EmailChangeDialogState extends State<EmailChangeDialog> {
                     : const Text('Verifiëren en wijzigen'),
               ),
       ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_step == 0)
+            AppTextField(
+              controller: _newEmailCtrl,
+              label: 'Nieuw e-mailadres',
+              icon: Icons.alternate_email,
+              keyboardType: TextInputType.emailAddress,
+              textInputAction: TextInputAction.done,
+              error: _error,
+              onSubmitted: (_) => _request(),
+            )
+          else
+            AppTextField(
+              controller: _codeCtrl,
+              label: '6-cijferige code',
+              icon: Icons.pin,
+              keyboardType: TextInputType.number,
+              textInputAction: TextInputAction.done,
+              error: _error,
+              helper: 'De code uit de e-mail op ${_newEmailCtrl.text.trim()}.',
+              onSubmitted: (_) => _verifyAndConfirm(),
+            ),
+          if (_step == 1) ...[
+            const SizedBox(height: 4),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: _busy ? null : _backToAddress,
+                child: const Text('Ander adres / opnieuw versturen'),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

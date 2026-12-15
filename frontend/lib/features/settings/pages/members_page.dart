@@ -1,16 +1,21 @@
 import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
+import 'package:frontend/core/widgets/app_card.dart';
+import 'package:frontend/core/widgets/app_confirm_dialog.dart';
+import 'package:frontend/core/widgets/app_error_retry.dart';
+import 'package:frontend/core/widgets/app_loading_view.dart';
+import 'package:frontend/core/widgets/app_section_header.dart';
 import 'package:frontend/core/widgets/app_snackbar.dart';
-import 'package:frontend/core/widgets/error_box.dart';
 import 'package:frontend/features/auth/models/user.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
 import 'package:frontend/features/settings/models/invitation.dart';
 import 'package:frontend/features/settings/models/member.dart';
 import 'package:frontend/features/settings/services/allergen_master_service.dart';
 import 'package:frontend/features/settings/services/household_service.dart';
-import 'package:frontend/features/settings/widgets/allergen_icon.dart';
+import 'package:frontend/features/settings/widgets/invitation_card.dart';
 import 'package:frontend/features/settings/widgets/invite_dialog.dart';
+import 'package:frontend/features/settings/widgets/member_card.dart';
 
 /// Leden & uitnodigingen van het **actieve huishouden** (API.md §3, v0.1.1):
 /// `GET /auth/households/{id}/members`, `…/invitations` en de
@@ -21,6 +26,9 @@ import 'package:frontend/features/settings/widgets/invite_dialog.dart';
 ///   verwijderen ("uit huis stappen");
 /// - **OWNER** mag ook: een ander lid verwijderen en de eigendom overdragen
 ///   (daarna is het de nieuwe eigenaar die dit doet).
+///
+/// De weergave van de lijsten zit in [MemberCard]/[InvitationCard]; de
+/// pagina beziet het laden, de rol-bepaling en alle acties.
 class MembersPage extends StatefulWidget {
   const MembersPage({super.key, required this.auth});
 
@@ -112,8 +120,12 @@ class _MembersPageState extends State<MembersPage> {
   /// `POST …/invitations` (API.md §3): dialoog → server stuurt e-mail
   /// (TTL 72 h); na succes verversen we de uitnodigingenlijst.
   Future<void> _invite() async {
-    final ok = await showDialog<bool>(
+    // Bottom sheet (niet AlertDialog): met het open toetsenbord blijft de
+    // sheet binnen het zichtbare venster, een dialog zou vastschuiven.
+    final ok = await showModalBottomSheet<bool>(
       context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
       builder: (dialogContext) => InviteDialog(
         service: _households,
         householdId: _householdId,
@@ -146,33 +158,18 @@ class _MembersPageState extends State<MembersPage> {
 
   /// `POST …/transfer-owner` (API.md §3, OWNER): eigendom overdragen aan
   /// [member]; de roeper zelf wordt daarna MEMBER.
-  void _confirmTransfer(Member member) {
-    final dialogContext = context;
-    showDialog<void>(
-      context: dialogContext,
-      builder: (dialogCtx) => AlertDialog(
-        title: const Text('Eigenaar worden?'),
-        content: Text(
+  Future<void> _confirmTransfer(Member member) async {
+    final confirmed = await AppConfirmDialog.show(
+      context,
+      title: 'Eigenaar worden?',
+      message:
           'De eigendom van dit huishouden gaat over op '
           '"${member.displayName}". Jij wordt dan een gewone lid.'
           ' De eigenaar kan dit niet ongedaan maken — wel kun jij '
           'de overdracht later zelf terugdraaien.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(),
-            child: const Text('Annuleren'),
-          ),
-          FilledButton(
-            onPressed: () {
-              Navigator.of(dialogCtx).pop();
-              _transferOwner(member);
-            },
-            child: const Text('Overdragen'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Overdragen',
     );
+    if (confirmed) _transferOwner(member);
   }
 
   Future<void> _transferOwner(Member member) async {
@@ -204,36 +201,20 @@ class _MembersPageState extends State<MembersPage> {
 
   /// `DELETE …/members/{userId}` (API.md §3): lid verwijderen of
   /// (als het **zichzelf** is) uit het huishouden stappen.
-  void _confirmRemove(Member member) {
+  Future<void> _confirmRemove(Member member) async {
     final isSelf = member.userId == _myId;
-    final dialogContext = context;
-    showDialog<void>(
-      context: dialogContext,
-      builder: (dialogCtx) => AlertDialog(
-        title: Text(isSelf ? 'Uit huis stappen?' : 'Lid verwijderen?'),
-        content: Text(isSelf
-            ? 'Je wordt uit dit huishouden verwijderd en je '
-                'refresh-sessie voor dit huishouden wordt ingetrokken.'
-            : '"${member.displayName}" wordt uit dit huishouden '
-                'verwijderd en die refresh-sessie wordt ingetrokken.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(),
-            child: const Text('Annuleren'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(dialogCtx).colorScheme.error,
-            ),
-            onPressed: () {
-              Navigator.of(dialogCtx).pop();
-              _removeMember(member);
-            },
-            child: Text(isSelf ? 'Uit huis stappen' : 'Verwijderen'),
-          ),
-        ],
-      ),
+    final confirmed = await AppConfirmDialog.show(
+      context,
+      title: isSelf ? 'Uit huis stappen?' : 'Lid verwijderen?',
+      message: isSelf
+          ? 'Je wordt uit dit huishouden verwijderd en je '
+              'refresh-sessie voor dit huishouden wordt ingetrokken.'
+          : '"${member.displayName}" wordt uit dit huishouden '
+              'verwijderd en die refresh-sessie wordt ingetrokken.',
+      confirmLabel: isSelf ? 'Uit huis stappen' : 'Verwijderen',
+      danger: true,
     );
+    if (confirmed) _removeMember(member);
   }
 
   Future<void> _removeMember(Member member) async {
@@ -284,74 +265,73 @@ class _MembersPageState extends State<MembersPage> {
     return Scaffold(
       appBar: AppBar(title: const Text('Leden & uitnodigingen')),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const AppLoadingView()
           : _loadError != null
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        ErrorBox(message: _message(_loadError!)),
-                        const SizedBox(height: 12),
-                        FilledButton.tonal(
-                          onPressed: _load,
-                          child: const Text('Opnieuw proberen'),
-                        ),
-                      ],
-                    ),
-                  ),
+              ? AppErrorRetry(
+                  message: _message(_loadError!),
+                  onRetry: _load,
                 )
               : RefreshIndicator(
                   onRefresh: _load,
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
                     children: [
-                      Text('Leden (${_members.length})',
-                          style: theme.textTheme.titleSmall
-                              ?.copyWith(fontWeight: FontWeight.w600)),
+                      AppSectionHeader(
+                        title: 'Leden (${_members.length})',
+                        icon: Icons.people_outline,
+                      ),
                       const SizedBox(height: 8),
                       for (final m in _members)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 8),
-                          child: _memberCard(context, m),
+                          child: MemberCard(
+                            member: m,
+                            isSelf: m.userId == _myId,
+                            canRemove:
+                                m.userId == _myId ||
+                                (_isOwner && m.role != HouseholdRole.owner),
+                            canMakeOwner:
+                                _isOwner &&
+                                m.role == HouseholdRole.member &&
+                                m.userId != _myId,
+                            allergenNames: _allergenNames,
+                            onRemove: () => _confirmRemove(m),
+                            onMakeOwner: () => _confirmTransfer(m),
+                          ),
                         ),
                       const SizedBox(height: 16),
-                      Text('Openstaande uitnodigingen (${_invitations.length})',
-                          style: theme.textTheme.titleSmall
-                              ?.copyWith(fontWeight: FontWeight.w600)),
+                      AppSectionHeader(
+                        title: 'Openstaande uitnodigingen (${_invitations.length})',
+                        icon: Icons.mark_email_unread_outlined,
+                      ),
                       const SizedBox(height: 8),
                       if (_invitations.isEmpty)
-                        Card(
-                          elevation: 0,
-                          color: theme.colorScheme.surfaceContainerLow,
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16)),
-                          child: Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: Row(
-                              children: [
-                                Icon(Icons.mark_email_unread_outlined,
-                                    size: 28,
-                                    color: theme.colorScheme.outline),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Text(
-                                    'Nog geen openstaande uitnodigingen.',
-                                    style: theme.textTheme.bodySmall
-                                        ?.copyWith(
-                                            color: theme.colorScheme.outline),
-                                  ),
+                        AppCard(
+                          padding: const EdgeInsets.all(16),
+                          child: Row(
+                            children: [
+                              Icon(Icons.mark_email_unread_outlined,
+                                  size: 28, color: theme.colorScheme.outline),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  'Nog geen openstaande uitnodigingen.',
+                                  style: theme.textTheme.bodySmall
+                                      ?.copyWith(
+                                          color: theme.colorScheme.outline),
                                 ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
                         )
                       else
                         for (final inv in _invitations)
                           Padding(
                             padding: const EdgeInsets.only(bottom: 8),
-                            child: _invitationCard(context, inv),
+                            child: InvitationCard(
+                              invitation: inv,
+                              onRevoke: () => _revokeInvitation(inv),
+                            ),
                           ),
                     ],
                   ),
@@ -362,179 +342,5 @@ class _MembersPageState extends State<MembersPage> {
         label: const Text('Uitnodigen'),
       ),
     );
-  }
-
-  Widget _memberCard(BuildContext context, Member member) {
-    final theme = Theme.of(context);
-    final isSelf = member.userId == _myId;
-    // De eigenaar kan níét verwijderd worden (server: 409) — toon dan
-    // géén knop; alle anderen mag de OWNER verwijderen, en iedereen
-    // mag zichzelf verwijderen (API.md §3).
-    final removable = isSelf || (_isOwner && member.role != HouseholdRole.owner);
-
-    return Card(
-      elevation: 0,
-      color: theme.colorScheme.surfaceContainerLow,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                CircleAvatar(
-                  radius: 16,
-                  backgroundColor: theme.colorScheme.primaryContainer,
-                  child: Text(
-                    member.displayName.isNotEmpty
-                        ? member.displayName[0].toUpperCase()
-                        : '?',
-                    style: TextStyle(
-                      color: theme.colorScheme.onPrimaryContainer,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        member.displayName,
-                        style: theme.textTheme.titleSmall
-                            ?.copyWith(fontWeight: FontWeight.w600),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      if (member.name != null &&
-                          member.name!.trim() != member.email)
-                        Text(
-                          member.email,
-                          style: theme.textTheme.bodySmall,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                    ],
-                  ),
-                ),
-                _roleBadge(theme, member.role, isSelf),
-                if (removable)
-                  IconButton(
-                    tooltip: isSelf ? 'Uit huis stappen' : 'Verwijderen',
-                    icon: const Icon(Icons.person_remove, size: 20),
-                    color: theme.colorScheme.error,
-                    onPressed: () => _confirmRemove(member),
-                  ),
-                if (_isOwner &&
-                    member.role == HouseholdRole.member &&
-                    !isSelf)
-                  IconButton(
-                    tooltip: 'Eigenaar maken',
-                    icon: const Icon(Icons.gpp_bad, size: 20),
-                    onPressed: () => _confirmTransfer(member),
-                  ),
-              ],
-            ),
-            if (member.allergens.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final id in member.allergens)
-                    Chip(
-                      visualDensity: VisualDensity.compact,
-                      label: Text(_allergenNames[id] ?? id),
-                      avatar: AllergenIcon(slug: id, size: 14),
-                    ),
-                ],
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _roleBadge(ThemeData theme, HouseholdRole role, bool isSelf) {
-    final isOwner = role == HouseholdRole.owner;
-    return Padding(
-      padding: const EdgeInsets.only(left: 8),
-      child: Chip(
-        visualDensity: VisualDensity.compact,
-        backgroundColor: isOwner
-            ? theme.colorScheme.secondaryContainer
-            : theme.colorScheme.surfaceContainerHighest,
-        label: Text(isSelf ? 'Jij · ${role.label}' : role.label,
-            style: TextStyle(
-              color: isOwner
-                  ? theme.colorScheme.onSecondaryContainer
-                  : theme.colorScheme.onSurfaceVariant,
-              fontSize: 12,
-            )),
-        avatar: isOwner
-            ? Icon(Icons.gpp_bad,
-                size: 14, color: theme.colorScheme.onSecondaryContainer)
-            : null,
-      ),
-    );
-  }
-
-  Widget _invitationCard(BuildContext context, Invitation invitation) {
-    final theme = Theme.of(context);
-    return Card(
-      elevation: 0,
-      color: theme.colorScheme.surfaceContainerLow,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          children: [
-            Icon(Icons.mark_email_read_outlined,
-                color: theme.colorScheme.outline),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    invitation.email,
-                    style: theme.textTheme.titleSmall
-                        ?.copyWith(fontWeight: FontWeight.w600),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  if (invitation.expiresAt != null)
-                    Text(
-                      'verloopt ${_formatDate(invitation.expiresAt!)}',
-                      style: theme.textTheme.bodySmall
-                          ?.copyWith(color: theme.colorScheme.outline),
-                    ),
-                ],
-              ),
-            ),
-            IconButton(
-              tooltip: 'Intrekken',
-              icon: const Icon(Icons.block, size: 20),
-              color: theme.colorScheme.error,
-              onPressed: () => _revokeInvitation(invitation),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// ISO-timestamp (`2026-12-13T10:00:00Z`) → `dd/mm/jjjj`;
-  /// onherkenbaar = ongewijzigd tonen.
-  String _formatDate(String iso) {
-    final date = DateTime.tryParse(iso);
-    if (date == null) return iso;
-    return '${date.day.toString().padLeft(2, '0')}/'
-        '${date.month.toString().padLeft(2, '0')}/${date.year}';
   }
 }

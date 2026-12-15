@@ -2635,3 +2635,125 @@ v0.1.21 + deze entry. **Lokaal
 herbuilden:** `infra/docker compose up --build -d ai-service
 auth-service` (auth-service alleen als de cascade-URL meegaat) — en de
 Flutter-app herbouwen voor de nieuwe instellingenpagina.
+
+## Feature 38 — Frontend-refactor (herbruikbare core-widgets + orchestrator-pagina's) + te-venijden-producten op kindprofielen (API v0.1.22) (2026-12-14 → 15)
+
+Één gebruikerstaak in zes fasen:
+1. **Refactor:** zoveel mogelijk herbruikbare widgets van de kleinste
+   bouwstenen; gemeenschappelijke code in `core/`; pagina's →
+   orchestrators van kleine widgets; stijl uniform; Android-toetsenbord
+   zonder overflows.
+2. **Feature:** kindprofielen krijgen **te-venijden-producten**
+   (zelfde conventie als het volwassen profiel) — contract + backend +
+   frontend.
+
+**AI (OpenCode/Qwen):**
+- **Core-widgets (fase 1):** 12 nieuwe widgets in `core/widgets/` —
+  `AppAvatar` (generiek: `initials`/`avatarRef`/`avatarLoader`, los van
+  het `User`-model; oude `features/auth/widgets/app_avatar.dart`
+  verwijderd), `AppCard`, `AppChip`, `AppChipRow`, `AppConfirmDialog`,
+  `AppDateField` (ISO↔dd/mm/jjjj helpers gedeeld), `AppEmptyState`,
+  `AppErrorRetry`, `AppFormSheet` (**keyboard-aware bottom-sheet frame**:
+  hoogte uit het zichtbare venster, scrollbare body, vaste actiebalk —
+  de Android-toetsenbord-basis), `AppLoadingView`, `AppPickerRow`,
+  `AppSectionHeader`.
+- **Orchestrators (fase 2):** `settings_page.dart` 699 → ~81 LOC
+  (secties in `widgets/sections/`; `GeneralSection` luistert op
+  `AppTheme.notifier` — Switch-regressie gefixt); `profile_page.dart`
+  873 → ~496 LOC (sections in `widgets/profile/`, o.a. de
+  **hele avatar-flow** verhuisd naar `ProfileAvatarSection`);
+  `child_profiles_page.dart`, `members_page.dart`
+  (`MemberCard`/`InvitationCard`), `storage_locations_page.dart`
+  (`StorageLocationCard`) — alle kaarten via `AppCard`, alle
+  lading/fout/leeg-states via de core-widgets.
+- **Kindprofielen + avoidProducts (fase 3):**
+  - **Contract:** `docs/API.md` v0.1.22 — `ChildDto` +
+    `POST`/`PATCH` body krijgt `avoidProducts[]` (product-ids uit de
+    globale catalogus; PATCH tri-state `null` = ongewijzigd, `[]` =
+    wissen; géén server-side bestaans-validatie — consistent met
+    `User.avoidProducts` v0.1.16).
+  - **Backend (auth-service):** `ChildProfile` `@ElementCollection
+    avoidProducts` (table `child_avoid_products`, zelfde pattern als
+    `child_allergens`); `CreateChildRequest`/`PatchChildRequest`/
+    `ChildDto` + mapping + tri-state patch in `ChildProfileService` +
+    `HouseholdService.toChildDto`. Tests:
+    `HouseholdIntegrationTest.childProfileCrud` (create +
+    tri-state-patch). **`mvn verify`: BUILD SUCCESS, 88 tests groen.**
+  - **Frontend:** `ChildProfile` model + `HouseholdService`
+    (create/patch sturen `avoidProducts`; PATCH via `?list` = tri-state);
+    `ChildFormDialog` (AlertDialog) **verwijderd** →
+    `ChildProfileFormSheet` (bottom sheet via `AppFormSheet`,
+    Android-toetsenbord-proof): naam + geboortedatum + allergenen +
+    **te-venijden-producten** (zelfde `ProductPickerSheet` als het
+    profiel). `ChildProfileCard` toont beide chip-sets.
+    `ProductCatalogService.namesFor(ids)`: **deelbare** bulk-naam-lookup
+    (brede catalogus-ophaling + per-id fallback + `_nameFailed`-cache
+    tegen eindeloze retries) — `ProfilePage` en `ChildProfilesPage`
+    delen dezelfde logica.
+- **Home → tabs + stubs (fase 4):** `HomeScaffold` (6-tab-`NavigationBar`:
+  Home, Inventaris, Recepten, Producten, Boodschappen, Instellingen;
+  Instellingen pusht `SettingsPage`), de huidige huishouden-content
+  wordt de **Home**-tab (`HomeContent`), en `home/pages/stubs/`
+  (`InventoryStubPage`/`RecipesStubPage`/`ProductsStubPage`/
+  `ShoppingStubPage` via de kleine `StubPage`-widget + `AppEmptyState`)
+  = expliciete **stubs** tot de echte features volgen.
+- **Stijl uniform + toetsenbord (fase 5):** alle ad-hoc `Card(…)` →
+  `AppCard`; de 4× herhaalde "Row(icon+title)+subtitle"-koppen →
+  `AppSectionHeader` (o.a. `members_page`, `ai_settings_page`,
+  `storage_location_dialog`); alle inline AlertDialogs voor bevestiging
+  → `AppConfirmDialog.show(...)` (uitloggen, account/huishouden/kind/
+  lid/locatie/AI wissen); **alle form-dialogs → bottom sheets** via
+  `AppFormSheet` (keyboard-aware) — `UrlDialog`,
+  `ChangePasswordDialog`, `CreateHouseholdDialog`,
+  `AcceptInvitationDialog`, `EmailChangeDialog`, `InviteDialog`,
+  `StorageLocationDialog`, `ForgotPasswordDialog` (callers:
+  `showDialog` → `showModalBottomSheet(showDragHandle, isScrollControlled)`);
+  `AppDateField` "Wissen" = close-suffixicoon op het veld zelf;
+  `AppFormSheet`-actions in een `Wrap` (niet `Row`) zodat ze op smalle
+  schermen/with-keyboard wikkelen in plaats van te overflowen;
+  `ErrorBox`/`AppEmptyState`/`AppLoadingView`/`AppErrorRetry` overal in
+  de plaats van ad-hoc blokken (incl. `ai_settings_page` `_errorBody`
+  verwijderd).
+- **Tests (fase 6):** 2 nieuwe core-widget-testen —
+  `app_confirm_dialog_test.dart` (titel/melding/labels; `show` →
+  `true` op bevestigen / `false` op annuleren) en
+  `app_form_sheet_test.dart` (kop/body/actiebalk; max-hoogte 85% van
+  het venster; **meeschuift met het toetsenbord** via
+  `showModalBottomSheet` + `FakeViewPadding(bottom: …)` — de
+  `Scaffold`-body-shadow van `viewInsets` is bewust vermeden; smal
+  scherm + lange acties → `Wrap`, géén overflow).
+
+**Mens (beslissingen):**
+- De refactor-taak zelf + "stijl uniform maken" (vraaggebruiker).
+- `avoidProducts` op kindprofielen = zelfde conventie als volwassen
+  profielen (geen aparte validatie).
+- Kind-formulier als **bottom sheet** in plaats van `AlertDialog`
+  (Android: dialoog overloopt bij open toetsenbord).
+- De 4 home-stubs zijn expliciete **stubs** (geen echte features nu).
+
+**Status:** contract v0.1.22 + deze entry. Backend 88/88 groen
+(auth-service); frontend `flutter analyze` schoon, **151/151 tests
+groen** (incl. 7 nieuwe: confirm-dialog, form-sheet + 1 hotfix-test).
+Alle 6 fasen afgerond.
+
+**Hotfix (na review):** "in de productpicker in kindprofielen zijn
+geen afbeeldingen" (volwassenen-profiel wél). Oorzakelijk:
+`ChildProfileFormSheet` stuurde geen `photoLoader` naar
+`ProductPickerSheet` — het profiel deed dat wél
+(`photoLoader: widget.files.avatarBytes`).
+- `child_profiles_page.dart`: `FileService _files` aangemaakt, naar
+  beide `ChildProfileFormSheet`-call-sites (`files: _files`).
+- `child_profile_form_sheet.dart`: nieuwe verplichte parameter
+  `final FileService files`; `_openProductPicker` stuurde daarna
+  `photoLoader: widget.files.avatarBytes` door (zelfde patroon als
+  `ProfilePage`).
+- `app_loading_view.dart`: laad-content in `FittedBox(
+  fit: BoxFit.contain)` — tijdens de bottom-sheet-ingangsanimatie is
+  de toegewezen hoogte kortstondig kleiner dan de 36px-spinner,
+  waardoor de (onbeperkt-metende) `Column` 2px overloopt. De FittedBox
+  schaalt de content in plaats van te overlopen; alle loading-states
+  in de app zijn daardoor ook op smalle schermen safe.
+- Nieuwe regression-test `household_test.dart`:
+  "Kind-formulier: productpicker toont productfoto's" — mock
+  `GET /files/global/kaas.jpg` (1×1 PNG), verwacht `Image` op de
+  Kaas-rij + fallback-icoon op rij zonder foto.

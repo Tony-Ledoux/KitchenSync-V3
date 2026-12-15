@@ -71,13 +71,14 @@ class ProductCatalogService {
   }
 
   /// De naam van een product-`id` (voor chip-labels). De app is de
-  /// consument van de ondoorzichtige product-ids die het profiel opslaat
+  /// consument van de ondoorzichtige product-ids die profielen opslaan
   /// (zelfde conventie als allergenen); deze lookup is best-effort:
   /// een leemte in de cache triggert één directe ophaling, een mislukte
   /// ophaling levert `null` terug (de chip toont dan de id).
   Future<String?> productNameFor(String id) async {
     final cached = _namesById[id];
     if (cached != null) return cached;
+    if (_nameFailed.contains(id)) return null;
     try {
       final json = await _api
           .call('GET', '/recipes/products/$id')
@@ -88,9 +89,46 @@ class ProductCatalogService {
       return name;
     } catch (_) {
       // Product bestaat niet meer / geen toegang — null, geen fout.
+      _nameFailed.add(id);
       return null;
     }
   }
 
+  /// De naam van product-`id` [id] (zie [productNameFor]).
+  Future<String?> nameFor(String id) => productNameFor(id);
+
+  /// **Deelbare** bulk-naam-lookup (chip-labels op het profielscherm én
+  /// de kindprofielen, v0.1.22): eerst één brede ophaling van de globale
+  /// catalogus (pagina 0, size 100 — dekt in de praktijk de volledige
+  /// lijst), daarna de nog-missende ids één-voor-één. Mislukte lookups
+  /// onthouden we in [_nameFailed], zodat geen pagina eindeloos
+  /// opnieuw probeert ids die de server niet (meer) kent.
+  ///
+  /// Retour: `id` → naam, **alleen de opgeloste** ids (onoplosbare ids
+  /// ontbreken; de roeper toont dan de id zelf).
+  Future<Map<String, String>> namesFor(Iterable<String> ids) async {
+    final wanted =
+        ids.where((id) => _namesById[id] == null).toList();
+    if (wanted.isNotEmpty) {
+      try {
+        final page = await listGlobalProducts(page: 0, size: 100);
+        for (final p in page.content) {
+          _namesById[p.id] = p.name;
+        }
+      } catch (_) {
+        // Nét-fout: de brede ophaling slaat falen → per-id fallback
+        // hieronder (of onoplosbaar → de chip toont de id).
+      }
+      final missing =
+          wanted.where((id) => _namesById[id] == null).toList();
+      await Future.wait(missing.map((id) => productNameFor(id)));
+    }
+    return {
+      for (final id in ids)
+        if (_namesById[id] != null) id: _namesById[id]!,
+    };
+  }
+
   final Map<String, String> _namesById = {};
+  final Set<String> _nameFailed = {};
 }

@@ -476,11 +476,13 @@ class HouseholdIntegrationTest {
                 new HttpEntity<>(Map.of(
                         "name", "Lotte",
                         "birthDate", "2019-04-12",
-                        "allergens", List.of("noten")), h), Map.class);
+                        "allergens", List.of("noten"),
+                        "avoidProducts", List.of("prod-kaas")), h), Map.class);
         assertThat(created.getStatusCode()).isEqualTo(HttpStatus.OK);
         String childId = (String) created.getBody().get("childId");
         assertThat(created.getBody().get("name")).isEqualTo("Lotte");
         assertThat((List<?>) created.getBody().get("allergens")).hasSize(1);
+        assertThat((List<?>) created.getBody().get("avoidProducts")).hasSize(1);
 
         ResponseEntity<List> list = rest.exchange(base, HttpMethod.GET, new HttpEntity<>(h), List.class);
         assertThat(list.getBody()).hasSize(1);
@@ -491,6 +493,20 @@ class HouseholdIntegrationTest {
         assertThat(patched.getBody().get("name")).isEqualTo("Lotte van der Zaan");
         // PATCH raakt ongenoemde velden niet aan
         assertThat(patched.getBody().get("birthDate")).isEqualTo("2019-04-12");
+
+        // avoidProducts (v0.1.22): tri-state — null = ongewijzigd, [] = wissen;
+        // raakt allergens niet aan.
+        ResponseEntity<Map> extended = rest.exchange(base + "/" + childId, HttpMethod.PATCH,
+                new HttpEntity<>(Map.of("avoidProducts", List.of("prod-kaas", "prod-melk")),
+                        jsonHeaderOf(owner)), Map.class);
+        assertThat(extended.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat((List<?>) extended.getBody().get("avoidProducts")).hasSize(2);
+        assertThat((List<?>) extended.getBody().get("allergens")).hasSize(1);
+
+        ResponseEntity<Map> cleared = rest.exchange(base + "/" + childId, HttpMethod.PATCH,
+                new HttpEntity<>(Map.of("avoidProducts", List.of()), jsonHeaderOf(owner)), Map.class);
+        assertThat((List<?>) cleared.getBody().get("avoidProducts")).isEmpty();
+        assertThat((List<?>) cleared.getBody().get("allergens")).hasSize(1);
 
         ResponseEntity<Void> deleted = rest.exchange(base + "/" + childId, HttpMethod.DELETE,
                 new HttpEntity<>(h), Void.class);

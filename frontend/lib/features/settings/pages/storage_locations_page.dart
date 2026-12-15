@@ -1,20 +1,28 @@
 import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
+import 'package:frontend/core/widgets/app_confirm_dialog.dart';
+import 'package:frontend/core/widgets/app_empty_state.dart';
+import 'package:frontend/core/widgets/app_error_retry.dart';
+import 'package:frontend/core/widgets/app_loading_view.dart';
 import 'package:frontend/core/widgets/app_snackbar.dart';
-import 'package:frontend/core/widgets/error_box.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
 import 'package:frontend/features/settings/models/storage_location.dart';
 import 'package:frontend/features/settings/services/storage_location_service.dart';
+import 'package:frontend/features/settings/widgets/storage_location_card.dart';
 import 'package:frontend/features/settings/widgets/storage_location_dialog.dart';
 
 /// Opslaglocaties van het **actieve huishouden** (API.md §6 stock-service):
 /// `GET/POST/PATCH/DELETE /stock/locations`.
 ///
-/// - Lijst met naam + type (ijskast, diepvriezer, kast, ander).
+/// - Lijst met naam + type (ijskast, diepvriezer, kast, ander) — elke
+///   locatie in een [StorageLocationCard].
 /// - **Toevoegen/bewerken** via [StorageLocationDialog].
-/// - **Verwijderen** met bevestigingsdialoog; de server wijst een
-///   niet-leeg verwijderen af met `409` (de melding wordt getoond).
+/// - **Verwijderen** met bevestigingsdialoog ([AppConfirmDialog]); de
+///   server wijst een niet-leeg verwijderen af met `409` (de melding
+///   wordt getoond).
+/// - Lading-/fout-/leeg-states via de core-widgets [AppLoadingView],
+///   [AppErrorRetry] en [AppEmptyState].
 ///
 /// De pagina werkt met het actieve huishouden
 /// (`SessionState.currentHousehold`); de tenant-context komt uit de
@@ -78,8 +86,12 @@ class _StorageLocationsPageState extends State<StorageLocationsPage> {
   // ── Acties ───────────────────────────────────────────────────────────
 
   Future<void> _openCreate() async {
-    final ok = await showDialog<bool>(
+    // Bottom sheet (niet AlertDialog): met het open toetsenbord blijft de
+    // sheet binnen het zichtbare venster, een dialog zou vastschuiven.
+    final ok = await showModalBottomSheet<bool>(
       context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
       builder: (dialogContext) => StorageLocationDialog(
         service: _locations,
       ),
@@ -91,8 +103,12 @@ class _StorageLocationsPageState extends State<StorageLocationsPage> {
   }
 
   Future<void> _openEdit(StorageLocation location) async {
-    final ok = await showDialog<bool>(
+    // Bottom sheet (niet AlertDialog): met het open toetsenbord blijft de
+    // sheet binnen het zichtbare venster, een dialog zou vastschuiven.
+    final ok = await showModalBottomSheet<bool>(
       context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
       builder: (dialogContext) => StorageLocationDialog(
         service: _locations,
         location: location,
@@ -104,33 +120,19 @@ class _StorageLocationsPageState extends State<StorageLocationsPage> {
     }
   }
 
-  void _confirmDelete(StorageLocation location) {
-    showDialog<void>(
-      context: context,
-      builder: (dialogCtx) => AlertDialog(
-        title: const Text('Opslaglocatie verwijderen?'),
-        content: Text(
+  /// Bevestigingsdialoog vóór `DELETE /stock/locations/{id}`; de server
+  /// wijst een niet-lege locatie af met `409` (de melding wordt getoond).
+  Future<void> _confirmDelete(StorageLocation location) async {
+    final confirmed = await AppConfirmDialog.show(
+      context,
+      title: 'Opslaglocatie verwijderen?',
+      message:
           '"${location.name}" in "${location.physicalLocation}" wordt uit '
           '"$_householdName" verwijderd. Dit kan niet ongedaan worden gemaakt.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(),
-            child: const Text('Annuleren'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(dialogCtx).colorScheme.error,
-            ),
-            onPressed: () {
-              Navigator.of(dialogCtx).pop();
-              _delete(location);
-            },
-            child: const Text('Verwijderen'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Verwijderen',
+      danger: true,
     );
+    if (confirmed) _delete(location);
   }
 
   /// `DELETE /stock/locations/{id}`; `409` = locatie is nog niet leeg
@@ -154,117 +156,37 @@ class _StorageLocationsPageState extends State<StorageLocationsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Opslaglocaties')),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const AppLoadingView()
           : _loadError != null
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        ErrorBox(message: _message(_loadError!)),
-                        const SizedBox(height: 12),
-                        FilledButton.tonal(
-                          onPressed: _load,
-                          child: const Text('Opnieuw proberen'),
-                        ),
-                      ],
-                    ),
-                  ),
+              ? AppErrorRetry(
+                  message: _message(_loadError!),
+                  onRetry: _load,
                 )
               : _items.isEmpty
-                  ? Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.inventory_2_outlined,
-                                size: 48, color: theme.colorScheme.outline),
-                            const SizedBox(height: 12),
-                            Text(
-                              'Nog geen opslaglocaties.',
-                              style: theme.textTheme.titleSmall,
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Een huishouden kan meerdere locaties hebben: '
-                              'ijskast, vriezer, kasten, …',
-                              textAlign: TextAlign.center,
-                              style: theme.textTheme.bodySmall
-                                  ?.copyWith(color: theme.colorScheme.outline),
-                            ),
-                          ],
-                        ),
-                      ),
+                  ? const AppEmptyState(
+                      icon: Icons.inventory_2_outlined,
+                      title: 'Nog geen opslaglocaties.',
+                      subtitle:
+                          'Een huishouden kan meerdere locaties hebben: '
+                          'ijskast, vriezer, kasten, …',
                     )
                   : ListView.separated(
                       padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
                       itemCount: _items.length,
                       separatorBuilder: (_, _) => const SizedBox(height: 12),
-                      itemBuilder: (context, index) =>
-                          _locationCard(context, _items[index]),
+                      itemBuilder: (context, index) => StorageLocationCard(
+                        location: _items[index],
+                        onEdit: () => _openEdit(_items[index]),
+                        onDelete: () => _confirmDelete(_items[index]),
+                      ),
                     ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _openCreate,
         icon: const Icon(Icons.add_location_alt_outlined),
         label: const Text('Locatie toevoegen'),
-      ),
-    );
-  }
-
-  Widget _locationCard(BuildContext context, StorageLocation location) {
-    final theme = Theme.of(context);
-    return Card(
-      elevation: 0,
-      color: theme.colorScheme.surfaceContainerLow,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          children: [
-            CircleAvatar(
-              radius: 16,
-              backgroundColor: theme.colorScheme.primaryContainer,
-              child: Icon(
-                location.type.icon,
-                size: 20,
-                color: theme.colorScheme.onPrimaryContainer,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(location.name,
-                      style: theme.textTheme.titleSmall
-                          ?.copyWith(fontWeight: FontWeight.w600)),
-                  Text(
-                    '${location.physicalLocation} · ${location.type.label}',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                ],
-              ),
-            ),
-            IconButton(
-              tooltip: 'Bewerken',
-              icon: const Icon(Icons.edit_outlined, size: 20),
-              onPressed: () => _openEdit(location),
-            ),
-            IconButton(
-              tooltip: 'Verwijderen',
-              icon: const Icon(Icons.delete_outline, size: 20),
-              color: theme.colorScheme.error,
-              onPressed: () => _confirmDelete(location),
-            ),
-          ],
-        ),
       ),
     );
   }

@@ -2,11 +2,14 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
-import 'package:frontend/features/auth/models/user.dart';
-
-/// Avatar: toont [User.avatarRef] als beeld, met initialen als fallback
-/// (géén ref, nog lading, of lading mislukt — bv. het bestand is
-/// intussen verwijderd → `404`).
+/// Herbruikbare avatar: toont een afbeelding (via [avatarRef] + [avatarLoader])
+/// met **initialen** als fallback (géén ref, nog lading, of lading mislukt —
+/// bv. het bestand is intussen verwijderd → `404`).
+///
+/// Model-onafhankelijk (geen `User`/`Product`): de roepende widget geeft
+/// [initials] en — optioneel — een [avatarRef] mee die [avatarLoader] naar
+/// bytes laadt. Zo is de avatar een zuivere bouwssteen die profielen,
+/// huishoudens en andere entiteiten kunnen delen.
 ///
 /// [avatarLoader] haalt de beeldbytes op (tenant-gescopete afbeeldingen
 /// vereisen auth-headers — dus géén `Image.network`); `null` = alleen
@@ -14,13 +17,25 @@ import 'package:frontend/features/auth/models/user.dart';
 class AppAvatar extends StatefulWidget {
   const AppAvatar({
     super.key,
-    required this.user,
+    required this.initials,
     this.size = 48,
+    this.avatarRef,
     this.avatarLoader,
   });
 
-  final User user;
+  /// Initialen voor de fallback (bv. "TL" uit "Tony Lievens"); mag `''`
+  /// zijn (dan toont het widget een "?"-achtige lege cirkel — geef liever
+  /// een tekenset mee).
+  final String initials;
+
+  /// Diameter in logische pixels.
   final double size;
+
+  /// Bestandsref van de afbeelding (bv. `files/h1/avatars/x.jpg`);
+  /// `null`/leeg = alleen initialen.
+  final String? avatarRef;
+
+  /// Laadt [avatarRef] naar bytes; `null` = géén afbeelding laden.
   final Future<Uint8List> Function(String ref)? avatarLoader;
 
   @override
@@ -43,19 +58,18 @@ class _AppAvatarState extends State<AppAvatar> {
   @override
   void didUpdateWidget(AppAvatar old) {
     super.didUpdateWidget(old);
-    if (old.user.avatarRef != widget.user.avatarRef) {
+    if (old.avatarRef != widget.avatarRef ||
+        old.avatarLoader != widget.avatarLoader) {
       _load();
     }
   }
 
   void _load() {
-    final ref = widget.user.avatarRef;
+    final ref = widget.avatarRef;
     final loader = widget.avatarLoader;
     _loadedRef = ref;
     _bytes = null;
-    if (ref == null || ref.isEmpty || loader == null) {
-      return;
-    }
+    if (ref == null || ref.isEmpty || loader == null) return;
     loader(ref).then<void>(
       (bytes) {
         if (!mounted || _loadedRef != ref) return;
@@ -84,11 +98,12 @@ class _AppAvatarState extends State<AppAvatar> {
       );
     }
 
+    final initials = widget.initials.trim();
     return CircleAvatar(
       radius: widget.size / 2,
       backgroundColor: color,
       child: Text(
-        widget.user.initials,
+        initials.isEmpty ? '?' : initials,
         style: theme.textTheme.titleMedium?.copyWith(
           color: textColor,
           fontSize: widget.size * 0.4,

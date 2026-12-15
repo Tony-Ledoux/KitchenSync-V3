@@ -96,28 +96,34 @@ class HouseholdService {
         .toList();
   }
 
-  /// `POST /auth/households/{id}/children`: `{name, birthDate?, allergens[]}`.
+  /// `POST /auth/households/{id}/children`:
+  /// `{name, birthDate?, allergens[], avoidProducts[]?}`.
   /// [name] verplicht (`400` als leeg); [birthDate] = ISO `YYYY-MM-DD`;
-  /// [allergens] = masterlist-ids (`null`/`[]` = geen allergenen).
+  /// [allergens] = masterlist-ids (`null`/`[]` = geen allergenen);
+  /// [avoidProducts] = product-ids uit de catalogus
+  /// (`null`/`[]` = géén te-venijden-producten; v0.1.22).
   /// Retour = het aangemaakte kindprofiel.
   Future<ChildProfile> createChild(
     String householdId, {
     required String name,
     String? birthDate,
     List<String>? allergens,
+    List<String>? avoidProducts,
   }) async {
     final json = await _api.call('POST', '/auth/households/$householdId/children',
         body: {
           'name': name,
           'birthDate': birthDate,
           'allergens': allergens ?? const <String>[],
+          'avoidProducts': avoidProducts ?? const <String>[],
         }) as Map<String, dynamic>;
     return ChildProfile.fromJson(json);
   }
 
   /// `PATCH /auth/households/{id}/children/{childId}` — **alleen
   /// meegestuurde velden** worden bijgewerkt (contract API.md §3;
-  /// `null`-velden worden niet verstuurd). [allergens] `[]` = wissen;
+  /// `null`-velden worden niet verstuurd). [allergens]/[avoidProducts]
+  /// tri-state: `null` = ongewijzigd, `[]` = wissen (v0.1.22);
   /// [birthDate] kan niet gewist worden (server: `null` = ongewijzigd).
   Future<ChildProfile> updateChild(
     String householdId,
@@ -125,10 +131,15 @@ class HouseholdService {
     String? name,
     String? birthDate,
     List<String>? allergens,
+    List<String>? avoidProducts,
   }) async {
     final json = await _api.call('PATCH', '/auth/households/$householdId/children/$childId',
-        body: {'name': ?name, 'birthDate': ?birthDate, 'allergens': ?allergens})
-        as Map<String, dynamic>;
+        body: {
+          'name': ?name,
+          'birthDate': ?birthDate,
+          'allergens': ?allergens,
+          'avoidProducts': ?avoidProducts,
+        }) as Map<String, dynamic>;
     return ChildProfile.fromJson(json);
   }
 

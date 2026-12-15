@@ -162,8 +162,12 @@ class _LoginPageState extends State<LoginPage> {
   /// reset-link in de e-mail opent de app via deep link op hetzelfde scherm.
   void _openForgotPassword() {
     final currentEmail = _emailController.text.trim();
-    showDialog<void>(
+    // Bottom sheet (niet AlertDialog): met het open toetsenbord blijft de
+    // sheet binnen het zichtbare venster, een dialog zou vastschuiven.
+    showModalBottomSheet<void>(
       context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
       builder: (dialogContext) {
         return ForgotPasswordDialog(
           auth: widget.auth,

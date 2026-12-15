@@ -1,6 +1,6 @@
 # KitchenSync API-contract
 
-Versie: **0.1.20** · Datum: 2026-12-14
+Versie: **0.1.22** · Datum: 2026-12-14
 Dit document is het **enkele bron van waarheid** voor de API. Frontend (Flutter) en backend
 bouwen beide hierop; wijzigingen alleen via dit bestand + changelog onderaan.
 
@@ -171,7 +171,7 @@ Gateway-gedrag (per request, in deze volgorde):
 | Methode | Path | Omschrijving |
 |---|---|---|
 | POST | `/auth/households` | `{name}` → nieuw huishouden; aanmaker = `OWNER`. Retour = **login-payload** (zelfde vorm als `POST /auth/login`): tokens **voor het nieuwe huishouden**, `households[]` met `isCurrent=true` op het nieuwe — de app is na deze call klaar, geen aparte switch nodig. |
-| GET | `/auth/households/{id}/members` | (lid) Leden: `[{userId, email, name, role, allergens, addedAt}]` + `children: [{childId, name, allergens, scheduleRef}]`. |
+| GET | `/auth/households/{id}/members` | (lid) Leden: `[{userId, email, name, role, allergens, addedAt}]` + `children: [{childId, name, birthDate?, allergens[], avoidProducts[], scheduleRef?}]`. |
 | POST | `/auth/households/{id}/invitations` | (OWNER of MEMBER) `{email, note?}` → uitnodiging (link-token + 6-cijferige code, TTL 72h) + e-mail via de **mail-service** (intern, §9): deep-link `{BASE_URL}/invite/{token}`, **QR-code van die link** én de **code** (v0.1.17, zelfde opbouw als de reset-e-mail). In de DB alleen de SHA-256-hashes. Retour `{invitationId, email, expiresAt}`. |
 | GET | `/auth/households/{id}/invitations` | (lid) Openstaande uitnodigingen. |
 | DELETE | `/auth/households/{id}/invitations/{invId}` | (lid) Intrekken openstaande uitnodiging. |
@@ -197,9 +197,9 @@ inloggen/registreren, daarna de link volgen; code-flow: de gebruiker is al ingel
 
 | Methode | Path | Omschrijving |
 |---|---|---|
-| GET | `/auth/households/{id}/children` | (lid) Lijst kindprofielen. |
-| POST | `/auth/households/{id}/children` | (lid) `{name, birthDate?, allergens[]}` → kindprofiel. |
-| PATCH | `/auth/households/{id}/children/{childId}` | (lid) Wijzigen. |
+| GET | `/auth/households/{id}/children` | (lid) Lijst kindprofielen: `[{childId, name, birthDate?, allergens[], avoidProducts[], scheduleRef?}]`. |
+| POST | `/auth/households/{id}/children` | (lid) `{name, birthDate?, allergens[], avoidProducts[]?}` → kindprofiel. |
+| PATCH | `/auth/households/{id}/children/{childId}` | (lid) Wijzigen: `{name?, birthDate?, allergens?, avoidProducts?, scheduleRef?}` — alleen meegestuurde velden worden gewijzigd. `allergens`/`avoidProducts`: `null` = ongewijzigd, `[]` = wissen (zelfde conventie als `User.allergens`/`User.avoidProducts`). |
 | DELETE | `/auth/households/{id}/children/{childId}` | (lid) Verwijderen. |
 
 ### Allergen-masterlist
@@ -529,6 +529,31 @@ Client: bij `401` → sessie verlopen → login-scherm. Bij stream-herstel: eers
 `GET /planning/shoppinglist` om de volledige staat te syncen, daarna events verwerken.
 
 ## Changelog
+
+- **0.1.22** (2026-12-14) — **Kindprofielen krijgen `avoidProducts` (§3), zelfde conventie als `User.avoidProducts` (v0.1.16).**
+  Een kindprofiel had alleen allergenen; nu heeft het ook
+  **te-vermijden-producten** — product-ids uit de globale productcatalogus
+  (recipe-service, §4) die de app overal uit de weg moet houden
+  (recept-suggesties, boodschappenlijst).
+  - **Contract (§3 Kindprofielen):** `ChildDto` krijgt
+    `avoidProducts: [productId…]` (altijd een lijst, ook leeg); `POST`
+    body accepteert `avoidProducts[]` (optioneel, default `[]`); `PATCH`
+    tri-state: `null` = ongewijzigd, `[]` = wissen (zelfde conventie als
+    `allergens` en als `User.avoidProducts`). **Géén** server-side
+    validatie op bestaan van de ids — consistent met
+    `User.avoidProducts` (de ids worden ondoorzichtig opgeslagen;
+    onbekende ids tonen de app zelf terug).
+  - **Backend (auth-service):** `ChildProfile` krijgt een
+    `avoidProducts` element-collection (tabel `child_avoid_products`,
+    zelfde pattern als `child_allergens`/`user_avoid_products`);
+    `CreateChildRequest`/`PatchChildRequest`/`ChildDto` +
+    `ChildProfileService`/`HouseholdService` mapping.
+  - **Frontend (Flutter):** `ChildProfile` model + `HouseholdService`
+    parsen/versturen `avoidProducts`; het kind-formulier
+    (`ChildProfileFormSheet`, bottom sheet) heeft naast naam +
+    geboortedatum + allergenen nu ook een "Te vermijden producten"
+    sectie (zelfde product-picker als het volwassen profiel); kaart +
+    lijst tonen beide chip-sets.
 
 - **0.1.21** (2026-12-14) — **AI-instellingen per huishouden op de backend (§8, ai-service) + owner-transfer ververst de sessie (frontend).**
   De LLM-instelling (base URL, API-key, model) hoort thans bij het

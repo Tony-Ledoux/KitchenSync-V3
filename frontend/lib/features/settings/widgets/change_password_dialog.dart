@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
+import 'package:frontend/core/widgets/app_form_sheet.dart';
 import 'package:frontend/core/widgets/app_password_field.dart';
+import 'package:frontend/core/widgets/error_box.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
 
 /// Dialoog om het wachtwoord te wijzigen (API.md §3: `POST /auth/me/password`):
@@ -105,59 +107,11 @@ class _ChangePasswordDialogState extends State<ChangePasswordDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Wachtwoord wijzigen'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            AppPasswordField(
-              controller: _oldController,
-              label: 'Huidig wachtwoord',
-              error: _oldError,
-              onChanged: (value) {
-                if (_oldError != null) setState(() => _oldError = null);
-              },
-            ),
-            const SizedBox(height: 16),
-            AppPasswordField(
-              controller: _newController,
-              label: 'Nieuw wachtwoord',
-              error: _newError,
-              onChanged: (value) {
-                if (_newError != null) setState(() => _newError = null);
-              },
-            ),
-            const SizedBox(height: 16),
-            AppPasswordField(
-              controller: _confirmController,
-              label: 'Nieuw wachtwoord (bevestiging)',
-              error: _confirmError,
-              onSubmitted: (_) => _submit(),
-              onChanged: (value) {
-                if (_confirmError != null) setState(() => _confirmError = null);
-              },
-            ),
-            if (_formError != null) ...[
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Icon(Icons.error_outline,
-                      size: 18, color: Theme.of(context).colorScheme.error),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      _formError!,
-                      style: TextStyle(color: Theme.of(context).colorScheme.error),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ],
-        ),
-      ),
+    // Bottom sheet (niet AlertDialog): met het open toetsenbord blijft
+    // [AppFormSheet] binnen het zichtbare venster, een dialog zou vastschuiven.
+    return AppFormSheet(
+      title: 'Wachtwoord wijzigen',
+      subtitle: 'Oud, nieuw en bevestigd — min. 8 tekens.',
       actions: [
         TextButton(
           onPressed: _working ? null : () => Navigator.of(context).pop(false),
@@ -174,6 +128,43 @@ class _ChangePasswordDialogState extends State<ChangePasswordDialog> {
           label: const Text('Wijzigen'),
         ),
       ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AppPasswordField(
+            controller: _oldController,
+            label: 'Huidig wachtwoord',
+            error: _oldError,
+            onChanged: (value) {
+              if (_oldError != null) setState(() => _oldError = null);
+            },
+          ),
+          const SizedBox(height: 16),
+          AppPasswordField(
+            controller: _newController,
+            label: 'Nieuw wachtwoord',
+            error: _newError,
+            onChanged: (value) {
+              if (_newError != null) setState(() => _newError = null);
+            },
+          ),
+          const SizedBox(height: 16),
+          AppPasswordField(
+            controller: _confirmController,
+            label: 'Nieuw wachtwoord (bevestiging)',
+            error: _confirmError,
+            onSubmitted: (_) => _submit(),
+            onChanged: (value) {
+              if (_confirmError != null) setState(() => _confirmError = null);
+            },
+          ),
+          if (_formError != null) ...[
+            const SizedBox(height: 16),
+            ErrorBox(message: _formError!),
+          ],
+        ],
+      ),
     );
   }
 }

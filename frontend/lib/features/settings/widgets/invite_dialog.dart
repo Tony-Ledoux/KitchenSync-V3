@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
+import 'package:frontend/core/widgets/app_form_sheet.dart';
 import 'package:frontend/core/widgets/app_text_field.dart';
+import 'package:frontend/core/widgets/error_box.dart';
 import 'package:frontend/features/settings/services/household_service.dart';
 
 /// Dialoog om een lid uit te nodigen (API.md §3, v0.1.1:
@@ -84,20 +86,34 @@ class _InviteDialogState extends State<InviteDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return AlertDialog(
-      title: const Text('Lid uitnodigen'),
-      content: Column(
+    // Bottom sheet (niet AlertDialog): met het open toetsenbord blijft
+    // [AppFormSheet] binnen het zichtbare venster, een dialog zou vastschuiven.
+    return AppFormSheet(
+      title: 'Lid uitnodigen',
+      subtitle:
+          'Ontvanger krijgt een e-mail met een uitnodigingslink '
+          '(72 uur geldig). Bestaand account → lidmaatschap wordt '
+          'gekkoppeld; nieuw adres → direct registreren.',
+      actions: [
+        TextButton(
+          onPressed: _working ? null : () => Navigator.of(context).pop(false),
+          child: const Text('Annuleren'),
+        ),
+        FilledButton.icon(
+          onPressed: _working ? null : _submit,
+          icon: _working
+              ? const SizedBox.square(
+                  dimension: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.send),
+          label: const Text('Uitnodigen'),
+        ),
+      ],
+      child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            'Ontvanger krijgt een e-mail met een uitnodigingslink '
-            '(72 uur geldig). Bestaand account → lidmaatschap wordt '
-            'gekkoppeld; nieuw adres → direct registreren.',
-            style: theme.textTheme.bodySmall,
-          ),
-          const SizedBox(height: 16),
           AppTextField(
             controller: _emailController,
             label: 'E-mailadres',
@@ -122,38 +138,10 @@ class _InviteDialogState extends State<InviteDialog> {
           ),
           if (_formError != null) ...[
             const SizedBox(height: 16),
-            Row(
-              children: [
-                Icon(Icons.error_outline,
-                    size: 18, color: theme.colorScheme.error),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    _formError!,
-                    style: TextStyle(color: theme.colorScheme.error),
-                  ),
-                ),
-              ],
-            ),
+            ErrorBox(message: _formError!),
           ],
         ],
       ),
-      actions: [
-        TextButton(
-          onPressed: _working ? null : () => Navigator.of(context).pop(false),
-          child: const Text('Annuleren'),
-        ),
-        FilledButton.icon(
-          onPressed: _working ? null : _submit,
-          icon: _working
-              ? const SizedBox.square(
-                  dimension: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.send),
-          label: const Text('Uitnodigen'),
-        ),
-      ],
     );
   }
 }

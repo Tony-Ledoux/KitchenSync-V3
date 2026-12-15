@@ -42,7 +42,8 @@ public class ChildProfileService {
                 householdId,
                 req.name().trim(),
                 req.birthDate(),
-                toRefs(req.allergens()));
+                toRefs(req.allergens()),
+                toRefs(req.avoidProducts()));
         children.save(child);
         return toDto(child);
     }
@@ -64,6 +65,9 @@ public class ChildProfileService {
         }
         if (req.allergens() != null) {
             child.setAllergens(toRefs(req.allergens()));
+        }
+        if (req.avoidProducts() != null) {
+            child.setAvoidProducts(toRefs(req.avoidProducts()));
         }
         if (req.scheduleRef() != null) {
             child.setScheduleRef(req.scheduleRef());
@@ -98,6 +102,7 @@ public class ChildProfileService {
                 // normalizeIdList: oude NULL-`allergen_id`-rijen (vóór
                 // v0.1.14) lekken géén null de API in.
                 List.copyOf(AuthService.normalizeIdList(child.getAllergens())),
+                List.copyOf(AuthService.normalizeIdList(child.getAvoidProducts())),
                 child.getScheduleRef());
     }
 }

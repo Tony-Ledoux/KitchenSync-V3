@@ -45,6 +45,18 @@ public class ChildProfile {
     @Column(name = "allergen_id", length = 36)
     private List<String> allergens = new ArrayList<>();
 
+    /**
+     * Te vermijden producten (API.md §3, v0.1.22): product-ids uit de
+     * productcatalogus (recipe-service, §4), zelfde conventie als
+     * {@link User#getAvoidProducts()} — ondoorzichtig opgeslagen, nooit
+     * gevalideerd.
+     */
+    @ElementCollection
+    @CollectionTable(name = "child_avoid_products", joinColumns = @JoinColumn(name = "child_id"))
+    @OrderColumn(name = "ord")
+    @Column(name = "product_id", length = 36)
+    private List<String> avoidProducts = new ArrayList<>();
+
     @Column(nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 
@@ -55,12 +67,14 @@ public class ChildProfile {
     }
 
     public ChildProfile(String id, String householdId, String name,
-                        LocalDate birthDate, List<String> allergens) {
+                        LocalDate birthDate, List<String> allergens,
+                        List<String> avoidProducts) {
         this.id = id;
         this.householdId = householdId;
         this.name = name;
         this.birthDate = birthDate;
         this.allergens = allergens == null ? new ArrayList<>() : new ArrayList<>(allergens);
+        this.avoidProducts = avoidProducts == null ? new ArrayList<>() : new ArrayList<>(avoidProducts);
     }
 
     public String getId() {
@@ -104,6 +118,15 @@ public class ChildProfile {
 
     public void setAllergens(List<String> allergens) {
         this.allergens = allergens == null ? new ArrayList<>() : new ArrayList<>(allergens);
+        this.updatedAt = Instant.now();
+    }
+
+    public List<String> getAvoidProducts() {
+        return avoidProducts;
+    }
+
+    public void setAvoidProducts(List<String> avoidProducts) {
+        this.avoidProducts = avoidProducts == null ? new ArrayList<>() : new ArrayList<>(avoidProducts);
         this.updatedAt = Instant.now();
     }
 
