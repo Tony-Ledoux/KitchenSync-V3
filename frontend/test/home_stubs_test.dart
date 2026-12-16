@@ -154,17 +154,15 @@ void main() {
     // Producten-tab: de feature-pagina — lege lijst + FAB.
     await tester.tap(find.widgetWithText(NavigationDestination, 'Producten'));
     await tester.pumpAndSettle();
-    expect(find.text('Nog geen eigen producten.'), findsOneWidget);
+    expect(find.text('Nog geen producten.'), findsOneWidget);
     expect(
         find.widgetWithText(FloatingActionButton, 'Product toevoegen'),
         findsOneWidget);
 
-    // Recepten-tab: de feature-pagina — lege lijst + FAB + de segmenten
-    // "Mijn recepten"/"Catalogus" (deze test draait op het eerste segment).
+    // Recepten-tab: de feature-pagina — lege gecombineerde lijst (eigen
+    // + globale recepten) + FAB.
     await tester.tap(find.widgetWithText(NavigationDestination, 'Recepten'));
     await tester.pumpAndSettle();
-    expect(find.text('Mijn recepten'), findsOneWidget);
-    expect(find.text('Catalogus'), findsWidgets); // segment én eventueel leeg-state
     expect(find.text('Nog geen recepten.'), findsOneWidget);
     expect(
         find.widgetWithText(FloatingActionButton, 'Recept toevoegen'),

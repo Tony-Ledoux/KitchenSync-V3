@@ -13,27 +13,25 @@ import 'package:frontend/features/auth/services/auth_service.dart';
 import 'package:frontend/features/files/services/file_service.dart';
 import 'package:frontend/features/products/services/household_product_service.dart';
 import 'package:frontend/features/products/widgets/product_card.dart';
+import 'package:frontend/features/products/widgets/product_detail_sheet.dart';
 import 'package:frontend/features/products/widgets/product_form_sheet.dart';
 import 'package:frontend/features/settings/models/product.dart';
 import 'package:frontend/features/settings/services/allergen_master_service.dart';
 import 'package:frontend/features/settings/services/product_catalog_service.dart';
 
-/// Producten-tab (API.md §4, v0.1.15/16): de **huishoud-eigen** producten
-/// van het actieve huishouden.
+/// Producten-tab (API.md §4, v0.1.15/16): **één gecombineerde lijst** met
+/// de eigen huishoud-producten én de globale (ge-seedde) catalogus.
 ///
 /// - **Lijst** met foto-tile, naam, categorie + eenheid en de
-///   opslagregels-samenvatting — elke product in een [ProductCard].
-/// - **Toevoegen/bewerken** via [ProductFormSheet] (naam, categorie,
-///   eenheid, foto, allergenen, bewaarregels).
-/// - **Verwijderen** met bevestigingsdialoog ([AppConfirmDialog]); de
-///   server doet een **soft-delete** (opgeslagen referenties drijven niet).
+///   opslagregels-samenvatting — elk product in een [ProductCard].
+/// - **Tik op een kaart** = het detail-scherm ([ProductDetailSheet]):
+///   foto, allergenen, verpakkingsvarianten en opslagregels.
+/// - **Eigen producten** (`global == false`): "Bewerk" (form-sheet) en
+///   "Verwijderen" (bevestigingsdialoog, server-side **soft-delete**).
+/// - **Globale catalogus-producten** (`global == true`): alleen-lezen —
+///   géén acties; de server antwoordt daar `404` op PATCH/DELETE (API.md §4).
 /// - Lading-/fout-/leeg-states via de core-widgets [AppLoadingView],
 ///   [AppErrorRetry] en [AppEmptyState].
-///
-/// **Catalogus-segment:** de globale (ge-seedde) catalogus via
-/// [ProductCatalogService] — alleen-lezen kaarten (géén
-/// bewerken/verwijderen; de server antwoordt daar `404` op, API.md §4),
-/// mét foto-tile (de ge-seedde catalogus-tegels).
 ///
 /// Tab-content van [HomeScaffold] (geen eigen `Scaffold`): de
 /// "Product toevoegen"-FAB is een [Stack]-overleg, want de
@@ -59,13 +57,9 @@ class _ProductsPageState extends State<ProductsPage> {
       AllergenMasterService(widget.auth.api);
   late final FileService _files = FileService(widget.auth.api);
 
-  /// Segment: `0` = "Mijn producten" (huishoud-eigen, edit/delete),
-  /// `1` = "Catalogus" (globale, ge-seedde producten, alleen-lezen).
-  int _tab = 0;
-
   // ── Filters (naam + categorie, server-side — API.md §4) ─────────────
   /// Server-side naam-zoekveld; de invoer wordt gedebounced (350 ms)
-  /// vóórdat de lopende segment-lijst wordt herladen.
+  /// vóórdat de lijst wordt herladen.
   final TextEditingController _search = TextEditingController();
 
   Timer? _searchTimer;
@@ -84,21 +78,21 @@ class _ProductsPageState extends State<ProductsPage> {
 
   static const Duration _searchDebounce = Duration(milliseconds: 350);
 
+  /// Gecombineerde lijst (eigen + globale producten, één server-call
+  /// zonder `scope` — API.md §4).
   List<Product> _items = const [];
   bool _loading = true;
   Object? _loadError;
 
-  /// Catalogus-segment: globale producten (ge-seed: 32 — één page van
-  /// 100 dekt de volledige lijst; server-side paginatie blijft correct).
-  List<Product> _globalItems = const [];
-  bool _globalLoading = true;
-  Object? _globalError;
+  /// Allergen-slug → naam (masterlist; best-effort — het detail-scherm
+  /// toont bij een mislukte ophaling de slug zelf).
+  Map<String, String> _allergenNames = const {};
 
   @override
   void initState() {
     super.initState();
     _load();
-    _loadGlobal();
+    _loadAllergenNames();
   }
 
   @override
@@ -108,11 +102,11 @@ class _ProductsPageState extends State<ProductsPage> {
     super.dispose();
   }
 
-  /// Gedebounced herladen van het **actieve** segment: één request per
-  /// pauze in de invoer (zelfde patroon als [ProductPickerSheet]).
+  /// Gedebounced herladen van de lijst (zelfde patroon als
+  /// [ProductPickerSheet]).
   void _searchChanged(String _) {
     _searchTimer?.cancel();
-    _searchTimer = Timer(_searchDebounce, _reloadActive);
+    _searchTimer = Timer(_searchDebounce, _load);
   }
 
   /// Categorie-chip: opnieuw-tikken op de actieve chip (of op "Alle")
@@ -121,21 +115,28 @@ class _ProductsPageState extends State<ProductsPage> {
     setState(() {
       _categoryId = _categoryId == id ? null : id;
     });
-    _reloadActive();
+    _load();
   }
 
-  /// Het actieve segment opnieuw laden (met de actieve filters).
-  void _reloadActive() {
-    if (_tab == 0) {
-      _load();
-    } else {
-      _loadGlobal();
+  /// Allergen-masterlist (slug → naam, API.md §4) — best-effort: een
+  /// mislukte ophaling mag de pagina niet breken (het detail-scherm
+  /// toont dan de slugs zelf).
+  Future<void> _loadAllergenNames() async {
+    try {
+      final list = await _allergens.listAllergens();
+      if (!mounted) return;
+      setState(() {
+        _allergenNames = {for (final a in list) a.id: a.name};
+      });
+    } catch (_) {
+      // best-effort: het detail-scherm toont dan de slugs zelf.
     }
   }
 
-  /// `GET /recipes/products?scope=household&search=&category=`
-  /// (server-side filters, API.md §4; + de categorie-masterlist voor
-  /// de chips, best-effort). `true` = gelukt.
+  /// `GET /recipes/products?search=&category=` **zonder** `scope`
+  /// (API.md §4): globale (ge-seedde) producten + eigen huishoud-
+  /// producten in één pagina (size 100 = server-max), plus de
+  /// categorie-masterlist voor de chips (best-effort). `true` = gelukt.
   Future<bool> _load() async {
     setState(() {
       _loading = true;
@@ -143,10 +144,7 @@ class _ProductsPageState extends State<ProductsPage> {
     });
     try {
       final results = await Future.wait([
-        _products.listHousehold(
-          search: _search.text,
-          categoryId: _categoryId,
-        ),
+        _catalog.listProducts(size: 100, search: _search.text, categoryId: _categoryId),
         _categories.isEmpty
             ? _catalog
                 .listCategories()
@@ -155,7 +153,7 @@ class _ProductsPageState extends State<ProductsPage> {
       ]);
       if (!mounted) return false;
       setState(() {
-        _items = results[0] as List<Product>;
+        _items = (results[0] as ProductPage).content;
         _categories = results[1] as List<ProductCategory>;
         _loading = false;
       });
@@ -165,36 +163,6 @@ class _ProductsPageState extends State<ProductsPage> {
       setState(() {
         _loadError = e;
         _loading = false;
-      });
-      return false;
-    }
-  }
-
-  /// `GET /recipes/products?scope=global&search=&category=` (API.md §4)
-  /// — de volledige ge-seedde catalogus in één page (size 100 =
-  /// server-max), met de actieve filters.
-  Future<bool> _loadGlobal() async {
-    setState(() {
-      _globalLoading = true;
-      _globalError = null;
-    });
-    try {
-      final page = await _catalog.listGlobalProducts(
-        size: 100,
-        search: _search.text,
-        categoryId: _categoryId,
-      );
-      if (!mounted) return false;
-      setState(() {
-        _globalItems = page.content;
-        _globalLoading = false;
-      });
-      return true;
-    } catch (e) {
-      if (!mounted) return false;
-      setState(() {
-        _globalError = e;
-        _globalLoading = false;
       });
       return false;
     }
@@ -280,112 +248,87 @@ class _ProductsPageState extends State<ProductsPage> {
     }
   }
 
+  /// Tikken op een kaart → het detail-scherm ([ProductDetailSheet]):
+  /// foto, allergenen, verpakkingsvarianten, opslagregels — en voor
+  /// eigen producten een "Bewerk product"-knop (de globale catalogus
+  /// is alleen-lezen, API.md §4).
+  Future<void> _openDetail(Product product) async {
+    // De allergen-namen mogen nog niet geladen zijn (initState is async)
+    // → wacht er op, anders toont het scherm de slugs zelf.
+    if (_allergenNames.isEmpty) {
+      await _loadAllergenNames();
+    }
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => ProductDetailSheet(
+        product: product,
+        categoryName: _catalog.categoryName(product.category),
+        photoLoader: _files.fileBytes,
+        allergenNames: _allergenNames,
+        onEdit: product.global
+            ? null
+            : () async {
+                if (!mounted) return;
+                Navigator.of(context).pop();
+                await _openForm(product: product);
+              },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final bool isHousehold = _tab == 0;
-
     final Widget content;
-    if (isHousehold) {
-      if (_loading) {
-        content = const AppLoadingView();
-      } else if (_loadError != null) {
-        content = AppErrorRetry(
-          message: _message(_loadError!),
-          onRetry: _load,
-        );
-      } else if (_items.isEmpty) {
-        content = _filtering
-            ? const AppEmptyState(
-                icon: Icons.search_off,
-                title: 'Geen producten gevonden.',
-                subtitle: 'Pas de zoekterm of de categorie aan.',
-              )
-            : const AppEmptyState(
-                icon: Icons.category,
-                title: 'Nog geen eigen producten.',
-                subtitle:
-                    'Voeg producten toe die speciaal voor dit huishouden '
-                    'relevant zijn — met bewaarregels en, optioneel, een foto.',
-              );
-      } else {
-        content = ListView.separated(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-          itemCount: _items.length,
-          separatorBuilder: (_, _) => const SizedBox(height: 12),
-          itemBuilder: (context, index) => ProductCard(
-            product: _items[index],
-            photoLoader: _files.fileBytes,
-            categoryName: _catalog.categoryName(_items[index].category),
-            onEdit: () => _openForm(product: _items[index]),
-            onDelete: () => _confirmDelete(_items[index]),
-          ),
-        );
-      }
+    if (_loading) {
+      content = const AppLoadingView();
+    } else if (_loadError != null) {
+      content = AppErrorRetry(
+        message: _message(_loadError!),
+        onRetry: _load,
+      );
+    } else if (_items.isEmpty) {
+      content = _filtering
+          ? const AppEmptyState(
+              icon: Icons.search_off,
+              title: 'Geen producten gevonden.',
+              subtitle: 'Pas de zoekterm of de categorie aan.',
+            )
+          : const AppEmptyState(
+              icon: Icons.category,
+              title: 'Nog geen producten.',
+              subtitle:
+                  'Voeg producten toe die speciaal voor dit huishouden '
+                  'relevant zijn — met bewaarregels en, optioneel, een foto.',
+            );
     } else {
-      if (_globalLoading) {
-        content = const AppLoadingView();
-      } else if (_globalError != null) {
-        content = AppErrorRetry(
-          message: _message(_globalError!),
-          onRetry: _loadGlobal,
-        );
-      } else if (_globalItems.isEmpty) {
-        content = _filtering
-            ? const AppEmptyState(
-                icon: Icons.search_off,
-                title: 'Geen producten gevonden.',
-                subtitle: 'Pas de zoekterm of de categorie aan.',
-              )
-            : const AppEmptyState(
-                icon: Icons.storefront_outlined,
-                title: 'De catalogus is (nog) leeg.',
-                subtitle: 'Globale producten verschijnen hier zodra ze zijn '
-                    'toegevoegd.',
-              );
-      } else {
-        // Alleen-lezen: [ProductCard] zónder onEdit/onDelete (server-zijde:
-        // PATCH/DELETE op globale producten → 404, API.md §4).
-        content = ListView.separated(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-          itemCount: _globalItems.length,
-          separatorBuilder: (_, _) => const SizedBox(height: 12),
-          itemBuilder: (context, index) => ProductCard(
-            product: _globalItems[index],
+      content = ListView.separated(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+        itemCount: _items.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 12),
+        itemBuilder: (context, index) {
+          final product = _items[index];
+          // Eigen product: bewerken/verwijderen; globale catalogus:
+          // alleen-lezen (PATCH/DELETE op globale producten → 404, API.md §4).
+          final isOwn = !product.global;
+          return ProductCard(
+            product: product,
             photoLoader: _files.fileBytes,
-            categoryName: _catalog.categoryName(_globalItems[index].category),
-          ),
-        );
-      }
+            categoryName: _catalog.categoryName(product.category),
+            onTap: () => _openDetail(product),
+            onEdit: isOwn ? () => _openForm(product: product) : null,
+            onDelete: isOwn ? () => _confirmDelete(product) : null,
+          );
+        },
+      );
     }
 
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-          child: SegmentedButton<int>(
-            segments: const [
-              ButtonSegment(
-                value: 0,
-                icon: Icon(Icons.inventory_2_outlined),
-                label: Text('Mijn producten'),
-              ),
-              ButtonSegment(
-                value: 1,
-                icon: Icon(Icons.storefront_outlined),
-                label: Text('Catalogus'),
-              ),
-            ],
-            selected: {_tab},
-            onSelectionChanged: (selection) {
-              setState(() => _tab = selection.first);
-              // De actieve filters gelden voor beide segmenten — het
-              // nieuw-actieve segment herladen zodat die direct kloppen.
-              _reloadActive();
-            },
-          ),
-        ),
-        // Filters (naam + categorie) — server-side, beide segmenten
-        // (API.md §4): dezelfde zoekvelden als [ProductPickerSheet].
+        // Filters (naam + categorie) — server-side (API.md §4): dezelfde
+        // zoekvelden als [ProductPickerSheet].
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
           child: AppTextField(
@@ -436,21 +379,21 @@ class _ProductsPageState extends State<ProductsPage> {
           child: Stack(
             children: [
               content,
-              // FAB alleen in het eigen-producten-segment: toevoegen is
-              // een huishoud-operatie (de catalogus is globale,
-              // alleen-lezen seed-data). FAB als Stack-overleg: de
-              // tab-content heeft géén eigen Scaffold (de balken zijn
+              // FAB: toevoegen is een huishoud-operatie — in de
+              // gecombineerde lijst altijd zichtbaar (de catalogus is
+              // globale, alleen-lezen seed-data). FAB als Stack-overleg:
+              // de tab-content heeft géén eigen Scaffold (de balken zijn
               // van [HomeScaffold]).
-              if (isHousehold && !_loading && _loadError == null)
+              if (!_loading && _loadError == null)
                 Positioned(
-                  right: 16,
-                  bottom: 16,
-                  child: FloatingActionButton.extended(
-                    onPressed: () => _openForm(),
-                    icon: const Icon(Icons.add),
-                    label: const Text('Product toevoegen'),
+                    right: 16,
+                    bottom: 16,
+                    child: FloatingActionButton.extended(
+                      onPressed: () => _openForm(),
+                      icon: const Icon(Icons.add),
+                      label: const Text('Product toevoegen'),
+                    ),
                   ),
-                ),
             ],
           ),
         ),

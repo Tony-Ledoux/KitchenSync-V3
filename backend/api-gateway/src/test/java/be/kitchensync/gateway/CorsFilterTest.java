@@ -48,12 +48,14 @@ class CorsFilterTest {
     @Test
     void preflightAcceptsTokenAndLlmHeaders() {
         // Spring eechoot de *gevraagde* headers terug; een niet-toegestane header
-        // zou hier een 403 opleveren. Vraag dus beide headers op om te bewijzen
-        // dat de app (browser) mag sturen met authorization + refresh-token.
+        // komt dan NIET terug in Access-Control-Allow-Headers en de browser
+        // blokkeert de echte request (CORS-fout). Vraag dus alle app-headers op
+        // om te bewijzen dat de app (browser) ze mag sturen.
         client.options().uri("/auth/login")
                 .header("Origin", "http://localhost:3000")
                 .header("Access-Control-Request-Method", "POST")
-                .header("Access-Control-Request-Headers", "authorization, x-refresh-token, x-llm-api-key")
+                .header("Access-Control-Request-Headers",
+                        "authorization, x-refresh-token, x-llm-api-key")
                 .exchange()
                 .expectStatus().isOk()
                 .expectHeader().values("Access-Control-Allow-Headers", values ->
@@ -61,6 +63,26 @@ class CorsFilterTest {
                                 .anySatisfy(v -> assertThat(v.toLowerCase()).contains("authorization"))
                                 .anySatisfy(v -> assertThat(v.toLowerCase()).contains("x-refresh-token"))
                                 .anySatisfy(v -> assertThat(v.toLowerCase()).contains("x-llm-api-key")));
+    }
+
+    @Test
+    void preflightAcceptsRequestIdHeader() {
+        // Regressie (AI-recepten, API.md §8 v0.1.27): de app stuurt bij
+        // POST /ai/generate-recipe een X-Request-Id-header (cancel-correlatie).
+        // Ontbreekt die in gateway.cors.allowed-headers, dan eechoot de
+        // preflight hem niet terug en blokkeert de browser de echte request —
+        // in de Flutter-web-app verscheen dat als onmiddellijke "CORS-fout";
+        // native clients (tablet) sturen géén preflight en werkten gewoon.
+        client.options().uri("/ai/generate-recipe")
+                .header("Origin", "http://localhost:3000")
+                .header("Access-Control-Request-Method", "POST")
+                .header("Access-Control-Request-Headers",
+                        "authorization, x-refresh-token, content-type, x-request-id")
+                .exchange()
+                .expectStatus().isOk()
+                .expectHeader().values("Access-Control-Allow-Headers", values ->
+                        assertThat(values)
+                                .anySatisfy(v -> assertThat(v.toLowerCase()).contains("x-request-id")));
     }
 
     @Test

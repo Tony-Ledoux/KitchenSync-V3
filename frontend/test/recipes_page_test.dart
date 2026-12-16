@@ -163,9 +163,8 @@ void main() {
       expect(find.byType(Image), findsOneWidget);
       expect(find.byTooltip('Recept bewerken'), findsOneWidget);
       expect(find.byTooltip('Recept verwijderen'), findsOneWidget);
-      // De segmenten en de FAB.
-      expect(find.text('Mijn recepten'), findsOneWidget);
-      expect(find.text('Catalogus'), findsOneWidget);
+      // De "Recept toevoegen"-FAB (altijd zichtbaar — de lijst is
+      // gecombineerd: eigen + globale recepten in één lijn).
       expect(find.widgetWithText(FloatingActionButton, 'Recept toevoegen'),
           findsOneWidget);
     });
@@ -604,9 +603,8 @@ void main() {
       await tester.pumpWidget(_app(RecipesPage(auth: auth)));
       await tester.pumpAndSettle();
 
-      // Naar de catalogus-segment.
-      await tester.tap(find.text('Catalogus'));
-      await tester.pumpAndSettle();
+      // Gecombineerde lijst: het globale recept staat direct in de lijst
+      // (geén segment-separatie meer).
       expect(find.text('Broodje kaas'), findsOneWidget);
       // Globaal recept: géén delete, wél "Kopieer".
       expect(find.byTooltip('Recept verwijderen'), findsNothing);
@@ -620,9 +618,10 @@ void main() {
           calls.where((c) =>
               c.method == 'POST' && c.url.path == '/recipes/g1/fork'),
           hasLength(1));
-      // Terug op "Mijn recepten" — de kopie staat er met de
-      // "gekopieerd"-markering en is nu zelf te verwijderen.
-      expect(find.text('Broodje kaas'), findsOneWidget);
+      // De kopie staat nu in de gecombineerde lijst, met de
+      // "gekopieerd"-markering en is nu zelf te verwijderen; het
+      // globale origineel blijft er (alleen-lezen).
+      expect(find.text('Broodje kaas'), findsNWidgets(2));
       expect(find.text('gekopieerd'), findsOneWidget);
       expect(find.byTooltip('Recept verwijderen'), findsOneWidget);
       expect(
@@ -681,9 +680,6 @@ void main() {
       await tester.pumpWidget(_app(RecipesPage(auth: auth)));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Catalogus'));
-      await tester.pumpAndSettle();
-
       // Kaart: naam + "o.a. Brie" (géén UUID op het catalogusscherm).
       expect(find.text('Brie met roggenbrood'), findsOneWidget);
       expect(find.text('o.a. Brie'), findsOneWidget);
@@ -691,10 +687,12 @@ void main() {
           reason: 'UUID op het catalogusscherm = de bug');
 
       // Kaart tikken → read-only detail (géén bewerkingsformulier).
+      // De "Recept toevoegen"-FAB staat wél op de pagina (altijd zichtbaar
+      // in de gecombineerde lijst) — achter de modale sheet, dus die
+      // controleert hier níét.
       await tester.tap(find.widgetWithText(Card, 'Brie met roggenbrood'));
       await tester.pumpAndSettle();
       expect(find.text('Recept wijzigen'), findsNothing);
-      expect(find.text('Recept toevoegen'), findsNothing);
 
       // Detail-inhoud: beschrijving, meta-regel, ingrediënt (naam +
       // hoeveelheid) en beide stappen.
@@ -965,29 +963,33 @@ void main() {
 
       await tester.pumpWidget(_app(RecipesPage(auth: auth)));
       await tester.pumpAndSettle();
+      // Gecombineerde lijst: eigen én globale recepten samen.
       expect(find.text('Kipstoofpot'), findsOneWidget);
       expect(find.text('Melkshake'), findsOneWidget);
+      expect(find.text('Broodje kaas'), findsOneWidget);
+      expect(find.text('Citroenshake'), findsOneWidget);
 
       // Zoeken op naam: de invoer wordt gedebounced (350 ms) vóór de
-      // herladen — de clock 400 ms door laten lopen.
+      // herladen — de clock 400 ms door laten lopen. De filters gelden
+      // voor beide bronnen in één ophaling.
       await tester.enterText(find.widgetWithText(AppTextField, 'Zoeken'),
           'shake');
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pumpAndSettle();
       expect(mineQueries.last.queryParameters['search'], 'shake');
+      expect(catalogQueries.last.queryParameters['search'], 'shake');
+      // Eigen én globale "shake"s blijven staan.
       expect(find.text('Melkshake'), findsOneWidget);
+      expect(find.text('Citroenshake'), findsOneWidget);
       expect(find.text('Kipstoofpot'), findsNothing);
+      expect(find.text('Broodje kaas'), findsNothing);
 
-      // Categorie-chip (slug, API.md §4): shake ∧ drank = Melkshake.
+      // Categorie-chip (slug, API.md §4): shake ∧ drank = beide shakes.
       await tester.tap(find.widgetWithText(FilterChip, 'Drank'));
       await tester.pumpAndSettle();
       expect(mineQueries.last.queryParameters['category'], 'drank');
-      expect(find.text('Melkshake'), findsOneWidget);
-
-      // Catalogus-segment: de actieve filters gelden daar ook.
-      await tester.tap(find.text('Catalogus'));
-      await tester.pumpAndSettle();
       expect(catalogQueries.last.queryParameters['category'], 'drank');
+      expect(find.text('Melkshake'), findsOneWidget);
       expect(find.text('Citroenshake'), findsOneWidget);
       expect(find.text('Broodje kaas'), findsNothing);
 
@@ -1003,6 +1005,8 @@ void main() {
       final last = catalogQueries.last;
       expect(last.queryParameters.containsKey('search'), isFalse);
       expect(last.queryParameters.containsKey('category'), isFalse);
+      expect(find.text('Kipstoofpot'), findsOneWidget);
+      expect(find.text('Melkshake'), findsOneWidget);
       expect(find.text('Broodje kaas'), findsOneWidget);
       expect(find.text('Citroenshake'), findsOneWidget);
     });

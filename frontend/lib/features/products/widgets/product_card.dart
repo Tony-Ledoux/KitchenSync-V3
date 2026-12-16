@@ -62,20 +62,25 @@ class ProductPhotoTile extends StatelessWidget {
 /// Eén product in de lijst: foto-tile, naam, categorie + eenheid en de
 /// opslagregels-samenvatting.
 ///
-/// **Huishoud-product** ([onEdit]/[onDelete] meegegeven): de acties
+/// Tikken = het detail-scherm ([ProductDetailSheet]) — zowel voor
+/// **eigen** huishoud-producten als **globale** catalogus-producten
+/// (zelfde patroon als [RecipeCard]).
+///
+/// **Huishoud-product** ([onEdit]/[onDelete] meegegeven): extra
+/// "Bewerk"- en "Verwijderen"-knoppen op de kaart; de acties
 /// (bewerken/verwijderen, bevestiging, API-calls) blijven op de roepende
-/// pagina via de callbacks — zelfde patroon als
-/// `StorageLocationCard`. De kaart is tiktabel → [onEdit].
+/// pagina via de callbacks.
 ///
 /// **Globale catalogus-product** (allebei `null`): alleen-lezen —
-/// géén tikgedrag, géén verwijderen-knop (PATCH/DELETE op globale
-/// producten → `404`, API.md §4).
+/// géén acties op de kaart (PATCH/DELETE op globale producten → `404`,
+/// API.md §4).
 class ProductCard extends StatelessWidget {
   const ProductCard({
     super.key,
     required this.product,
     required this.photoLoader,
     required this.categoryName,
+    required this.onTap,
     this.onEdit,
     this.onDelete,
   });
@@ -88,7 +93,10 @@ class ProductCard extends StatelessWidget {
   /// Toonbare categorienaam (masterlist-lookup); `null` = onbekend.
   final String? categoryName;
 
-  /// Geroepen op tikken (bewerken); `null` = alleen-lezen kaart.
+  /// Geroepen op tikken (het detail-scherm; eigen én globale producten).
+  final VoidCallback? onTap;
+
+  /// Geroepen op "Bewerk" (alleen eigen producten; `null` = catalogus).
   final VoidCallback? onEdit;
 
   /// Geroepen op "Verwijderen" (de pagina vraagt zelf om bevestiging);
@@ -106,7 +114,7 @@ class ProductCard extends StatelessWidget {
 
     return AppCard(
       padding: const EdgeInsets.all(12),
-      onTap: onEdit,
+      onTap: onTap,
       child: Row(
         children: [
           ProductPhotoTile(
@@ -144,6 +152,12 @@ class ProductCard extends StatelessWidget {
               ],
             ),
           ),
+          if (onEdit != null)
+            IconButton(
+              tooltip: 'Product bewerken',
+              icon: const Icon(Icons.edit_outlined),
+              onPressed: onEdit,
+            ),
           if (onDelete != null)
             IconButton(
               tooltip: 'Product verwijderen',

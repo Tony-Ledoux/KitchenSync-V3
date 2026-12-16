@@ -4002,3 +4002,127 @@ integration-tests) en file-service **51/51** (32 tegels);
 filter-testen; 4 form-tests gedesambigueerd). API-contract: §4
 (`category` op `GET /recipes` + `GET /recipes/catalog`) + changelog
 v0.1.28.
+
+## Feature 54 — CORS-fix: `X-Request-Id` in de gateway-allowed-headers (2026-12-16)
+
+Gebruikerstaak: AI-recept-generatie faalt in de Flutter-**web**app
+(browser) **onmiddellijk** met een CORS-fout; op de **tablet**
+(native) werkt dezelfde call. Net gebeurd sinds Feature 52
+(`f489c55`), die `X-Request-Id` als request-header is gaan sturen.
+
+**Diagnose (AI + mens gezamenlijk):**
+- **Mens:** de eerste aanwijzing — "het is een CORS-fout; mijn LLM
+  staat op dezelfde PC als de app (dev); op de tablet krijg ik wel
+  een recept". Dat vermeldt de browser-vs-native-split.
+- **AI:** de oorzaak — een custom request-header (`X-Request-Id`)
+  forceert een CORS-**preflight** (OPTIONS) in de browser. De
+  gateway beantwoordt de preflight met `Access-Control-Allow-Headers`
+  = `gateway.cors.allowed-headers`, en daar ontbrak
+  `X-Request-Id`. Spring eechoot alleen toegestane headers terug;
+  de ontbrekende header → browser blokkeert de echte POST →
+  onmiddellijke "CORS-fout". Native clients sturen geen preflight
+  (geen `Origin`) en merkten er niets van — vandaar de tablet.
+  `scripts/preflight_test.sh` bewijst het: vóór de fix
+  `Access-Control-Allow-Headers: authorization, content-type,
+  x-refresh-token` (géén `x-request-id`); na de fix wel.
+- De LLM-router zelf is níét de schuldige: de browser belt die
+  nooit, alle calls lopen gateway → ai-service → LLM. E2E
+  (`scripts/e2e_ai_recipe.py`) + frontend-vorm-repro
+  (`scripts/repro_frontend_ai.py`) draaiden beide door de gateway
+  al groen vóór deze fix — curl doet géén preflight, dus ze merkten
+  het niet.
+
+**AI (OpenCode/Qwen):**
+- `application.yml` (api-gateway): `allowed-headers` uitgebreid met
+  `X-Request-Id` (+ commentaar: waarom, en waarom native dit niet
+  merkte).
+- `CorsFilterTest`: nieuwe regression-test
+  `preflightAcceptsRequestIdHeader()` — preflight op
+  `POST /ai/generate-recipe` vraagt
+  `authorization, x-refresh-token, content-type, x-request-id` op en
+  eist dat `x-request-id` terugkomt in
+  `Access-Control-Allow-Headers` (Spring eechoot alleen toegestane
+  headers; een ontbrekende header = browser-blokkade).
+- `docs/API.md` §10: de CORS-lijst vermeldt nu `X-Request-Id`
+  (generate/cancel-correlatie, §8 v0.1.27) naast `Authorization`,
+  `X-Refresh-Token` en de BYO-LLM-headers.
+- `scripts/preflight_test.sh`: herbruikbare handmatige
+  preflight-simulatie (curl OPTIONS met de exacte header-set van de
+  app) voor debugging van dit type fout.
+- Gateway-image herbouwd + container herstart (`infra` compose);
+  preflight-test bevestigt `x-request-id` in
+  `Access-Control-Allow-Headers`.
+
+**Mens (beslissingen / review-punten):**
+- Kiezen voor **whitelist-uitbreiding** (specifieke header) i.p.v.
+  `allowed-headers: *` — de bestaande lijst is bewust expliciet, en
+  een wildcard-header-lijst is minder strikt dan de rest van de
+  CORS-config.
+- De LLM-router als oorzaak uitsluiten (table-klant, native) en
+  de browser-preflight aanwijzen — voor de fix.
+
+**Status (2026-12-16):** `mvn verify` api-gateway **27/27** (+1
+regression-test). Preflight (curl-simulatie van de browser) toont
+`Access-Control-Allow-Headers: authorization, content-type,
+x-refresh-token, x-request-id`. **Bevestigd door de gebruiker:**
+AI-recept-generatie werkt daarna in de Flutter-webapp (browser); de
+tablet werkte al (native).
+
+## Feature 55 — Producten & Recepten: één gecombineerde lijst + detail op elke kaart (2026-12-16)
+
+Gebruikerstaak: op beide tabs was de lijst opgesplitst in de
+segmenten "Mijn producten/Catalogus" resp. "Mijn recepten/Catalogus".
+Verwensing: **geén segment-split** — één gecombineerde lijst;
+**globale** items zijn alleen-lezen (géén bewerken/verwijderen),
+**eigen** items behouden die acties; en **elke** kaart opent een
+detail-scherm (producten hadden die nog niet — recepten al wel).
+
+**API-verkenning (AI):**
+- Producten: `GET /recipes/products` **zonder** `scope` levert al een
+  mixed-scope pagina (globale + eigen, server-side tenancy, API.md §4)
+  → één call, géén frontend-merge nodig.
+- Recepten: géén mixed-endpoint → de app merge client-side
+  (`listHousehold()` + `catalog()` parallel) — zelfde data die de
+  oude segmenten al ophaalden, één keer per tab.
+- `Product.global` / `Recipe.global` drijft al de zichtbaarheid van de
+  acties; de server antwoordt 404 op PATCH/DELETE van globale items.
+  **Géén API-wijziging** — puur frontend.
+
+**AI (OpenCode/Qwen):**
+- `products_page.dart`: herschreven — één lijst via
+  `_catalog.listProducts(size: 100, search:, categoryId:)` (géén
+  `scope`); `SegmentedButton` weg; de "Product toevoegen"-FAB is
+  altijd zichtbaar; edit/delete alleen als `!product.global`; tik op
+  een kaart → `ProductDetailSheet`.
+- `product_detail_sheet.dart` (**nieuw**): read-only detail in het
+  bestaande `RecipeDetailSheet`-patroon — foto, naam,
+  categorie · eenheid, allergenen, verpakkingsvarianten,
+  opslagregels; "Bewerk product"-knop alleen voor eigen producten
+  (pop't en opent daarna het form-sheet); helpers
+  `describeStorageLines()` + `_DetailPhoto`.
+- `product_card.dart`: `onTap` nu verplicht (→ detail) en een expliciete
+  "Bewerk"-knop naast de delete; `AppCard.onTap` wijs ik af op
+  `onTap` (was: `onEdit`).
+- `recipes_page.dart`: herschreven — één gecombineerde lijst (eigen
+  eerst, daarna de catalogus) via parallelle `listHousehold()` +
+  `catalog()`; `SegmentedButton` weg; beide FABs altijd zichtbaar
+  (AI-FAB nog steeds gated op `configured: true`); edit/delete alleen
+  als `!recipe.global`, forken voor globals; tik → bestaand
+  `RecipeDetailSheet`.
+- Tests: `products_page_test.dart`, `recipes_page_test.dart`,
+  `home_stubs_test.dart` — de segment-gerelateerde groepen
+  ("Catalogus-segment", "Mijn recepten/Catalogus"-taps, per-segment
+  FAB/leeg-state, `scope=global`-mock-branching) hereschreven naar
+  het gecombineerde gedrag: beide itemtypes in één lijst,
+  edit/delete alleen op niet-globale kaarten, forken op globals,
+  FABs altijd aanwezig, mixed-scope query zonder `scope`-param.
+
+**Mens (beslissingen / review-punten):**
+- Gebruiker-taakdefinitie: één lijst, globale read-only, detail op
+  elke kaart — de specificatie en de acceptatie.
+- Recepten: client-side merge (eigen + catalogus) i.p.v. een nieuw
+  server-endpoint — géén API-verandering voor dit feature.
+
+**Status (2026-12-16):** `flutter analyze` **no issues**;
+`flutter test` **199/199**. Frontend-only; API-contract ongewijzigd
+(`GET /recipes/products` mixed-scope bestond al — API.md §4).

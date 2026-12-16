@@ -269,7 +269,7 @@ void main() {
       expect(deletes.length, 2,
           reason: 'DELETE product én opruimen foto-bestand: $calls');
 
-      expect(find.text('Nog geen eigen producten.'), findsOneWidget);
+      expect(find.text('Nog geen producten.'), findsOneWidget);
       // Snackbar "verwijderd" — al weg na pumpAndSettle (5 s fake-time),
       // dus de bevestiging is impliciet via de lege lijst + de calls.
     });
@@ -634,20 +634,18 @@ void main() {
     });
   });
 
-  group('Catalogus-segment (globale producten)', () {
+  group('Gecombineerde lijst (globale producten)', () {
     testWidgets(
-        'toont globale producten alleen-lezen (géén FAB/delete-knop)',
+        'toont globale producten in de lijst, alleen-lezen (FAB wél)',
         (tester) async {
       final calls = <http.Request>[];
       final auth = _auth(MockClient((request) async {
         calls.add(request);
         final url = request.url;
         if (request.method == 'GET' && url.path == '/recipes/products') {
-          // Server-side scope-logica: globale catalogus vs. eigen huishoud.
-          if (url.queryParameters['scope'] == 'global') {
-            return _json(200, _page([_melk()]));
-          }
-          return _json(200, _page([_mozzarella()]));
+          // Eén gecombineerde ophaling **zonder** `scope` (API.md §4):
+          // globale catalogus + eigen huishoud in dezelfde lijst.
+          return _json(200, _page([_melk(), _mozzarella()]));
         }
         if (request.method == 'GET' &&
             url.path == '/recipes/product-categories') {
@@ -663,31 +661,25 @@ void main() {
       await tester.pumpWidget(_app(ProductsPage(auth: auth)));
       await tester.pumpAndSettle();
 
-      // Segment 0 ("Mijn producten"): eigen product + FAB aanwezig.
+      // Beide bronnen in één lijst (eigen + globale catalogus).
       expect(find.text('Mozzarella'), findsOneWidget);
-      expect(find.widgetWithText(FloatingActionButton, 'Product toevoegen'),
-          findsOneWidget);
-      // De globale call is wél meegegaan (scope=global, size 100).
+      expect(find.text('Melk'), findsOneWidget);
+      // De ophaling is mixed-scope: géén `scope`-param in de query.
       expect(
           calls.where((c) =>
               c.url.path == '/recipes/products' &&
-              c.url.queryParameters['scope'] == 'global' &&
-              c.url.queryParameters['size'] == '100'),
-          isNotEmpty);
+              c.url.queryParameters.containsKey('scope')),
+          isEmpty);
 
-      // Over naar het "Catalogus"-segment (zelfde patroon als de
-      // recepten-segment-testen: de segment-labels zijn de tekenen).
-      await tester.tap(find.text('Catalogus'));
-      await tester.pumpAndSettle();
-
-      // Globaal product met foto; géén acties (alleen-lezen, API.md §4).
-      expect(find.text('Melk'), findsOneWidget);
-      expect(find.byTooltip('Product verwijderen'), findsNothing);
-      expect(
-          find.widgetWithText(FloatingActionButton, 'Product toevoegen'),
-          findsNothing);
-      // Het eigen product hoort níét in dit segment.
-      expect(find.text('Mozzarella'), findsNothing);
+      // Eigen product: bewerken én verwijderen op de kaart. De globale
+      // catalogus is alleen-lezen (PATCH/DELETE → 404, API.md §4), dus
+      // er staat per pagina slechts één bewerken/verwijderen-knoppaar.
+      expect(find.byTooltip('Product bewerken'), findsOneWidget);
+      expect(find.byTooltip('Product verwijderen'), findsOneWidget);
+      // De "Product toevoegen"-FAB is altijd zichtbaar (toevoegen is een
+      // huishoud-operatie, onafhankelijk van de catalogus).
+      expect(find.widgetWithText(FloatingActionButton, 'Product toevoegen'),
+          findsOneWidget);
     });
   });
 
@@ -697,23 +689,21 @@ void main() {
     setUp(() => CacheConfig.resetForTests());
 
     testWidgets(
-        'zoekveld + categorie-chip filteren server-side in beide segmenten',
+        'zoekveld + categorie-chip filteren server-side (gecombineerde lijst)',
         (tester) async {
-      final globalQueries = <Uri>[];
-      final householdQueries = <Uri>[];
+      final queries = <Uri>[];
       final auth = _auth(MockClient((request) async {
         final url = request.url;
         if (request.method == 'GET' && url.path == '/recipes/products') {
           // De mock-gateway "is" de server: zelfde filter-logica
           // (case-insensitieve naam-match + categorie-id, API.md §4).
-          var items = <Map<String, dynamic>>[];
-          if (url.queryParameters['scope'] == 'global') {
-            globalQueries.add(url);
-            items = [_melk(), _rijst()];
-          } else {
-            householdQueries.add(url);
-            items = [_mozzarella()];
-          }
+          // Eén gecombineerde lijst: eigen + globale producten.
+          queries.add(url);
+          var items = <Map<String, dynamic>>[
+            _mozzarella(), // eigen (zuivel)
+            _melk(), // globale catalogus (zuivel)
+            _rijst(), // globale catalogus (bakkerij)
+          ];
           final search =
               (url.queryParameters['search'] ?? '').toLowerCase();
           if (search.isNotEmpty) {
@@ -741,33 +731,29 @@ void main() {
 
       await tester.pumpWidget(_app(ProductsPage(auth: auth)));
       await tester.pumpAndSettle();
+      // Gecombineerde lijst: eigen én globale producten samen.
+      expect(find.text('Mozzarella'), findsOneWidget);
+      expect(find.text('Melk'), findsOneWidget);
+      expect(find.text('Rijst'), findsOneWidget);
 
       // Zoeken op naam: de invoer wordt gedebounced (350 ms) vóór de
-      // herladen — de clock 400 ms door laten lopen. De zoek-opdracht
-      // geldt voor het **actieve** segment ("Mijn producten"); het
-      // inactieve segment wordt herladen met dezelfde filters bij
-      // de tabwissel (hieronder gecontroleerd).
+      // herladen — de clock 400 ms door laten lopen.
       await tester.enterText(find.widgetWithText(AppTextField, 'Zoeken'),
           'melk');
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pumpAndSettle();
-      expect(householdQueries.last.queryParameters['search'], 'melk');
-      // Segment 0 ("Mijn producten"): 'Melk' is geen eigen product →
-      // de filter-leeg-state.
-      expect(find.text('Geen producten gevonden.'), findsOneWidget);
-
-      // Catalogus-segment (zelfde actieve filters): 'Melk' wél.
-      await tester.tap(find.text('Catalogus'));
-      await tester.pumpAndSettle();
-      expect(globalQueries.last.queryParameters['search'], 'melk');
+      expect(queries.last.queryParameters['search'], 'melk');
+      // 'Melk' is een globale product → wél in de gecombineerde lijst;
+      // Mozzarella/Rijst vallen af op naam.
       expect(find.text('Melk'), findsOneWidget);
+      expect(find.text('Mozzarella'), findsNothing);
       expect(find.text('Rijst'), findsNothing);
 
       // Categorie-chip: server-side op de masterlist-id.
       await tester.tap(find.widgetWithText(FilterChip, 'Bakkerij'));
       await tester.pumpAndSettle();
-      expect(globalQueries.last.queryParameters['category'], 'bakkerij');
-      // Beide filters samen: melk ∧ bakkerij = leeg.
+      expect(queries.last.queryParameters['category'], 'bakkerij');
+      // Beide filters samen: melk ∧ bakkerij = leeg (melk is zuivel).
       expect(find.text('Geen producten gevonden.'), findsOneWidget);
 
       // Zoekterm wissen + "Alle" → onbeperkte lijst (géén params).
@@ -779,11 +765,12 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       await tester.tap(find.widgetWithText(FilterChip, 'Alle'));
       await tester.pumpAndSettle();
-      final last = globalQueries.last;
+      final last = queries.last;
       expect(last.queryParameters.containsKey('search'), isFalse);
       expect(last.queryParameters.containsKey('category'), isFalse);
       expect(find.text('Melk'), findsOneWidget);
       expect(find.text('Rijst'), findsOneWidget);
+      expect(find.text('Mozzarella'), findsOneWidget);
     });
   });
 }
