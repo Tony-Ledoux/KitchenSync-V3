@@ -14,7 +14,7 @@ import javax.imageio.ImageIO;
  * een gekleurd vierkant met de (truncated) productnaam erop. Geen externe
  * afhankelijkheid; deterministisch per {@code (label, color)}.
  *
- * <p>Wordt gebruikt door {@link CatalogPhotoSeed} om 30 test-PNG's te maken
+ * <p>Wordt gebruikt door {@link CatalogPhotoSeed} om 32 test-PNG's te maken
  * voor de globale productcatalogus (API.md §4/§7).
  */
 public final class PngGenerator {

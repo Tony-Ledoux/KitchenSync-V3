@@ -8,6 +8,7 @@ import 'package:frontend/core/widgets/app_empty_state.dart';
 import 'package:frontend/core/widgets/app_error_retry.dart';
 import 'package:frontend/core/widgets/app_loading_view.dart';
 import 'package:frontend/core/widgets/app_snackbar.dart';
+import 'package:frontend/core/widgets/app_text_field.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
 import 'package:frontend/features/files/services/file_service.dart';
 import 'package:frontend/features/products/services/household_product_service.dart';
@@ -62,11 +63,32 @@ class _ProductsPageState extends State<ProductsPage> {
   /// `1` = "Catalogus" (globale, ge-seedde producten, alleen-lezen).
   int _tab = 0;
 
+  // ── Filters (naam + categorie, server-side — API.md §4) ─────────────
+  /// Server-side naam-zoekveld; de invoer wordt gedebounced (350 ms)
+  /// vóórdat de lopende segment-lijst wordt herladen.
+  final TextEditingController _search = TextEditingController();
+
+  Timer? _searchTimer;
+
+  /// Geselecteerde categorie-id (masterlist); `null` = "Alle".
+  String? _categoryId;
+
+  /// Categorie-masterlist (best-effort — bij een laadfout blijven de
+  /// chips verborgen; het filter zelf blijft beschikbaar via de API).
+  List<ProductCategory> _categories = const [];
+
+  /// `true` als er een naam- of categorie-filter actief is — voor de
+  /// leeg-state-boodschap ("geen resultaten" i.p.v. "nog geen producten").
+  bool get _filtering =>
+      _search.text.trim().isNotEmpty || _categoryId != null;
+
+  static const Duration _searchDebounce = Duration(milliseconds: 350);
+
   List<Product> _items = const [];
   bool _loading = true;
   Object? _loadError;
 
-  /// Catalogus-segment: globale producten (ge-seed: 30 — één page van
+  /// Catalogus-segment: globale producten (ge-seed: 32 — één page van
   /// 100 dekt de volledige lijst; server-side paginatie blijft correct).
   List<Product> _globalItems = const [];
   bool _globalLoading = true;
@@ -79,8 +101,41 @@ class _ProductsPageState extends State<ProductsPage> {
     _loadGlobal();
   }
 
-  /// `GET /recipes/products?scope=household` (+ de categorie-masterlist
-  /// voor de chip-namen, best-effort). `true` = gelukt.
+  @override
+  void dispose() {
+    _searchTimer?.cancel();
+    _search.dispose();
+    super.dispose();
+  }
+
+  /// Gedebounced herladen van het **actieve** segment: één request per
+  /// pauze in de invoer (zelfde patroon als [ProductPickerSheet]).
+  void _searchChanged(String _) {
+    _searchTimer?.cancel();
+    _searchTimer = Timer(_searchDebounce, _reloadActive);
+  }
+
+  /// Categorie-chip: opnieuw-tikken op de actieve chip (of op "Alle")
+  /// schakelt het filter uit.
+  void _toggleCategory(String id) {
+    setState(() {
+      _categoryId = _categoryId == id ? null : id;
+    });
+    _reloadActive();
+  }
+
+  /// Het actieve segment opnieuw laden (met de actieve filters).
+  void _reloadActive() {
+    if (_tab == 0) {
+      _load();
+    } else {
+      _loadGlobal();
+    }
+  }
+
+  /// `GET /recipes/products?scope=household&search=&category=`
+  /// (server-side filters, API.md §4; + de categorie-masterlist voor
+  /// de chips, best-effort). `true` = gelukt.
   Future<bool> _load() async {
     setState(() {
       _loading = true;
@@ -88,14 +143,20 @@ class _ProductsPageState extends State<ProductsPage> {
     });
     try {
       final results = await Future.wait([
-        _products.listHousehold(),
-        _catalog
-            .listCategories()
-            .catchError((_) => <ProductCategory>[]),
+        _products.listHousehold(
+          search: _search.text,
+          categoryId: _categoryId,
+        ),
+        _categories.isEmpty
+            ? _catalog
+                .listCategories()
+                .catchError((_) => <ProductCategory>[])
+            : Future.value(_categories),
       ]);
       if (!mounted) return false;
       setState(() {
         _items = results[0] as List<Product>;
+        _categories = results[1] as List<ProductCategory>;
         _loading = false;
       });
       return true;
@@ -109,15 +170,20 @@ class _ProductsPageState extends State<ProductsPage> {
     }
   }
 
-  /// `GET /recipes/products?scope=global` (API.md §4) — de volledige
-  /// ge-seedde catalogus in één page (size 100 = server-max).
+  /// `GET /recipes/products?scope=global&search=&category=` (API.md §4)
+  /// — de volledige ge-seedde catalogus in één page (size 100 =
+  /// server-max), met de actieve filters.
   Future<bool> _loadGlobal() async {
     setState(() {
       _globalLoading = true;
       _globalError = null;
     });
     try {
-      final page = await _catalog.listGlobalProducts(size: 100);
+      final page = await _catalog.listGlobalProducts(
+        size: 100,
+        search: _search.text,
+        categoryId: _categoryId,
+      );
       if (!mounted) return false;
       setState(() {
         _globalItems = page.content;
@@ -228,13 +294,19 @@ class _ProductsPageState extends State<ProductsPage> {
           onRetry: _load,
         );
       } else if (_items.isEmpty) {
-        content = const AppEmptyState(
-          icon: Icons.category,
-          title: 'Nog geen eigen producten.',
-          subtitle:
-              'Voeg producten toe die speciaal voor dit huishouden relevant '
-              'zijn — met bewaarregels en, optioneel, een foto.',
-        );
+        content = _filtering
+            ? const AppEmptyState(
+                icon: Icons.search_off,
+                title: 'Geen producten gevonden.',
+                subtitle: 'Pas de zoekterm of de categorie aan.',
+              )
+            : const AppEmptyState(
+                icon: Icons.category,
+                title: 'Nog geen eigen producten.',
+                subtitle:
+                    'Voeg producten toe die speciaal voor dit huishouden '
+                    'relevant zijn — met bewaarregels en, optioneel, een foto.',
+              );
       } else {
         content = ListView.separated(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
@@ -258,12 +330,18 @@ class _ProductsPageState extends State<ProductsPage> {
           onRetry: _loadGlobal,
         );
       } else if (_globalItems.isEmpty) {
-        content = const AppEmptyState(
-          icon: Icons.storefront_outlined,
-          title: 'De catalogus is (nog) leeg.',
-          subtitle: 'Globale producten verschijnen hier zodra ze zijn '
-              'toegevoegd.',
-        );
+        content = _filtering
+            ? const AppEmptyState(
+                icon: Icons.search_off,
+                title: 'Geen producten gevonden.',
+                subtitle: 'Pas de zoekterm of de categorie aan.',
+              )
+            : const AppEmptyState(
+                icon: Icons.storefront_outlined,
+                title: 'De catalogus is (nog) leeg.',
+                subtitle: 'Globale producten verschijnen hier zodra ze zijn '
+                    'toegevoegd.',
+              );
       } else {
         // Alleen-lezen: [ProductCard] zónder onEdit/onDelete (server-zijde:
         // PATCH/DELETE op globale producten → 404, API.md §4).
@@ -298,10 +376,62 @@ class _ProductsPageState extends State<ProductsPage> {
               ),
             ],
             selected: {_tab},
-            onSelectionChanged: (selection) =>
-                setState(() => _tab = selection.first),
+            onSelectionChanged: (selection) {
+              setState(() => _tab = selection.first);
+              // De actieve filters gelden voor beide segmenten — het
+              // nieuw-actieve segment herladen zodat die direct kloppen.
+              _reloadActive();
+            },
           ),
         ),
+        // Filters (naam + categorie) — server-side, beide segmenten
+        // (API.md §4): dezelfde zoekvelden als [ProductPickerSheet].
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: AppTextField(
+            controller: _search,
+            label: 'Zoeken',
+            icon: Icons.search,
+            hint: 'Bijv. kaas of rijst',
+            onChanged: _searchChanged,
+          ),
+        ),
+        if (_categories.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 8, 0),
+            child: SizedBox(
+              height: 44,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: FilterChip(
+                      label: const Text('Alle'),
+                      selected: _categoryId == null,
+                      onSelected: (_) {
+                        // Alleen actief als er daadwerkelijk een
+                        // categorie geselecteerd is (anders is "Alle"
+                        // al de actieve staat).
+                        if (_categoryId != null) {
+                          _toggleCategory(_categoryId!);
+                        }
+                      },
+                    ),
+                  ),
+                  for (final c in _categories)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: FilterChip(
+                        label: Text(c.name),
+                        selected: _categoryId == c.id,
+                        onSelected: (_) => _toggleCategory(c.id),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
         Expanded(
           child: Stack(
             children: [

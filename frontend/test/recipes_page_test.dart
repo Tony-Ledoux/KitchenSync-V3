@@ -8,6 +8,7 @@ import 'package:http/testing.dart';
 
 import 'package:frontend/core/data/api_client.dart';
 import 'package:frontend/core/data/api_config.dart';
+import 'package:frontend/core/data/cache_config.dart';
 import 'package:frontend/core/data/token_backend.dart';
 import 'package:frontend/core/data/token_store.dart';
 import 'package:frontend/core/widgets/app_text_field.dart';
@@ -881,6 +882,129 @@ void main() {
       await tester.pumpAndSettle();
       expect(patched, isNotNull, reason: 'PATCH /recipes/r1 ontbreekt');
       expect(patched!['name'], 'Kipstoofpot');
+    });
+  });
+
+  group('Filters (naam + categorie, server-side)', () {
+    // De recepten-lijstcache is statisch (per isolate) — tussen tests
+    // resetten, anders levert een vorige "ongefilterde" load hier de
+    // stale lijst.
+    setUp(() => CacheConfig.resetForTests());
+
+    testWidgets(
+        'zoekveld + categorie-chip filteren server-side in beide segmenten',
+        (tester) async {
+      // Eén recept (eigen of globaal) met [category]-slug.
+      Map<String, dynamic> rec(
+          String id, String name, String category, {bool global = false}) =>
+          {
+            'id': id,
+            'global': global,
+            'householdId': global ? null : 'h1',
+            'name': name,
+            'category': category,
+            'description': null,
+            'photoRefs': <dynamic>[],
+            'mainPhotoRef': null,
+            'ingredients': <dynamic>[],
+            'steps': ['Stap 1.'],
+            'portions': 2,
+            'prepMinutes': null,
+            'cookMinutes': null,
+            'originRecipeId': null,
+          };
+
+      final mineQueries = <Uri>[];
+      final catalogQueries = <Uri>[];
+      final auth = _auth(MockClient((request) async {
+        final url = request.url;
+        if (request.method == 'GET' && url.path == '/recipes') {
+          mineQueries.add(url);
+          // De mock-gateway "is" de server: zelfde filter-logica
+          // (naam-match + categorie-slug, API.md §4).
+          var items = <Map<String, dynamic>>[
+            rec('m1', 'Kipstoofpot', 'hoofdmaaltijd'),
+            rec('m2', 'Melkshake', 'drank'),
+          ];
+          final search =
+              (url.queryParameters['search'] ?? '').toLowerCase();
+          if (search.isNotEmpty) {
+            items = items
+                .where((p) =>
+                    (p['name'] as String).toLowerCase().contains(search))
+                .toList();
+          }
+          final cat = url.queryParameters['category'];
+          if (cat != null && cat.isNotEmpty) {
+            items = items.where((p) => p['category'] == cat).toList();
+          }
+          return _json(200, _page(items));
+        }
+        if (request.method == 'GET' && url.path == '/recipes/catalog') {
+          catalogQueries.add(url);
+          var items = <Map<String, dynamic>>[
+            rec('g1', 'Broodje kaas', 'snack', global: true),
+            rec('g2', 'Citroenshake', 'drank', global: true),
+          ];
+          final search =
+              (url.queryParameters['search'] ?? '').toLowerCase();
+          if (search.isNotEmpty) {
+            items = items
+                .where((p) =>
+                    (p['name'] as String).toLowerCase().contains(search))
+                .toList();
+          }
+          final cat = url.queryParameters['category'];
+          if (cat != null && cat.isNotEmpty) {
+            items = items.where((p) => p['category'] == cat).toList();
+          }
+          return _json(200, _page(items));
+        }
+        return _json(404, {'code': 'NOT_FOUND', 'message': 'Onbekend.'});
+      }));
+
+      await tester.pumpWidget(_app(RecipesPage(auth: auth)));
+      await tester.pumpAndSettle();
+      expect(find.text('Kipstoofpot'), findsOneWidget);
+      expect(find.text('Melkshake'), findsOneWidget);
+
+      // Zoeken op naam: de invoer wordt gedebounced (350 ms) vóór de
+      // herladen — de clock 400 ms door laten lopen.
+      await tester.enterText(find.widgetWithText(AppTextField, 'Zoeken'),
+          'shake');
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      expect(mineQueries.last.queryParameters['search'], 'shake');
+      expect(find.text('Melkshake'), findsOneWidget);
+      expect(find.text('Kipstoofpot'), findsNothing);
+
+      // Categorie-chip (slug, API.md §4): shake ∧ drank = Melkshake.
+      await tester.tap(find.widgetWithText(FilterChip, 'Drank'));
+      await tester.pumpAndSettle();
+      expect(mineQueries.last.queryParameters['category'], 'drank');
+      expect(find.text('Melkshake'), findsOneWidget);
+
+      // Catalogus-segment: de actieve filters gelden daar ook.
+      await tester.tap(find.text('Catalogus'));
+      await tester.pumpAndSettle();
+      expect(catalogQueries.last.queryParameters['category'], 'drank');
+      expect(find.text('Citroenshake'), findsOneWidget);
+      expect(find.text('Broodje kaas'), findsNothing);
+
+      // Alles wissen: zoekterm + "Alle" → onbeperkte lijst (géén
+      // search/category-params). De "ongefilterde" combi is al
+      // geladen in initState en TTL-gecacht — zonder cache-reset zou
+      // deze herladen uit de cache komen en géén request sturen.
+      CacheConfig.resetForTests();
+      await tester.enterText(find.widgetWithText(AppTextField, 'Zoeken'), '');
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.widgetWithText(FilterChip, 'Alle'));
+      await tester.pumpAndSettle();
+      final last = catalogQueries.last;
+      expect(last.queryParameters.containsKey('search'), isFalse);
+      expect(last.queryParameters.containsKey('category'), isFalse);
+      expect(find.text('Broodje kaas'), findsOneWidget);
+      expect(find.text('Citroenshake'), findsOneWidget);
     });
   });
 }

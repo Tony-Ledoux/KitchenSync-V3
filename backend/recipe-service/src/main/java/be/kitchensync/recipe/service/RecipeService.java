@@ -1,6 +1,7 @@
 package be.kitchensync.recipe.service;
 
 import be.kitchensync.recipe.domain.Recipe;
+import be.kitchensync.recipe.domain.RecipeCategory;
 import be.kitchensync.recipe.repository.RecipeRepository;
 import be.kitchensync.recipe.web.ApiException;
 import be.kitchensync.recipe.web.dto.CreateRecipeRequest;
@@ -54,12 +55,21 @@ public class RecipeService {
 
     // ── Lezen ───────────────────────────────────────────────────────────
 
-    /** Globale receptencatalogus ({@code GET /recipes/catalog}, auth-only). */
-    public PageResponse<RecipeDto> catalog(String search, int page, int size) {
+    /**
+     * Globale receptencatalogus ({@code GET /recipes/catalog}, auth-only).
+     * {@code category} = recept-categorie-slug (§4 note, v0.1.26);
+     * onbekende slug → {@code 400 VALIDATION_ERROR}.
+     */
+    public PageResponse<RecipeDto> catalog(String search, String category,
+                                           int page, int size) {
         Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.ASC, "name"));
         Criteria c = Criteria.where("householdId").is(null);
         if (search != null && !search.trim().isEmpty()) {
             c.and("name").regex(Pattern.quote(search.trim()), "i");
+        }
+        String cat = validateCategoryFilter(category);
+        if (cat != null) {
+            c.and("category").is(cat);
         }
         return page(new Query(c).with(pageable), c, page, size);
     }
@@ -69,17 +79,23 @@ public class RecipeService {
      * = leeg resultaat (zelfde conventie als products
      * {@code scope=household} zonder huishouden: leeg, géén fout).
      *
+     * @param category recept-categorie-slug (§4 note, v0.1.26);
+     *                 onbekende slug → {@code 400 VALIDATION_ERROR}.
      * @param sort {@code name}/{@code createdAt}/{@code updatedAt},
      *             optioneel met {@code -} prefix voor dalend; default
      *             {@code createdAt} dalend.
      */
-    public PageResponse<RecipeDto> list(String householdId, String search,
+    public PageResponse<RecipeDto> list(String householdId, String search, String category,
                                         int page, int size, String sort) {
         Pageable pageable = PageRequest.of(page, size, parseSort(sort));
         String hh = householdId == null || householdId.isBlank() ? null : householdId.trim();
         Criteria c = Criteria.where("householdId").is(hh == null ? "" : hh);
         if (search != null && !search.trim().isEmpty()) {
             c.and("name").regex(Pattern.quote(search.trim()), "i");
+        }
+        String cat = validateCategoryFilter(category);
+        if (cat != null) {
+            c.and("category").is(cat);
         }
         return page(new Query(c).with(pageable), c, page, size);
     }
@@ -368,13 +384,32 @@ public class RecipeService {
         if (category == null || category.isBlank()) {
             return null;
         }
-        if (!be.kitchensync.recipe.domain.RecipeCategory.isValid(category)) {
+        if (!RecipeCategory.isValid(category)) {
             throw validationError(field,
                     "Onbekende recept-categorie: kies een van "
-                            + be.kitchensync.recipe.domain.RecipeCategory.IDS
+                            + RecipeCategory.IDS
                             + " (of laat het veld leeg).");
         }
-        return be.kitchensync.recipe.domain.RecipeCategory.normalize(category);
+        return RecipeCategory.normalize(category);
+    }
+
+    /**
+     * Categorie-filter voor {@code GET /recipes} en
+     * {@code GET /recipes/catalog}: afwezig/leeg = géén filter;
+     * aangegeven moet de slug geldig zijn (case-insensitief),
+     * anders {@code 400 VALIDATION_ERROR} (zelfde conventie als het
+     * schrijven van een recept-categorie).
+     */
+    private static String validateCategoryFilter(String category) {
+        if (category == null || category.isBlank()) {
+            return null;
+        }
+        if (!RecipeCategory.isValid(category)) {
+            throw validationError("category",
+                    "Onbekende recept-categorie: kies een van "
+                            + RecipeCategory.IDS + ".");
+        }
+        return RecipeCategory.normalize(category);
     }
 
     private static ApiException notFound() {

@@ -44,7 +44,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         properties = {
                 // 1 MB limiet voor de 413-test (productie-default: 8 MB).
                 "file.max-bytes=1048576",
-                // De catalogus-foto-seed zou 30 tegels in dezelfde store leggen
+                // De catalogus-foto-seed zou 32 tegels in dezelfde store leggen
                 // en de exacte key-telling hieronder (hasSize(1)) door de
                 // kast tillen — dus expliciet uit in deze test.
                 "kitchensync.catalog.photos.seed=false",

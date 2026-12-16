@@ -7,7 +7,7 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Canonieke productcatalogus (API.md §4, "ge-seed: 30 producten / 10
+ * Canonieke productcatalogus (API.md §4, "ge-seed: 32 producten / 10
  * categorieën"). Deze klasse is de <b>enige</b> bron voor de seed
  * (zelfde conventie als {@link AllergenCatalog} voor de EU-14).
  *
@@ -267,6 +267,18 @@ public final class ProductCatalog {
                     EMPTY),
             new ProductEntry("suiker", "Suiker", "pantry", "gram",
                     List.of(new ProductEntry.UnitEntry("pak", 1000, "gram")),
+                    List.of(),
+                    LocationType.KAST,
+                    Map.of(LocationType.KAST, "P36M"),
+                    EMPTY),
+            new ProductEntry("peper", "Peper", "pantry", "gram",
+                    List.of(),
+                    List.of(),
+                    LocationType.KAST,
+                    Map.of(LocationType.KAST, "P36M"),
+                    EMPTY),
+            new ProductEntry("zout", "Zout", "pantry", "gram",
+                    List.of(new ProductEntry.UnitEntry("theelepel", 6, "gram")),
                     List.of(),
                     LocationType.KAST,
                     Map.of(LocationType.KAST, "P36M"),

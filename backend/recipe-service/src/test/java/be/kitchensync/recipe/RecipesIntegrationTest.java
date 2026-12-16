@@ -257,6 +257,28 @@ class RecipesIntegrationTest {
     }
 
     @Test
+    void listCategoryFilterReturnsOnlyThatCategory() {
+        createRecipeWithCategory(HOUSEHOLD, "Soep van de dag", "hoofdmaaltijd");
+        createRecipeWithCategory(HOUSEHOLD, "Kokosmelkshake", "drank");
+        createRecipe(HOUSEHOLD, "Ongecategoriseerd");
+
+        JsonNode root = jsonNode(get("/recipes?category=drank", auth(HOUSEHOLD)));
+        assertThat(root.get("totalElements").asLong()).isEqualTo(1);
+        assertThat(root.get("content").get(0).get("name").asString()).isEqualTo("Kokosmelkshake");
+
+        // Slug-match is case-insensitief (zelfde conventie als het schrijven).
+        JsonNode upper = jsonNode(get("/recipes?category=DRANK", auth(HOUSEHOLD)));
+        assertThat(upper.get("totalElements").asLong()).isEqualTo(1);
+    }
+
+    @Test
+    void listWithUnknownCategoryReturns400() {
+        JsonNode root = jsonNode(get("/recipes?category=vliegtuig", auth(HOUSEHOLD)));
+        assertThat(root.get("code").asString()).isEqualTo("VALIDATION_ERROR");
+        assertThat(root.get("details").hasNonNull("category")).isTrue();
+    }
+
+    @Test
     void listSortByNameAscending() {
         createRecipe(HOUSEHOLD, "Banaanpannenkoek");
         createRecipe(HOUSEHOLD, "Aperitiefbitter");
@@ -556,6 +578,24 @@ class RecipesIntegrationTest {
         assertThat(root.get("totalElements").asLong()).isEqualTo(1);
     }
 
+    @Test
+    void catalogCategoryFilterReturnsOnlyThatCategory() {
+        seedGlobalRecipeWithCategory("Hoofdgerecht uit de seed", "hoofdmaaltijd");
+        seedGlobalRecipeWithCategory("Zomerse melkshake", "drank");
+        seedGlobalRecipe("Ongecategoriseerd globaal", null);
+
+        JsonNode root = jsonNode(get("/recipes/catalog?category=drank", auth(HOUSEHOLD)));
+        assertThat(root.get("totalElements").asLong()).isEqualTo(1);
+        assertThat(root.get("content").get(0).get("name").asString()).isEqualTo("Zomerse melkshake");
+    }
+
+    @Test
+    void catalogWithUnknownCategoryReturns400() {
+        JsonNode root = jsonNode(get("/recipes/catalog?category=vliegtuig", auth(HOUSEHOLD)));
+        assertThat(root.get("code").asString()).isEqualTo("VALIDATION_ERROR");
+        assertThat(root.get("details").hasNonNull("category")).isTrue();
+    }
+
     // ── Helpers ─────────────────────────────────────────────────────────
 
     private JsonNode jsonNode(String body) {
@@ -576,6 +616,31 @@ class RecipesIntegrationTest {
         String responseBody = exchange("/recipes", HttpMethod.POST,
                 new HttpEntity<>("{\"name\":\"" + name + "\",\"portions\":2}", h)).getBody();
         return jsonNode(responseBody).get("id").asString();
+    }
+
+    private String createRecipeWithCategory(String household, String name, String category) {
+        HttpHeaders h = auth(household);
+        h.setContentType(MediaType.APPLICATION_JSON);
+        String responseBody = exchange("/recipes", HttpMethod.POST,
+                new HttpEntity<>("{\"name\":\"" + name + "\",\"portions\":2,\"category\":\""
+                        + category + "\"}", h)).getBody();
+        return jsonNode(responseBody).get("id").asString();
+    }
+
+    /** Zet een <b>globaal</b> recept met categorie rechtstreeks in Mongo (geén API-call). */
+    private String seedGlobalRecipeWithCategory(String name, String category) {
+        Recipe r = new Recipe();
+        r.setId(java.util.UUID.randomUUID().toString());
+        r.setHouseholdId(null);
+        r.setName(name);
+        r.setCategory(category);
+        r.setSteps(java.util.List.of("Stap 1."));
+        r.setPortions(2);
+        Instant now = Instant.now();
+        r.setCreatedAt(now);
+        r.setUpdatedAt(now);
+        mongo.save(r);
+        return r.getId();
     }
 
     /** Zet een <b>globaal</b> recept rechtstreeks in Mongo (geén API-call). */

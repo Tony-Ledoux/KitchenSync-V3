@@ -3917,3 +3917,88 @@ Daarom kiest de **client** expliciet: "Annuleer" stuurt een
 **197/197** (de annuleer-test nu uitgebreid met de cancel-call-verificatie);
 `flutter analyze` **clean**. API-contract: §8 + changelog v0.1.27
 (`POST /ai/generate-recipe/cancel` + optionele `X-Request-Id` op generate).
+
+## Feature 53 — Peper & zout in de seed + naam-/categorie-zoeken op Producten & Recepten (API v0.1.28) (2026-12-16)
+
+Gebruikerstaak: (1) `peper` en `zout` horen in de globale
+productcatalogus (pantry, bewaarregels, géén allergenen); (2) de
+Producten- en Recepten-tab moeten zoeken op naam én filteren op
+categorie — **server-side**, zoveel mogelijk met reeds bestaande,
+herbruikbare widgets.
+
+**AI (OpenCode/Qwen) — backend (recipe-service + file-service):**
+- `ProductCatalog.PRODUCTS` (recipe-service) + `CatalogPhotos.PHOTOS`
+  (file-service): `peper` + `zout` — categorie `pantry`, eenheid
+  `gram`, géén allergenen; `zout` met eenheid-variant
+  `theelepel` = 6 gram; bewaarregels closed `{KAST: P36M}`, géén
+  open-toestand (zelfde conventie als `suiker`/`olijfolie`). De 1:1-regel
+  (PHOTOS ↔ PRODUCTS) blijft houden: 32 slugs aan beide kanten.
+- Alle "30 producten / 30 tegels"-claims → **32** (testen, javadoc,
+  README's, `application.yml`, `docs/API.md` §7). Historische
+  changelog-/AI_use-registraties blijven zoals ze waren.
+- Nieuwe unit-tests in `ProductCatalogTest`:
+  `pantrySeasoningsCarryNoAllergens()` +
+  `pantrySeasoningsStoreClosedInCabinet()`.
+- `RecipeService.catalog(search, category, page, size)` +
+  `list(householdId, search, category, page, size, sort)` met
+  `validateCategoryFilter` (null/blank = géén filter; ongeldige slug →
+  `400 VALIDATION_ERROR` met `details.category`) — consequent met de
+  bestaande schrijfvalidatie van `RecipeCategory.isValid` (v0.1.26).
+- `RecipesController`: `category` als `@RequestParam(required=false)`
+  op beide GET-endpoints.
+- Nieuwe integration-tests in `RecipesIntegrationTest`:
+  `listCategoryFilterReturnsOnlyThatCategory`,
+  `listWithUnknownCategoryReturns400`,
+  `catalogCategoryFilterReturnsOnlyThatCategory`,
+  `catalogWithUnknownCategoryReturns400` (+ helpers
+  `createRecipeWithCategory` / `seedGlobalRecipeWithCategory`).
+
+**AI (OpenCode/Qwen) — frontend:**
+- `recipe_service.dart`: `listHousehold({search, category, sort})` +
+  `catalog({search, category})` — de cache-key's zijn uitgebreid met
+  `category` (TTL-cache: zonder de nieuwe key zou een gefilterde load
+  een stale ongefilterde lijst opleveren, of omgekeerd).
+- `household_product_service.dart`: `listHousehold({search,
+  categoryId})` — de server-side `search`/`category`-params
+  (v0.1.15, ongewijzigd contract; `category` = ProductCategory-id)
+  + cache-key met beide params.
+- `products_page.dart` en `recipes_page.dart`: zoekveld via het
+  bestaande `AppTextField` (debounce 350 ms — zelfde patroon als
+  `ProductPickerSheet`) + een horizontale rij `FilterChip`s ("Alle" +
+  de categorieën: product-categorie-masterlist via `listCategories()`
+  voor producten, `recipeCategoryLabels`-slugs voor recepten). De
+  filters gelden voor **beide** segmenten: de tabwissel herlaadt het
+  nieuw-actieve segment met de actieve filters (`_reloadActive`).
+  Filter-bewuste leeg-states (`search_off`-icoon, "Geen producten/recepten
+  gevonden."). Dispose cleanup van de debounce-timer.
+- `test/products_page_test.dart` + `test/recipes_page_test.dart`:
+  nieuwe "Filters (naam + categorie, server-side)"-groep per pagina —
+  de mock-gateway simuleert de server-side filter-logica (naam-match +
+  categorie-id/slug) en de tests controleren de daadwerkelijke
+  query-params (incl. géén `search`/`category` na het wissen van de
+  filters; de TTL-cache wordt daarvoor via `CacheConfig.resetForTests()`
+  geleegd, anders komt de "ongefilterde" herladen uit de cache en
+  sturen we géén request).
+- Fix (bestaande tests): 4 product-form-tests tikten op
+  `find.text('Zuivel')` — met de nieuwe categorie-chips op de pagina
+  ambigue. Nu `find.widgetWithText(DropdownMenuItem<String?>,
+  'Zuivel')` (het menu-item, eenduidig).
+
+**Mens (beslissingen / review-punten):**
+- De filters zijn **server-side** (contract: `?category=` op beide
+  recepten-lijst-endpoints; producten gebruikten `search`/`category`
+  al) i.p.v. lokaal filteren van de geladen pagina — de
+  pagina-aantallen blijven correct en het contract blijft de bron van
+  waarheid.
+- Recept-categorie = **slug** (v0.1.26), product-categorie =
+  **masterlist-id** (UUID) — beide filters delen de UI-patroon maar
+  niet de id-conventie.
+- Herbruikbare widgets (`AppTextField`, `FilterChip`, `recipeCategoryLabels`)
+  i.p.v. nieuw UI-bouwwerk — expliciet gevraagd.
+
+**Status (2026-12-16):** `mvn verify` recipe-service **70/70** (+4
+integration-tests) en file-service **51/51** (32 tegels);
+`flutter analyze` **0 issues**; `flutter test` **199/199** (+2
+filter-testen; 4 form-tests gedesambigueerd). API-contract: §4
+(`category` op `GET /recipes` + `GET /recipes/catalog`) + changelog
+v0.1.28.

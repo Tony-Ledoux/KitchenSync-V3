@@ -45,17 +45,25 @@ class HouseholdProductService {
   /// `GET /recipes/products?scope=household` — alle eigen producten
   /// (page 0, size 100 = server-max; een huishouden heeft een beperkt
   /// aantal eigen producten). Soft-gedelete producten zijn uitgesloten.
-  Future<List<Product>> listHousehold() async {
-    const key = 'household|0|100|-|-';
+  ///
+  /// [search] = server-side case-insensitieve naam-match (API.md §4);
+  /// [categoryId] = categorie-filter (id uit de masterlist —
+  /// `Product.category` slaat de categorie-id op, geen slug).
+  Future<List<Product>> listHousehold(
+      {String? search, String? categoryId}) async {
+    final s = (search ?? '').trim();
+    final c = (categoryId ?? '').trim();
+    final key = 'household|${s.isEmpty ? '-' : s}|${c.isEmpty ? '-' : c}|-|-';
     final cached = _listCache.get(key);
     if (cached != null) return cached;
-    final query = Uri(
-      queryParameters: const {
-        'scope': 'household',
-        'page': '0',
-        'size': '100',
-      },
-    ).query;
+    final params = <String, String>{
+      'scope': 'household',
+      'page': '0',
+      'size': '100',
+    };
+    if (s.isNotEmpty) params['search'] = s;
+    if (c.isNotEmpty) params['category'] = c;
+    final query = Uri(queryParameters: params).query;
     final json = await _api.call('GET', '/recipes/products?$query');
     final page =
         json is Map<String, dynamic> ? json : const <String, dynamic>{};

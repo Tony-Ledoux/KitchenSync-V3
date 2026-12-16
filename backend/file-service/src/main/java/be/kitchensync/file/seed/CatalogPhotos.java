@@ -4,13 +4,13 @@ import java.awt.Color;
 import java.util.List;
 
 /**
- * De 30 producten van de globale productcatalogus (API.md §4), gereduceerd
+ * De 32 producten van de globale productcatalogus (API.md §4), gereduceerd
  * tot wat de foto-seed nodig heeft: de pad-<b>slug</b> (identiek aan de
  * product-slug in recipe-service's {@code ProductCatalog}) + een toonbaar
  * <b>label</b> voor de tegel.
  *
  * <p><b>LET OP (sync):</b> deze slugs moeten 1-op-1 overeenkomen met
- * {@code ProductCatalog.PRODUCTS} in recipe-service — zelfde 30 producten,
+ * {@code ProductCatalog.PRODUCTS} in recipe-service — zelfde 32 producten,
  * zelfde slugs. recipe-service slaat per product de {@code photoRef}
  * {@code files/public/catalog/{slug}.png} op; deze seed legt exact op die
  * key een tegel. Beide services testen hun eigen lijst; er is bewust géén
@@ -18,7 +18,7 @@ import java.util.List;
  *
  * <p>De tegel-<b>kleur</b> is géén data: die wordt deterministisch uit de
  * slug afgeleid ({@link #colorFor}) zodat er per product een stabiele,
- * onderling verschillende kleur ontstaat zonder 30 handmatige kleuren.
+ * onderling verschillende kleur ontstaat zonder 32 handmatige kleuren.
  */
 public final class CatalogPhotos {
 
@@ -58,6 +58,8 @@ public final class CatalogPhotos {
             new Photo("pasta", "Pasta"),
             new Photo("olijfolie", "Olijfolie"),
             new Photo("suiker", "Suiker"),
+            new Photo("peper", "Peper"),
+            new Photo("zout", "Zout"),
             new Photo("amandelen", "Amandelen"),
             new Photo("chocolade", "Chocolade")
     );

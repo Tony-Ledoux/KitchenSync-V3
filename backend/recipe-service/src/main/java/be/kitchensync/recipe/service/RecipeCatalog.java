@@ -6,7 +6,7 @@ import java.util.UUID;
 /**
  * Canonieke globale receptencatalogus (API.md §4, "ge-seed: 4 recepten").
  * Deze klasse is de <b>enige</b> bron voor de recepten-seed (zelfde
- * conventie als {@link ProductCatalog} voor de 30 producten en
+ * conventie als {@link ProductCatalog} voor de 32 producten en
  * {@link AllergenCatalog} voor de EU-14).
  *
  * <p>Bepaaldheid: globale recepten krijgen een <b>name-based UUID (v3)</b>

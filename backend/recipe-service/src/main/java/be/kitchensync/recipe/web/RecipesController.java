@@ -41,20 +41,27 @@ public class RecipesController {
     }
 
     /**
-     * Globale receptencatalogus (auth): {@code ?search=&page=&size=}.
+     * Globale receptencatalogus (auth):
+     * {@code ?search=&category=&page=&size=}.
+     * {@code category} = recept-categorie-slug (§4 note); onbekende slug →
+     * {@code 400 VALIDATION_ERROR}.
      * Letterlijke path-secant wint van {@code /{id}} — géén conflict.
      */
     @GetMapping("/catalog")
     public PageResponse<RecipeDto> catalog(
             @RequestHeader("X-User-Id") String userId,
             @RequestParam(required = false) String search,
+            @RequestParam(required = false) String category,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        return service.catalog(search, page, size);
+        return service.catalog(search, category, page, size);
     }
 
     /**
-     * Huishoud-recepten (lid): {@code ?search=&page=&size=&sort=createdAt,name}.
+     * Huishoud-recepten (lid):
+     * {@code ?search=&category=&page=&size=&sort=createdAt,name}.
+     * {@code category} = recept-categorie-slug (§4 note); onbekende slug →
+     * {@code 400 VALIDATION_ERROR}.
      * Zonder huishouden-header = leeg resultaat (conventie §4,
      * {@code scope=household}).
      */
@@ -63,10 +70,11 @@ public class RecipesController {
             @RequestHeader("X-User-Id") String userId,
             @RequestHeader(value = "X-Household-Id", required = false) String householdId,
             @RequestParam(required = false) String search,
+            @RequestParam(required = false) String category,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size,
             @RequestParam(required = false) String sort) {
-        return service.list(householdId, search, page, size, sort);
+        return service.list(householdId, search, category, page, size, sort);
     }
 
     /** Één recept (lid; globaal ook via catalog) inclusief ingredienten. */

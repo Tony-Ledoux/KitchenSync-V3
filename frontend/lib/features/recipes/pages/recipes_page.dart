@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
@@ -6,6 +8,7 @@ import 'package:frontend/core/widgets/app_empty_state.dart';
 import 'package:frontend/core/widgets/app_error_retry.dart';
 import 'package:frontend/core/widgets/app_loading_view.dart';
 import 'package:frontend/core/widgets/app_snackbar.dart';
+import 'package:frontend/core/widgets/app_text_field.dart';
 import 'package:frontend/features/ai/services/ai_service.dart';
 import 'package:frontend/features/ai/widgets/ai_recipe_sheet.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
@@ -71,6 +74,48 @@ class _RecipesPageState extends State<RecipesPage> {
   /// best-effort) — alleen dan is de "AI-recept"-FAB zichtbaar (API.md §8).
   bool _aiAvailable = false;
 
+  // ── Filters (naam + categorie, server-side — API.md §4) ─────────────
+  /// Server-side naam-zoekveld; de invoer wordt gedebounced (350 ms)
+  /// vóórdat het actieve segment wordt herladen.
+  final TextEditingController _search = TextEditingController();
+
+  Timer? _searchTimer;
+
+  /// Geselecteerde recept-categorie-slug (API.md §4, v0.1.26);
+  /// `null` = "Alle".
+  String? _category;
+
+  /// `true` als er een naam- of categorie-filter actief is — voor de
+  /// leeg-state-boodschap ("geen resultaten" i.p.v. "nog geen recepten").
+  bool get _filtering => _search.text.trim().isNotEmpty || _category != null;
+
+  static const Duration _searchDebounce = Duration(milliseconds: 350);
+
+  /// Gedebounced herladen van het **actieve** segment (zelfde patroon
+  /// als [ProductPickerSheet]).
+  void _searchChanged(String _) {
+    _searchTimer?.cancel();
+    _searchTimer = Timer(_searchDebounce, _reloadActive);
+  }
+
+  /// Categorie-chip: opnieuw-tikken op de actieve chip (of op "Alle")
+  /// schakelt het filter uit.
+  void _toggleCategory(String slug) {
+    setState(() {
+      _category = _category == slug ? null : slug;
+    });
+    _reloadActive();
+  }
+
+  /// Het actieve segment opnieuw laden (met de actieve filters).
+  void _reloadActive() {
+    if (_segment == 'mine') {
+      _loadMine();
+    } else {
+      _loadCatalog();
+    }
+  }
+
   // ── "Mijn recepten"-state ────────────────────────────────────────────
   List<Recipe> _mine = const [];
   bool _mineLoading = true;
@@ -96,6 +141,13 @@ class _RecipesPageState extends State<RecipesPage> {
     _loadAiAvailability();
     _loadMine();
     _loadCatalog();
+  }
+
+  @override
+  void dispose() {
+    _searchTimer?.cancel();
+    _search.dispose();
+    super.dispose();
   }
 
   /// `GET /ai/settings` (best-effort): bepaalt of de "AI-recept"-FAB
@@ -154,15 +206,18 @@ class _RecipesPageState extends State<RecipesPage> {
     }
   }
 
-  /// `GET /recipes` (+ best-effort ingredientennaam-lookups voor de
-  /// kaart-labels). `true` = gelukt.
+  /// `GET /recipes?search=&category=` (+ best-effort
+  /// ingredientennaam-lookups voor de kaart-labels). `true` = gelukt.
   Future<bool> _loadMine() async {
     setState(() {
       _mineLoading = true;
       _mineError = null;
     });
     try {
-      final items = await _recipes.listHousehold();
+      final items = await _recipes.listHousehold(
+        search: _search.text,
+        category: _category,
+      );
       Map<String, String> names = const {};
       Map<String, List<String>> allergens = const {};
       final ids = {
@@ -200,16 +255,20 @@ class _RecipesPageState extends State<RecipesPage> {
     }
   }
 
-  /// `GET /recipes/catalog` (globale recepten; auth-only) + best-effort
-  /// ingredientennaam-lookups (zelfde patroon als [_loadMine] — anders
-  /// tonen de catalogus-kaarten en het detail-scherm de product-UUID's).
+  /// `GET /recipes/catalog?search=&category=` (globale recepten;
+  /// auth-only) + best-effort ingredientennaam-lookups (zelfde patroon
+  /// als [_loadMine] — anders tonen de catalogus-kaarten en het
+  /// detail-scherm de product-UUID's).
   Future<void> _loadCatalog() async {
     setState(() {
       _catalogLoading = true;
       _catalogError = null;
     });
     try {
-      final items = await _recipes.catalog();
+      final items = await _recipes.catalog(
+        search: _search.text,
+        category: _category,
+      );
       Map<String, String> names = _names;
       Map<String, List<String>> allergens = _productAllergens;
       final ids = {
@@ -407,12 +466,18 @@ class _RecipesPageState extends State<RecipesPage> {
           onRetry: _loadMine,
         );
       } else if (_mine.isEmpty) {
-        content = const AppEmptyState(
-          icon: Icons.restaurant_menu,
-          title: 'Nog geen recepten.',
-          subtitle: 'Voeg je eerste eigen recept toe, of kopieer er één '
-              'uit de catalogus.',
-        );
+        content = _filtering
+            ? const AppEmptyState(
+                icon: Icons.search_off,
+                title: 'Geen recepten gevonden.',
+                subtitle: 'Pas de zoekterm of de categorie aan.',
+              )
+            : const AppEmptyState(
+                icon: Icons.restaurant_menu,
+                title: 'Nog geen recepten.',
+                subtitle: 'Voeg je eerste eigen recept toe, of kopieer er '
+                    'één uit de catalogus.',
+              );
       } else {
         content = ListView.separated(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
@@ -437,12 +502,18 @@ class _RecipesPageState extends State<RecipesPage> {
           onRetry: _loadCatalog,
         );
       } else if (_catalogRecipes.isEmpty) {
-        content = const AppEmptyState(
-          icon: Icons.menu_book_outlined,
-          title: 'De catalogus is (nog) leeg.',
-          subtitle: 'Globale recepten verschijnen hier zodra ze zijn '
-              'toegevoegd.',
-        );
+        content = _filtering
+            ? const AppEmptyState(
+                icon: Icons.search_off,
+                title: 'Geen recepten gevonden.',
+                subtitle: 'Pas de zoekterm of de categorie aan.',
+              )
+            : const AppEmptyState(
+                icon: Icons.menu_book_outlined,
+                title: 'De catalogus is (nog) leeg.',
+                subtitle: 'Globale recepten verschijnen hier zodra ze zijn '
+                    'toegevoegd.',
+              );
       } else {
         content = ListView.separated(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
@@ -477,8 +548,59 @@ class _RecipesPageState extends State<RecipesPage> {
               ),
             ],
             selected: {_segment},
-            onSelectionChanged: (selection) =>
-                setState(() => _segment = selection.first),
+            onSelectionChanged: (selection) {
+              setState(() => _segment = selection.first);
+              // De actieve filters gelden voor beide segmenten — het
+              // nieuw-actieve segment herladen zodat die direct kloppen.
+              _reloadActive();
+            },
+          ),
+        ),
+        // Filters (naam + categorie) — server-side, beide segmenten
+        // (API.md §4): dezelfde zoekvelden als [ProductPickerSheet].
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: AppTextField(
+            controller: _search,
+            label: 'Zoeken',
+            icon: Icons.search,
+            hint: 'Bijv. kipstoofpot of shake',
+            onChanged: _searchChanged,
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 8, 0),
+          child: SizedBox(
+            height: 44,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: FilterChip(
+                    label: const Text('Alle'),
+                    selected: _category == null,
+                    onSelected: (_) {
+                      // Alleen actief als er daadwerkelijk een
+                      // categorie geselecteerd is (anders is "Alle"
+                      // al de actieve staat).
+                      if (_category != null) {
+                        _toggleCategory(_category!);
+                      }
+                    },
+                  ),
+                ),
+                for (final entry in recipeCategoryLabels.entries)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: FilterChip(
+                      label: Text(entry.value),
+                      selected: _category == entry.key,
+                      onSelected: (_) => _toggleCategory(entry.key),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
         Expanded(

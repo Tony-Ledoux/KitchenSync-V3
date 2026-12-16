@@ -27,7 +27,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Integratie (Testcontainers, echte MongoDB) voor de productcatalogus
  * uit API.md §4:
  *
- * - seed 30 globale producten + 10 categorieën bij opstart;
+ * - seed 32 globale producten + 10 categorieën bij opstart;
  * - {@code GET /recipes/products}: globaal + eigen huishouden, filters,
  *   paginatie ({@code content/totalElements/...});
  * - {@code GET /recipes/product-categories}: 10 categorieën;
@@ -67,8 +67,8 @@ class ProductsIntegrationTest {
     void setUp() {
         // Isolatie: tests in deze klasse delen één MongoDB en JUnit garandeert
         // de testvolgorde niet — wis vóór elke test alle huishoud-producten
-        // zodat elke test start met alleen de 30 ge-seedde globale producten
-        // (anders telt bv. seeds30GlobalProducts ook producten van eerdere tests).
+        // zodat elke test start met alleen de 32 ge-seedde globale producten
+        // (anders telt bv. seeds32GlobalProducts ook producten van eerdere tests).
         mongo.remove(new org.springframework.data.mongodb.core.query.Query(
                         new org.springframework.data.mongodb.core.query.Criteria()
                                 .and("householdId").ne(null)),
@@ -86,9 +86,9 @@ class ProductsIntegrationTest {
     // ── Seed + categorieën ──────────────────────────────────────────────
 
     @Test
-    void seeds30GlobalProducts() {
+    void seeds32GlobalProducts() {
         JsonNode root = jsonNode(get("/recipes/products?size=100", auth(HOUSEHOLD)));
-        assertThat(root.get("totalElements").asLong()).isEqualTo(30);
+        assertThat(root.get("totalElements").asLong()).isEqualTo(32);
         assertThat(root.get("content").isArray()).isTrue();
 
         for (JsonNode p : root.get("content")) {
@@ -134,11 +134,11 @@ class ProductsIntegrationTest {
     void scopeGlobalAndHouseholdFilterCleanly() {
         createProduct(HOUSEHOLD, "Eigene peer", "fruit");
 
-        // scope=global: alleen de 30 ge-seedde globalen; eigen product uit,
+        // scope=global: alleen de 32 ge-seedde globalen; eigen product uit,
         // en de tellers zijn correct (het doel van de scope-param:
         // paginatie m.b.t. de globale subset).
         JsonNode global = jsonNode(get("/recipes/products?scope=global&size=100", auth(HOUSEHOLD)));
-        assertThat(global.get("totalElements").asLong()).isEqualTo(30);
+        assertThat(global.get("totalElements").asLong()).isEqualTo(32);
         for (JsonNode p : global.get("content")) {
             assertThat(p.get("global").asBoolean()).isTrue();
         }

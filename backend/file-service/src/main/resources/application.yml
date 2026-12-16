@@ -21,7 +21,7 @@ file:
 
 kitchensync:
   catalog:
-    # Seedt bij opstart de 30 catalogus-tegels op public/catalog/ (API.md §4/§7).
+    # Seedt bij opstart de 32 catalogus-tegels op public/catalog/ (API.md §4/§7).
     # Dev-default: aan. Tests zetten deze expliciet op false (zie
     # FileApiIntegrationTest) omdat die een exacte key-telling verwachten.
     photos:

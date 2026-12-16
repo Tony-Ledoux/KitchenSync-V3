@@ -41,17 +41,23 @@ class RecipeService {
   /// vers). De cache dekt beide queries, één `clear()` volstaat.
   static void invalidateRecipes() => _listCache.clear();
 
-  /// `GET /recipes?search=&sort=` — alle eigen huishoud-recepten
+  /// `GET /recipes?search=&category=&sort=` — alle eigen huishoud-recepten
   /// (page 0, size 100 = server-max; een huishouden heeft een beperkt
-  /// aantal recepten). `sort` = `name|createdAt|updatedAt`, optioneel
-  /// met `-` prefix voor dalend (server-side, API.md §4).
-  Future<List<Recipe>> listHousehold({String? search, String? sort}) async {
-    final key = 'household|${_keyPart(search)}|${_keyPart(sort)}';
+  /// aantal recepten). `category` = recept-categorie-slug (API.md §4,
+  /// v0.1.26: `hoofdmaaltijd|snack|dessert|drank|andere`); `sort` =
+  /// `name|createdAt|updatedAt`, optioneel met `-` prefix voor dalend
+  /// (server-side, API.md §4).
+  Future<List<Recipe>> listHousehold(
+      {String? search, String? category, String? sort}) async {
+    final key = 'household|${_keyPart(search)}|${_keyPart(category)}'
+        '|${_keyPart(sort)}';
     final cached = _listCache.get(key);
     if (cached != null) return cached;
     final params = <String, String>{'page': '0', 'size': '100'};
     final s = search?.trim();
     if (s != null && s.isNotEmpty) params['search'] = s;
+    final c = category?.trim();
+    if (c != null && c.isNotEmpty) params['category'] = c;
     final o = sort?.trim();
     if (o != null && o.isNotEmpty) params['sort'] = o;
     final json =
@@ -61,15 +67,18 @@ class RecipeService {
     return list;
   }
 
-  /// `GET /recipes/catalog?search=` — de globale receptencatalogus
-  /// (auth-only; alle leden zien dezelfde lijst).
-  Future<List<Recipe>> catalog({String? search}) async {
-    final key = 'catalog|${_keyPart(search)}';
+  /// `GET /recipes/catalog?search=&category=` — de globale
+  /// receptencatalogus (auth-only; alle leden zien dezelfde lijst).
+  /// `category` = recept-categorie-slug (API.md §4, v0.1.26).
+  Future<List<Recipe>> catalog({String? search, String? category}) async {
+    final key = 'catalog|${_keyPart(search)}|${_keyPart(category)}';
     final cached = _listCache.get(key);
     if (cached != null) return cached;
     final params = <String, String>{'page': '0', 'size': '100'};
     final s = search?.trim();
     if (s != null && s.isNotEmpty) params['search'] = s;
+    final c = category?.trim();
+    if (c != null && c.isNotEmpty) params['category'] = c;
     final json = await _api
         .call('GET', '/recipes/catalog?${Uri(queryParameters: params).query}');
     final list = _recipes(json);

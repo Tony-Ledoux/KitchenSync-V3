@@ -9,14 +9,14 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /**
- * Seedt bij opstart de 30 test-afbeeldingen voor de globale
+ * Seedt bij opstart de 32 test-afbeeldingen voor de globale
  * productcatalogus (API.md §4/§7): per product-slug één gegenereerde
  * PNG-tegel op {@code public/catalog/{slug}.png} — exact de key die
  * recipe-service als {@code photoRef} ({@code files/public/catalog/{slug}.png})
  * opslaat.
  *
  * <p><b>Idempotent:</b> {@code put} overschrijdt, dus herstarten of een
- * tweede opstart is veilig (dezelfde 30 tegels, zelfde keys).
+ * tweede opstart is veilig (dezelfde 32 tegels, zelfde keys).
  *
  * <p><b>Robuust:</b> een onbereikbare S3 mag de app niet crashen (zelfde
  * houding als {@code S3Config.ensureBucket}) — een mislukte put wordt

@@ -11,7 +11,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Unit-tests op de canonieke seed-data (API.md §4): 30 producten,
+ * Unit-tests op de canonieke seed-data (API.md §4): 32 producten,
  * 10 categorieën, allergenen = geldige EU-14-slugs, storage-keys =
  * geldige LocationType's, deterministische ids.
  */
@@ -22,8 +22,8 @@ class ProductCatalogTest {
             .collect(java.util.stream.Collectors.toSet());
 
     @Test
-    void productsTotal30() {
-        assertThat(ProductCatalog.PRODUCTS).hasSize(30);
+    void productsTotal32() {
+        assertThat(ProductCatalog.PRODUCTS).hasSize(32);
     }
 
     @Test
@@ -67,6 +67,13 @@ class ProductCatalogTest {
             assertThat(slug("chocolade").allergens()).contains("melk", "noten");
             assertThat(slug("tonijn-blik").allergens()).contains("vis", "sulfiet");
         }
+
+        @Test
+        void pantrySeasoningsCarryNoAllergens() {
+            // Peper en zout zijn geen EU-14-allergeen.
+            assertThat(slug("peper").allergens()).isEmpty();
+            assertThat(slug("zout").allergens()).isEmpty();
+        }
     }
 
     @Nested
@@ -85,6 +92,18 @@ class ProductCatalogTest {
                     assertThat(key).isIn(LocationType.KAST, LocationType.IJSKAST, LocationType.DIEPVRIEZER);
                 }
             }
+        }
+
+        @Test
+        void pantrySeasoningsStoreClosedInCabinet() {
+            // Peper/zout zijn droge basisproducten: voorkeur kast, gesloten
+            // 3 jaar houdbaar (zelfde conventie als suiker/olijfolie).
+            assertThat(slug("peper").preferred()).isEqualTo(LocationType.KAST);
+            assertThat(slug("peper").closed()).containsEntry(LocationType.KAST, "P36M");
+            assertThat(slug("peper").open()).isEmpty();
+            assertThat(slug("zout").preferred()).isEqualTo(LocationType.KAST);
+            assertThat(slug("zout").closed()).containsEntry(LocationType.KAST, "P36M");
+            assertThat(slug("zout").open()).isEmpty();
         }
 
         @Test

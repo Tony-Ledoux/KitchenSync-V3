@@ -11,7 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * End-to-end test (zonder Spring-context) van de catalogus-foto-seed: na
- * {@code run} staan er exact 30 tegels op {@code public/catalog/{slug}.png},
+ * {@code run} staan er exact 32 tegels op {@code public/catalog/{slug}.png},
  * met de juiste content-type en écht-leesbare PNG-inhoud. Ook idempotentie:
  * een tweede {@code run} verandert de key-set niet.
  */
@@ -24,7 +24,7 @@ class CatalogPhotoSeedTest {
     void seedsExactlyTheCatalogPhotos() throws Exception {
         seed.run(null);
 
-        assertThat(store.keys()).hasSize(30);
+        assertThat(store.keys()).hasSize(32);
         for (CatalogPhotos.Photo photo : CatalogPhotos.PHOTOS) {
             String key = "public/catalog/" + photo.slug() + ".png";
             MediaStore.StoredObject obj = store.get(key).orElseThrow();
@@ -67,7 +67,7 @@ class CatalogPhotoSeedTest {
         };
         new CatalogPhotoSeed(flaky).run(null);
 
-        // 29 van de 30 zijn er; de gefaalde ontbreekt, de rest slaagt.
+        // 31 van de 32 zijn er; de gefaalde ontbreekt, de rest slaagt.
         assertThat(flaky.get("public/catalog/melk.png")).isEmpty();
         assertThat(flaky.get("public/catalog/boter.png")).isPresent();
     }

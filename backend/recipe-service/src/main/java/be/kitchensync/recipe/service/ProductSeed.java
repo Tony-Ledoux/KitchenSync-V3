@@ -18,7 +18,7 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Seedt de productcatalogus bij opstarten (API.md §4: "ge-seed: 30 producten /
+ * Seedt de productcatalogus bij opstarten (API.md §4: "ge-seed: 32 producten /
  * 10 categorieën"). Idempotent (zelfde conventie als {@link AllergenSeed}):
  * alleen ontbrekende documenten worden aangemaakt; bestaande (eventueel
  * aangepaste) blijven onaangetast.

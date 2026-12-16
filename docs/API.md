@@ -279,8 +279,8 @@ ProductCategory { id, name }   // globale masterlist (ge-seed: 10 categorieën)
 | Methode | Path | Omschrijving |
 |---|---|---|
 | GET | `/recipes/allergens` | (auth) Allergen-masterlist voor UI-dropdowns, ge-seed EU-14 in de catalogusvolgorde. `[{id, name, examples[]}]` |
-| GET | `/recipes/catalog` | (auth) Globale (gezeede) receptencatalogus; `?search=&page=&size=` |
-| GET | `/recipes` | (lid) Huishoudrecepten; `?search=&page=&size=&sort=createdAt,name` |
+| GET | `/recipes/catalog` | (auth) Globale (gezeede) receptencatalogus; `?search=&category=&page=&size=` — `category` = recept-categorie-slug (§4 note; v0.1.28), ongeldige slug → `400 VALIDATION_ERROR` (`details.category`) |
+| GET | `/recipes` | (lid) Huishoudrecepten; `?search=&category=&page=&size=&sort=createdAt,name` — `category` = recept-categorie-slug (§4 note; v0.1.28), ongeldige slug → `400 VALIDATION_ERROR` (`details.category`) |
 | GET | `/recipes/{id}` | (lid; globaal ook via catalog) Recept inclusief ingredienten. |
 | POST | `/recipes` | (lid) Nieuw huishoudrecept; `category?` = recept-categorie-slug (§4 note) of weggelaten; ongeldige slug → `400 VALIDATION_ERROR`. |
 | POST | `/recipes/{id}/fork` | (lid) Globaal recept kopiëren naar huishouden → nieuw id, `originRecipeId` = bron. |
@@ -411,7 +411,7 @@ weggezet; terugbrengen met `PATCH {staged: true}`.
 
 - Upload: `multipart/form-data`, **JPG/PNG, max 8 MB**. Content-type ≠ beeld → `415`.
 - Paden: `public/catalog/{naam}.{ext}` (globale catalogus, vrij leesbaar — v0.1.15:
-  de 30 ge-seedde producttegels liggen op `public/catalog/{slug}.png`, exact de
+  de 32 ge-seedde producttegels liggen op `public/catalog/{slug}.png`, exact de
   `photoRef` die §4 opslaat; een upload met scope `catalog` krijgt een UUID) en
   `{householdId}/recipes|products|avatars/{uuid}.{ext}` (tenant-gescopet).
 - Tenant-check bij download: `X-Household-Id` moet met het pad matchen; mismatch → **404** (niet 403).
@@ -568,6 +568,25 @@ Client: bij `401` → sessie verlopen → login-scherm. Bij stream-herstel: eers
 `GET /planning/shoppinglist` om de volledige staat te syncen, daarna events verwerken.
 
 ## Changelog
+
+- **0.1.28** (2026-12-16) — **Peper & zout in de productcatalogus + naam-/categorie-zoeken op de Producten- en Recepten-tab.**
+  - **Seed: +2 globale producten (30 → 32):** `peper` en `zout`
+    (categorie `pantry`, eenheid `gram`, géén allergenen; `zout` met
+    eenheid-variant `theelepel` = 6 gram; bewaarregels closed
+    `{KAST: P36M}`, géén open-toestand) — zelfde conventie als
+    `suiker`/`olijfolie` (§4). De file-service-tegels blijven 1:1
+    (ook 32).
+  - **`GET /recipes` en `GET /recipes/catalog`: nieuw `?category=`**
+    = recept-categorie-slug (§4 note, v0.1.26); ongeldige slug →
+    `400 VALIDATION_ERROR` (`details.category`) — consequent met de
+    schrijfvalidatie. (De product-`?search=`/`?category=`-params zijn
+    ongewijzigd; `category` blijft de ProductCategory-**id**.)
+  - Frontend (geén contractverandering): zoekveld (debounced
+    350 ms) + categorie-chips op de Producten-tab (masterlist-id) en
+    de Recepten-tab (categorie-slug); de filters gelden voor beide
+    segmenten — de tabwissel herlaadt met de actieve filters;
+    filter-bewuste leeg-states; de TTL-cachekeys zijn uitgebreid met
+    de nieuwe params.
 
 - **0.1.27** (2026-12-16) — **Server-side annulering van de AI-recept-LLM-call: `POST /ai/generate-recipe/cancel`.**
   - **Nieuw endpoint `POST /ai/generate-recipe/cancel`** (§8, elk lid, `204`):

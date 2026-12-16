@@ -1,10 +1,10 @@
 # recipe-service
 
 Voedseldomein. Beheert de **allergen-masterlist**, de **productcatalogus**
-(ge-seed: 30 producten in 10 categorieën, alleen-lezen + eigen producten per
+(ge-seed: 32 producten in 10 categorieën, alleen-lezen + eigen producten per
 huishouden), de **globale receptencatalogus** (ge-seed, alleen-lezen) en de
 **huishouden-recepten** (privé, CRUD, fork met herkomstlink). Foto's worden
-als `ref` opgeslagen naar de file-service (de 30 producttegels zet file-service
+als `ref` opgeslagen naar de file-service (de 32 producttegels zet file-service
 bij opstart op `public/catalog/{slug}.png`).
 
 Woont op **MongoDB** (document-vormig recept/product-model).

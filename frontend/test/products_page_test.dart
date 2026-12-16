@@ -8,6 +8,7 @@ import 'package:http/testing.dart';
 
 import 'package:frontend/core/data/api_client.dart';
 import 'package:frontend/core/data/api_config.dart';
+import 'package:frontend/core/data/cache_config.dart';
 import 'package:frontend/core/data/token_backend.dart';
 import 'package:frontend/core/data/token_store.dart';
 import 'package:frontend/core/widgets/app_text_field.dart';
@@ -67,6 +68,18 @@ Map<String, dynamic> _melk() => {
       'units': <dynamic>[],
       'allergens': ['melk'],
       'photoRef': 'files/public/catalog/melk.png',
+    };
+
+/// Eén globale (ge-seedde) catalogus-product in een andere categorie
+/// (voor de categorie-filter-tests).
+Map<String, dynamic> _rijst() => {
+      'id': 'p-rijst',
+      'global': true,
+      'name': 'Rijst',
+      'category': 'bakkerij',
+      'unit': 'gram',
+      'units': <dynamic>[],
+      'allergens': <String>[],
     };
 
 /// Eén eigen huishoud-product (met foto + bewaarregels).
@@ -310,7 +323,8 @@ void main() {
       await tester.tap(
           find.widgetWithText(DropdownButtonFormField<String?>, 'Categorie'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Zuivel'));
+      // Het menu-item, niet de categorie-chip op de pagina erachter.
+      await tester.tap(find.widgetWithText(DropdownMenuItem<String?>, 'Zuivel'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, 'Toevoegen'));
       await tester.pump();
@@ -368,7 +382,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(categorie);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Zuivel'));
+      // Het menu-item, niet de categorie-chip op de pagina erachter.
+      await tester.tap(find.widgetWithText(DropdownMenuItem<String?>, 'Zuivel'));
       await tester.pumpAndSettle();
 
       // Opslagregels per locatie: de eerste locatiegroep is IJskast
@@ -428,7 +443,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(categorie);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Zuivel'));
+      // Het menu-item, niet de categorie-chip op de pagina erachter.
+      await tester.tap(find.widgetWithText(DropdownMenuItem<String?>, 'Zuivel'));
       await tester.pumpAndSettle();
 
       // "Beheren" → allergen-picker (bottom sheet) met de masterlist.
@@ -480,7 +496,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(categorie);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Zuivel'));
+      // Het menu-item, niet de categorie-chip op de pagina erachter.
+      await tester.tap(find.widgetWithText(DropdownMenuItem<String?>, 'Zuivel'));
       await tester.pumpAndSettle();
 
       // Standaard-voorkeur is Kast; de IJskast-chip is dus niet geselecteerd.
@@ -671,6 +688,102 @@ void main() {
           findsNothing);
       // Het eigen product hoort níét in dit segment.
       expect(find.text('Mozzarella'), findsNothing);
+    });
+  });
+
+  group('Filters (naam + categorie, server-side)', () {
+    // De caches zijn statisch (per isolate) — tussen tests resetten,
+    // anders levert een vorige "ongefilterde" load hier de stale lijst.
+    setUp(() => CacheConfig.resetForTests());
+
+    testWidgets(
+        'zoekveld + categorie-chip filteren server-side in beide segmenten',
+        (tester) async {
+      final globalQueries = <Uri>[];
+      final householdQueries = <Uri>[];
+      final auth = _auth(MockClient((request) async {
+        final url = request.url;
+        if (request.method == 'GET' && url.path == '/recipes/products') {
+          // De mock-gateway "is" de server: zelfde filter-logica
+          // (case-insensitieve naam-match + categorie-id, API.md §4).
+          var items = <Map<String, dynamic>>[];
+          if (url.queryParameters['scope'] == 'global') {
+            globalQueries.add(url);
+            items = [_melk(), _rijst()];
+          } else {
+            householdQueries.add(url);
+            items = [_mozzarella()];
+          }
+          final search =
+              (url.queryParameters['search'] ?? '').toLowerCase();
+          if (search.isNotEmpty) {
+            items = items
+                .where((p) =>
+                    (p['name'] as String).toLowerCase().contains(search))
+                .toList();
+          }
+          final cat = url.queryParameters['category'];
+          if (cat != null && cat.isNotEmpty) {
+            items = items.where((p) => p['category'] == cat).toList();
+          }
+          return _json(200, _page(items));
+        }
+        if (request.method == 'GET' &&
+            url.path == '/recipes/product-categories') {
+          return _json(200, _categories);
+        }
+        if (request.method == 'GET' && url.path.startsWith('/files/')) {
+          return http.Response.bytes(_kProductPng, 200,
+              headers: {'content-type': 'image/png'});
+        }
+        return _json(404, {'code': 'NOT_FOUND', 'message': 'Onbekend.'});
+      }));
+
+      await tester.pumpWidget(_app(ProductsPage(auth: auth)));
+      await tester.pumpAndSettle();
+
+      // Zoeken op naam: de invoer wordt gedebounced (350 ms) vóór de
+      // herladen — de clock 400 ms door laten lopen. De zoek-opdracht
+      // geldt voor het **actieve** segment ("Mijn producten"); het
+      // inactieve segment wordt herladen met dezelfde filters bij
+      // de tabwissel (hieronder gecontroleerd).
+      await tester.enterText(find.widgetWithText(AppTextField, 'Zoeken'),
+          'melk');
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      expect(householdQueries.last.queryParameters['search'], 'melk');
+      // Segment 0 ("Mijn producten"): 'Melk' is geen eigen product →
+      // de filter-leeg-state.
+      expect(find.text('Geen producten gevonden.'), findsOneWidget);
+
+      // Catalogus-segment (zelfde actieve filters): 'Melk' wél.
+      await tester.tap(find.text('Catalogus'));
+      await tester.pumpAndSettle();
+      expect(globalQueries.last.queryParameters['search'], 'melk');
+      expect(find.text('Melk'), findsOneWidget);
+      expect(find.text('Rijst'), findsNothing);
+
+      // Categorie-chip: server-side op de masterlist-id.
+      await tester.tap(find.widgetWithText(FilterChip, 'Bakkerij'));
+      await tester.pumpAndSettle();
+      expect(globalQueries.last.queryParameters['category'], 'bakkerij');
+      // Beide filters samen: melk ∧ bakkerij = leeg.
+      expect(find.text('Geen producten gevonden.'), findsOneWidget);
+
+      // Zoekterm wissen + "Alle" → onbeperkte lijst (géén params).
+      // De "ongefilterde" combi is al geladen in initState en
+      // TTL-gecacht — zonder cache-reset zou deze herladen uit de
+      // cache komen en géén request sturen.
+      CacheConfig.resetForTests();
+      await tester.enterText(find.widgetWithText(AppTextField, 'Zoeken'), '');
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.widgetWithText(FilterChip, 'Alle'));
+      await tester.pumpAndSettle();
+      final last = globalQueries.last;
+      expect(last.queryParameters.containsKey('search'), isFalse);
+      expect(last.queryParameters.containsKey('category'), isFalse);
+      expect(find.text('Melk'), findsOneWidget);
+      expect(find.text('Rijst'), findsOneWidget);
     });
   });
 }
