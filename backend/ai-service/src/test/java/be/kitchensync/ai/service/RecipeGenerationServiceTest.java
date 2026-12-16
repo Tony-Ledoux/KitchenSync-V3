@@ -14,9 +14,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Unit-tests voor de prompt-opbouw + de parse/validatie van het
- * LLM-antwoord (API.md §8, v0.1.26). Geen echte provider of zusterservices —
- * [HouseholdContext] wordt hier direct geconstrueerd.
+ * Unit-tests voor {@link PromptBuilder} + {@link ProposalParser} (API.md §8,
+ * v0.1.26): de prompt-opbouw en de parse/validatie van het LLM-antwoord.
+ * Geen echte provider of zusterservices — [HouseholdContext] wordt hier
+ * direct geconstrueerd.
  *
  * <p>De kernregels die hier gedekt zijn:
  * <ul>
@@ -72,7 +73,7 @@ class RecipeGenerationServiceTest {
 
     @Test
     void validProposalIsParsedAndValidated() {
-        RecipeProposal p = RecipeGenerationService.parseProposal(validRecipeJson(), ctx());
+        RecipeProposal p = ProposalParser.parseProposal(validRecipeJson(), ctx());
 
         assertThat(p.name()).isEqualTo("Kaasfondue met appel");
         assertThat(p.category()).isEqualTo("hoofdmaaltijd");
@@ -102,7 +103,7 @@ class RecipeGenerationServiceTest {
                                  "name":"onbekend","quantity":10,"unit":"gram"}],
                  "steps":[" Stap 1 "],"newProducts":[]}
                 """;
-        assertThatThrownBy(() -> RecipeGenerationService.parseProposal(json, ctx()))
+        assertThatThrownBy(() -> ProposalParser.parseProposal(json, ctx()))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("ontbreekt in de productcatalogus");
     }
@@ -119,7 +120,7 @@ class RecipeGenerationServiceTest {
                  "ingredients":[{"productId":"%s","name":"kaas","quantity":10,"unit":"gram"}],
                  "steps":["Eet op."],"newProducts":[]}
                 """.formatted(PRODUCT_ID);
-        assertThatThrownBy(() -> RecipeGenerationService.parseProposal(json, strict))
+        assertThatThrownBy(() -> ProposalParser.parseProposal(json, strict))
                 .isInstanceOf(ApiException.class)
                 .satisfies(t -> {
                     ApiException ex = (ApiException) t;
@@ -130,7 +131,7 @@ class RecipeGenerationServiceTest {
 
     @Test
     void unparseableAnswerIsRejected() {
-        assertThatThrownBy(() -> RecipeGenerationService.parseProposal("Hier is je recept!", ctx()))
+        assertThatThrownBy(() -> ProposalParser.parseProposal("Hier is je recept!", ctx()))
                 .isInstanceOf(ApiException.class)
                 .satisfies(t -> assertThat(((ApiException) t).getCode()).isEqualTo("LLM_RESPONSE_INVALID"));
     }
@@ -138,7 +139,7 @@ class RecipeGenerationServiceTest {
     @Test
     void markdownFencedJsonIsAccepted() {
         String json = "```json\n" + validRecipeJson() + "\n```";
-        RecipeProposal p = RecipeGenerationService.parseProposal(json, ctx());
+        RecipeProposal p = ProposalParser.parseProposal(json, ctx());
         assertThat(p.name()).isEqualTo("Kaasfondue met appel");
     }
 
@@ -150,7 +151,7 @@ class RecipeGenerationServiceTest {
                  "steps":["Voeg toe."],
                  "newProducts":[{"name":"vanille-extract","unit":"ml","category":"niet-bestand"}]}
                 """;
-        RecipeProposal p = RecipeGenerationService.parseProposal(json, ctx());
+        RecipeProposal p = ProposalParser.parseProposal(json, ctx());
         RecipeProposal.NewProductProposal np = p.newProducts().get(0);
         assertThat(np.category()).isIn(CATEGORY_ID, "44444444-4444-4444-4444-444444444444");
         assertThat(np.storage()).isNotNull();
@@ -165,7 +166,7 @@ class RecipeGenerationServiceTest {
                  "ingredients":[{"productId":"%s","name":"kaas","quantity":1,"unit":"gram"}],
                  "steps":[],"newProducts":[]}
                 """.formatted(PRODUCT_ID);
-        assertThatThrownBy(() -> RecipeGenerationService.parseProposal(json, ctx()))
+        assertThatThrownBy(() -> ProposalParser.parseProposal(json, ctx()))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("bereidingsstappen");
     }
@@ -175,7 +176,7 @@ class RecipeGenerationServiceTest {
         HouseholdContext strict = new HouseholdContext(
                 ctx().products(), List.of(),
                 List.of("pinda"), List.of("kaas"), ctx().categories(), ctx().allergens());
-        String prompt = RecipeGenerationService.buildUserPrompt(
+        String prompt = PromptBuilder.buildUserPrompt(
                 new GenerateRecipeRequest("vlot iets", "snack", 2), strict);
 
         assertThat(prompt).contains("pinda");
@@ -190,7 +191,7 @@ class RecipeGenerationServiceTest {
         HouseholdContext onbeperkt = new HouseholdContext(
                 ctx().products(), List.of(),
                 List.of(), List.of(), ctx().categories(), ctx().allergens());
-        String prompt = RecipeGenerationService.buildUserPrompt(
+        String prompt = PromptBuilder.buildUserPrompt(
                 new GenerateRecipeRequest(null, null, null), onbeperkt);
         assertThat(prompt).contains("allergenen: (geen bekend)");
         assertThat(prompt).contains("producten: (geen bekend)");

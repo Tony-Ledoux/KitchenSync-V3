@@ -104,7 +104,7 @@ public class LlmClient {
         }
         try {
             JsonNode root = json.readTree(body);
-            String content = root.path("choices").path(0).path("message").path("content").asText("");
+            String content = root.path("choices").path(0).path("message").path("content").asString("");
             if (content.isBlank()) {
                 throw new ApiException(502, "LLM_UPSTREAM_ERROR",
                         "De provider gaf een onherkenbaar antwoord — probeer het later opnieuw.");
@@ -159,13 +159,13 @@ public class LlmClient {
             List<ModelDto> models = new ArrayList<>();
             if (data.isArray()) {
                 for (JsonNode entry : data) {
-                    String id = entry.path("id").asText("");
+                    String id = entry.path("id").asString("");
                     if (id.isBlank()) {
                         continue;
                     }
                     String ownedBy = entry.path("owned_by").isMissingNode()
                             ? null
-                            : entry.path("owned_by").asText();
+                            : entry.path("owned_by").asString();
                     models.add(new ModelDto(id, ownedBy));
                 }
             }
@@ -187,9 +187,9 @@ public class LlmClient {
         if (body != null && !body.isBlank()) {
             try {
                 JsonNode root = json.readTree(body);
-                String message = root.path("error").path("message").asText("");
+                String message = root.path("error").path("message").asString("");
                 if (message.isBlank()) {
-                    message = root.path("message").asText("");
+                    message = root.path("message").asString("");
                 }
                 if (!message.isBlank()) {
                     return message.length() > MAX_PROVIDER_MESSAGE

@@ -3677,3 +3677,101 @@ productie-code gevonden.
 **Status:** api-gateway **27/27**, ai-service **56/56** tests groen
 (`mvn verify`); geen API-contractwijziging (response-formaten ongewijzigd);
 géén frontend-impact.
+
+---
+
+## Feature 50 — Compiler-waarschuwingen + SOLID-refactor + flow.md (2026-12-16)
+
+Gebruikerstaak: "Ik heb nog veel waarschuwingen die ik wil oplossen in de backend.
+Terwijl je daar mee bezig bent ga dan ook voor elke service na of het SOLID-principe
+gebruikt is en refactor zo nodig. Ik wil de flow van de backend snappen dus
+visualiseer de flow in het bestand flow.md van request tot response."
+
+**AI (OpenCode/Qwen) — deprecated-API-opschoning (alle services):**
+- Versie-accuraat gecheckt met `javap` op de lokaal opgeslagen jars ( géén aannames ):
+  - **Jackson 3.1.8** (databind): `JsonNode.asText()`/`asText(String)` → `asString()`/`asString(String)`;
+    `isTextual()` → `isString()`. **Niet** deprecated (ongemoeid gelaten):
+    `properties()`, `isNumber()`, `asDouble()`, `asInt()`.
+  - **jjwt-api 0.12.6**: `Jwts.parserBuilder()...parseClaimsJws(CharSequence)` →
+    `parseSignedClaims(CharSequence)`; `Jwt.getBody()` → `getPayload()`.
+  - Spring's `ResponseEntity.getBody()` is géén deprecated — niet aangepast.
+- Aangepaste bestanden (9): `api-gateway/jwt/JwtVerifier.java` (parseSignedClaims +
+  getPayload), en `asText()`/`isTextual()`-vervangingen verspreid over
+  ai-service, stock-service, recipe-service, file-service (tests en main) —
+  via `scripts/fix-deprecations.sh` (sed onder WSL), daarna handmatig verifieerd.
+- ai-service-integrationtests: ruwe `PostgreSQLContainer` → `PostgreSQLContainer<?>`
+  (2 bestanden), ongebruikte patroonvariabele `s` verwijderd (2 bestanden),
+  `@SuppressWarnings("unchecked")` op de bewust ruwe cast in
+  `modelsUsesTheStoredKeyAsBearerToken`.
+
+**AI (OpenCode/Qwen) — SOLID-review (alle 8 services) + gevonden refactors:**
+
+*auth-service (SRP — grootste winst):* de e-mail-opbouw (logo-Base64, QR-code,
+bijlagen, template-variabelen) was **3× letterlijk gedupliceerd** in
+`PasswordResetService`, `InvitationService` en `EmailChangeService`; de
+token-/code-minting (`newToken`/`newCode`, SecureRandom) 3× en
+`normalizeEmail` 4× (incl. `AuthService`).
+- Nieuw: `util/Tokens` (stateless `token()`/`code()`/`normalizeEmail()`) en
+  `service/AuthMailComposer` (`@Component`, injecteert `MailClient`) met één
+  `send(to, template, link, expiry, code, note, withQr)` die de logo-kop
+  (inline `cid:logo`), de QR (data-URI + gewone `qr.png`-bijlage — Google
+  strippen data-URI's) en de template-variabelen samenstelt en best-effort
+  verstuurt. De drie services roepen nu één methode aan; de gedupliceerde
+  blokken + `LOGO_RESOURCE`/`random`-velden zijn verdwenen.
+- `PasswordResetMailTest` aangepast: echte `AuthMailComposer` bovenop de
+  gemockte `MailClient` — de compositie (logo/QR-bijlagen, vars) blijft
+  gedekt; Mockito-`@Mock`-injectie is ná constructie, dus composer per test
+  opbouwen in `@BeforeEach`.
+
+*recipe-service (DIP):* `ProductService.list` bouwde de Mongo
+`Criteria`/`Query` zelf (MongoTemplate in de service-laag) terwijl de rest op
+de repository zit. De visibility/filterset is verhuisd naar een Spring-Data
+repository-fragment: nieuw `repository/ProductQuery` (interface, contract) +
+`ProductQueryImpl` (Mongo-detail; wordt door naamconventie aan
+`ProductRepository` gekoppeld). `ProductService` zit nu alleen nog op
+`ProductQuery` — `MongoTemplate`/`Criteria`/`Query`-imports verdwenen uit de
+service. Scope-gehalte (global/household/both + never-match zonder huishouden)
+is byte-identiek overgezet in `ProductQueryImpl.query()`.
+
+*stock-service (SRP-lek):* `InventoryService.consume()` retourneerde een
+`boolean` als HTTP-statusflag (200 vs 204) + een tweede `findDto()`-query in
+de controller. Nu: `consume()` retourneert `Optional<ItemDto>`
+(present = deels verbruikt, empty = item weg); de controller mapt
+present→200/empty→204. `findDto` verwijderd; `InventoryServiceTest` meegenomen
+(`isFalse()`/`isTrue()` → `isEmpty()`/`isPresent()`).
+
+*Niet aangepast (bewust, met redening in de review):* mail-service (dunne
+SMTP-relay, 1 class), `RecipeService`/`AuthService`/`ProductCatalog`/
+`FileController` (SRP/DIP/ISP/SP reeds net), planning-service
+(scaffold-only: application class + test, géén service-code).
+
+**AI (OpenCode/Qwen) — flow.md (repo-root, nieuw):**
+- Mermaid-diagrammen: architectuursoverzicht (8 services + datastores +
+  netwerken), filterketen van de gateway (CORS → RateLimit → Auth → route,
+  met de exacte order/offsets en de publieke paden), een voorbeeldrequest
+  van de Flutter-app tot het response (gateway→service→DB→terug),
+  de AI-recepten-flow met detail (auth→recipe-internal→LLM-proxy→terug,
+  incl. de eigen `X-User-Id`/`X-Household-Id`-headers van de interne calls),
+  de drie e-mail-flows (auth→`POST /mail/send`→SMTP→Mailpit), tenancy-/
+  sessiemodel (gateway-headers, refresh-rotatie + reuse-detectie) en een
+  endpoint-opschlagtaal per service.
+
+**Mens (beslissingen / review-punten):**
+- De drie SOLID-refactors hierboven moeten de gebruiker **reviewen** op
+  semantische identiteit — zeker de `ProductQueryImpl` (Mongo-query is
+  overgezet, niet herschreven) en de `AuthMailComposer.send(...)`-onderhandeling
+  (de `withQr=false`-vlag voor de e-mailwijzigingsflow is de enige
+  gedrag-afwijking tussen de drie flows).
+- De `InventoryServiceTest` is aangepast om de `Optional`-return te testen
+  (niet `boolean`); de HTTP-mapping 200/204 zit nu in de controller en wordt
+  gedekt door `StockIntegrationTest.consumeFullAndPartial` (echte HTTP).
+
+**Status (2026-12-16):** `mvn verify` **groen** op alle vijf de aangevallen
+services — auth-service, api-gateway, recipe-service (64/64), stock-service,
+file-service; ai-service reeds groen vóór deze SOLID-stap (56/56). Eén
+build-fout onderweg (recipe-service): het `ProductQuery`-fragment kon geen
+eigen bean zijn — de interface is nu **door `ProductRepository` geërfd**
+(Spring-Data-namingconventie voor fragment-resolutie), en `ProductService`
+roep de methoden aan via de repository (nog steeds op de abstractie).
+Géén API-contractwijziging: response-formaten en statuscodes ongewijzigd;
+alleen de interne class-splitsing.

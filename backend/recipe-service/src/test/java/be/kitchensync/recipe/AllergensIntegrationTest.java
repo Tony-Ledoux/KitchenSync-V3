@@ -74,13 +74,13 @@ class AllergensIntegrationTest {
         assertThat(root).hasSize(14);
 
         // Volgorde = seed-volgorde (EU-14), eerste is gluten.
-        assertThat(root.get(0).get("id").asText()).isEqualTo("gluten");
-        assertThat(root.get(13).get("id").asText()).isEqualTo("schelpdieren");
+        assertThat(root.get(0).get("id").asString()).isEqualTo("gluten");
+        assertThat(root.get(13).get("id").asString()).isEqualTo("schelpdieren");
 
         // Iedere entry heeft id + name + niet-lege examples (tooltip).
         for (JsonNode entry : root) {
-            assertThat(entry.get("id").asText()).isNotBlank();
-            assertThat(entry.get("name").asText()).isNotBlank();
+            assertThat(entry.get("id").asString()).isNotBlank();
+            assertThat(entry.get("name").asString()).isNotBlank();
             assertThat(entry.get("examples").isArray()).isTrue();
             assertThat(entry.get("examples")).isNotEmpty();
         }
@@ -88,7 +88,7 @@ class AllergensIntegrationTest {
         // Spot-checks: voorbeelden per allergene.
         assertThat(texts(find(root, "gluten").get("examples"))).contains("Tarwe");
         assertThat(texts(find(root, "noten").get("examples"))).contains("Amandel");
-        assertThat(find(root, "kreeftachtigen").get("name").asText()).isEqualTo("Kreeftachtigen");
+        assertThat(find(root, "kreeftachtigen").get("name").asString()).isEqualTo("Kreeftachtigen");
         assertThat(texts(find(root, "sesam").get("examples"))).contains("Tahini");
     }
 
@@ -104,13 +104,13 @@ class AllergensIntegrationTest {
 
     private static List<String> texts(JsonNode array) {
         List<String> out = new ArrayList<>();
-        array.forEach(node -> out.add(node.asText()));
+        array.forEach(node -> out.add(node.asString()));
         return out;
     }
 
     private static JsonNode find(JsonNode root, String id) {
         for (JsonNode entry : root) {
-            if (entry.get("id").asText().equals(id)) {
+            if (entry.get("id").asString().equals(id)) {
                 return entry;
             }
         }

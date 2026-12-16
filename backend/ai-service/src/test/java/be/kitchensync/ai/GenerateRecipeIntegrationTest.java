@@ -52,8 +52,13 @@ class GenerateRecipeIntegrationTest {
     private static final String CATEGORY_ID = "22222222-2222-2222-2222-222222222222";
 
     @Container
-    static final PostgreSQLContainer POSTGRES =
-            new PostgreSQLContainer("postgres:16").withDatabaseName("aidb");
+    static final PostgreSQLContainer<?> POSTGRES = newPostgres("aidb");
+
+    private static PostgreSQLContainer<?> newPostgres(String db) {
+        PostgreSQLContainer<?> c = new PostgreSQLContainer<>("postgres:16");
+        c.withDatabaseName(db);
+        return c;
+    }
 
     @DynamicPropertySource
     static void overrideProps(DynamicPropertyRegistry registry) {
@@ -233,7 +238,7 @@ class GenerateRecipeIntegrationTest {
                                         String userId, String householdId, String role,
                                         Object body) {
         HttpHeaders h = headers(userId, householdId, role);
-        if (body instanceof String s) {
+        if (body instanceof String) {
             h.setContentType(MediaType.APPLICATION_JSON);
         }
         return rest.exchange("http://localhost:" + port + path, method,

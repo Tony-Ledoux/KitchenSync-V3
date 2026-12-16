@@ -15,6 +15,7 @@ import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -144,20 +145,20 @@ public class InventoryService {
      *       overgebleven hoeveelheid (vrije tekst; de server rekent niet).</li>
      * </ul>
      */
-    public boolean consume(String householdId, String id, ConsumeRequest req) {
+    /**
+     * @return het item met de overgebleven hoeveelheid (deels verbruikt → 200),
+     *         of {@link Optional#empty()} bij volledig verbruiken (item weg → 204).
+     *         De HTTP-mapping (200/204) is taak van de controller — de service
+     *         draagt het domeinresultaat en geen statusflag.
+     */
+    public Optional<ItemDto> consume(String householdId, String id, ConsumeRequest req) {
         InventoryItem item = find(householdId, id);
         if (req == null || req.quantityText() == null || req.quantityText().isBlank()) {
             inventory.delete(item);
-            return false; // item verdwenen → 204
+            return Optional.empty(); // item verdwenen
         }
         item.setQuantityText(req.quantityText().trim());
-        return true; // gedeeltelijk → 200 + item
-    }
-
-    /** Item op id (tenant-check inbegrepen) — voor de controller na een partial-consume. */
-    @Transactional(readOnly = true)
-    public ItemDto findDto(String householdId, String id) {
-        return ItemDto.from(find(householdId, id));
+        return Optional.of(ItemDto.from(item));
     }
 
     // ── Tenancy ─────────────────────────────────────────────────────────

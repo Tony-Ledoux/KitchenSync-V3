@@ -11,9 +11,6 @@ import be.kitchensync.recipe.web.dto.UpdateProductRequest;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
-import org.springframework.data.mongodb.core.MongoTemplate;
-import org.springframework.data.mongodb.core.query.Criteria;
-import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -38,13 +35,10 @@ public class ProductService {
 
     private final ProductRepository repository;
     private final CategoryRepository categoryRepository;
-    private final MongoTemplate mongo;
 
-    public ProductService(ProductRepository repository, CategoryRepository categoryRepository,
-                          MongoTemplate mongo) {
+    public ProductService(ProductRepository repository, CategoryRepository categoryRepository) {
         this.repository = repository;
         this.categoryRepository = categoryRepository;
-        this.mongo = mongo;
     }
 
     // ── Lezen ───────────────────────────────────────────────────────────
@@ -59,26 +53,10 @@ public class ProductService {
                     "De invoer is onvolledig of ongeldig.", details);
         }
         Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.ASC, "name"));
-        Criteria criteria = baseCriteria(category, search);
-        // Eén `householdId`-conditie per query — twee condities op dezelfde
-        // key (via `.and`) zijn een ongeldige Mongo-query. `baseCriteria`
-        // draagt de search/category-filters, hier de tenant-conditie.
-        String hh = householdId == null || householdId.isBlank() ? null : householdId.trim();
-        if ("global".equals(s)) {
-            criteria.and("householdId").is(null);
-        } else if ("household".equals(s)) {
-            // Zonder huishouden = geen eigen producten
-            // (never-match → leeg resultaat, géén fout).
-            criteria.and("householdId").is(hh == null ? "" : hh);
-        } else if (hh != null) {
-            // Zonder scope: globaal + eigen huishouden; andermans blijft uit.
-            criteria.and("householdId").in(java.util.Arrays.asList(null, hh));
-        } else {
-            criteria.and("householdId").is(null);
-        }
-        Query query = new Query(criteria).with(pageable);
-        List<Product> docs = mongo.find(query, Product.class);
-        long total = mongo.count(new Query(criteria), Product.class);
+        // Zichtbaarheid- en filter-query in de repository-laag
+        // (ProductQuery-fragment) — ProductService zit op de abstractie (DIP).
+        List<Product> docs = repository.findVisible(householdId, s, category, search, pageable);
+        long total = repository.countVisible(householdId, s, category, search);
         int totalPages = size > 0 ? (int) Math.ceil((double) total / size) : 0;
         List<ProductDto> content = docs.stream().map(ProductDto::from).toList();
         return PageResponse.of(content, total, totalPages, page, size);
@@ -158,21 +136,6 @@ public class ProductService {
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────
-
-    private static Criteria baseCriteria(String category, String search) {
-        // Canoniek: Criteria.where(...) als eerste, daarna .and(...)-ketting.
-        // {deletedAt: null} matcht zowel expliciet-null als ontbrekend veld.
-        // NB: géén `householdId`-conditie hier — die staat exact één keer in
-        // [list] (twee condities op dezelfde key = ongeldige Mongo-query).
-        Criteria c = Criteria.where("deletedAt").is(null);
-        if (category != null && !category.isBlank()) {
-            c.and("category").is(category.trim());
-        }
-        if (search != null && !search.trim().isEmpty()) {
-            c.and("name").regex(java.util.regex.Pattern.quote(search.trim()), "i");
-        }
-        return c;
-    }
 
     private static boolean isAccessible(Product p, String householdId) {
         if (p.getHouseholdId() == null) {

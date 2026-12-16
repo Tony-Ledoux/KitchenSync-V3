@@ -92,11 +92,11 @@ class ProductsIntegrationTest {
         assertThat(root.get("content").isArray()).isTrue();
 
         for (JsonNode p : root.get("content")) {
-            assertThat(p.get("id").asText()).isNotBlank();
+            assertThat(p.get("id").asString()).isNotBlank();
             assertThat(p.get("global").asBoolean()).isTrue();
-            assertThat(p.get("name").asText()).isNotBlank();
-            assertThat(p.get("category").asText()).isNotBlank();
-            assertThat(p.get("unit").asText()).isNotBlank();
+            assertThat(p.get("name").asString()).isNotBlank();
+            assertThat(p.get("category").asString()).isNotBlank();
+            assertThat(p.get("unit").asString()).isNotBlank();
             assertThat(p.get("allergens").isArray()).isTrue();
             assertThat(p.get("storage").hasNonNull("preferred")).isTrue();
             assertThat(p.get("storage").hasNonNull("closed")).isTrue();
@@ -109,15 +109,15 @@ class ProductsIntegrationTest {
         assertThat(root.isArray()).isTrue();
         assertThat(root).hasSize(10);
         for (JsonNode c : root) {
-            assertThat(c.get("id").asText()).isNotBlank();
-            assertThat(c.get("name").asText()).isNotBlank();
+            assertThat(c.get("id").asString()).isNotBlank();
+            assertThat(c.get("name").asString()).isNotBlank();
         }
     }
 
     @Test
     void productCategoriesWithoutAuthReturns401() {
         JsonNode root = jsonNode(get("/recipes/product-categories", new HttpHeaders()));
-        assertThat(root.get("code").asText()).isEqualTo("UNAUTHENTICATED");
+        assertThat(root.get("code").asString()).isEqualTo("UNAUTHENTICATED");
     }
 
     @Test
@@ -126,7 +126,7 @@ class ProductsIntegrationTest {
 
         JsonNode root = jsonNode(get("/recipes/products?search=baan", authNoHousehold(USER)));
         for (JsonNode p : root.get("content")) {
-            assertThat(p.get("id").asText()).isNotEqualTo(createdId);
+            assertThat(p.get("id").asString()).isNotEqualTo(createdId);
         }
     }
 
@@ -154,7 +154,7 @@ class ProductsIntegrationTest {
 
         // Onbekende scope → 400 VALIDATION_ERROR (contract §1.1).
         JsonNode bad = jsonNode(get("/recipes/products?scope=alles", auth(HOUSEHOLD)));
-        assertThat(bad.get("code").asText()).isEqualTo("VALIDATION_ERROR");
+        assertThat(bad.get("code").asString()).isEqualTo("VALIDATION_ERROR");
     }
 
     // ── Filters ─────────────────────────────────────────────────────────
@@ -169,7 +169,7 @@ class ProductsIntegrationTest {
         JsonNode global = jsonNode(get("/recipes/products?scope=global&search=baan", auth(HOUSEHOLD)));
         for (JsonNode p : global.get("content")) {
             assertThat(p.get("global").asBoolean()).isTrue();
-            assertThat(p.get("name").asText().toLowerCase()).contains("baan");
+            assertThat(p.get("name").asString().toLowerCase()).contains("baan");
         }
 
         // scope=global + niet-bestaande naam → leeg (search is actief,
@@ -180,7 +180,7 @@ class ProductsIntegrationTest {
         // scope=household + search: het eigen product vindt zichzelf.
         JsonNode own = jsonNode(get("/recipes/products?scope=household&search=BANAAN", auth(HOUSEHOLD)));
         assertThat(own.get("totalElements").asLong()).isEqualTo(1);
-        assertThat(own.get("content").get(0).get("name").asText()).isEqualTo("Eigene banaan");
+        assertThat(own.get("content").get(0).get("name").asString()).isEqualTo("Eigene banaan");
     }
 
     @Test
@@ -188,7 +188,7 @@ class ProductsIntegrationTest {
         JsonNode root = jsonNode(get("/recipes/products?search=MELK", auth(HOUSEHOLD)));
         assertThat(root.get("content")).isNotEmpty();
         for (JsonNode p : root.get("content")) {
-            assertThat(p.get("name").asText().toLowerCase()).contains("melk");
+            assertThat(p.get("name").asString().toLowerCase()).contains("melk");
         }
     }
 
@@ -198,7 +198,7 @@ class ProductsIntegrationTest {
         JsonNode root = jsonNode(get("/recipes/products?category=" + zuivelId, auth(HOUSEHOLD)));
         assertThat(root.get("content")).isNotEmpty();
         for (JsonNode p : root.get("content")) {
-            assertThat(p.get("category").asText()).isEqualTo(zuivelId);
+            assertThat(p.get("category").asString()).isEqualTo(zuivelId);
         }
     }
 
@@ -209,10 +209,10 @@ class ProductsIntegrationTest {
         String id = createProduct(HOUSEHOLD, "Eigene sojaschil", "pantry");
 
         JsonNode fetched = jsonNode(get("/recipes/products/" + id, auth(HOUSEHOLD)));
-        assertThat(fetched.get("id").asText()).isEqualTo(id);
+        assertThat(fetched.get("id").asString()).isEqualTo(id);
         assertThat(fetched.get("global").asBoolean()).isFalse();
-        assertThat(fetched.get("householdId").asText()).isEqualTo(HOUSEHOLD);
-        assertThat(fetched.get("name").asText()).isEqualTo("Eigene sojaschil");
+        assertThat(fetched.get("householdId").asString()).isEqualTo(HOUSEHOLD);
+        assertThat(fetched.get("name").asString()).isEqualTo("Eigene sojaschil");
     }
 
     @Test
@@ -225,7 +225,7 @@ class ProductsIntegrationTest {
         String responseBody = exchange("/recipes/products", HttpMethod.POST,
                 new HttpEntity<>(body, h)).getBody();
         JsonNode root = jsonNode(responseBody);
-        assertThat(root.get("code").asText()).isEqualTo("VALIDATION_ERROR");
+        assertThat(root.get("code").asString()).isEqualTo("VALIDATION_ERROR");
         assertThat(root.get("details").hasNonNull("category")).isTrue();
     }
 
@@ -238,14 +238,14 @@ class ProductsIntegrationTest {
                 """;
         JsonNode root = jsonNode(exchange("/recipes/products", HttpMethod.POST,
                 new HttpEntity<>(body, h)).getBody());
-        assertThat(root.get("code").asText()).isEqualTo("UNAUTHENTICATED");
+        assertThat(root.get("code").asString()).isEqualTo("UNAUTHENTICATED");
     }
 
     @Test
     void otherHouseholdReadReturns404() {
         String id = createProduct(HOUSEHOLD, "Privé", "pantry");
         JsonNode root = jsonNode(get("/recipes/products/" + id, auth(OTHER_HOUSEHOLD)));
-        assertThat(root.get("code").asText()).isEqualTo("RESOURCE_NOT_FOUND");
+        assertThat(root.get("code").asString()).isEqualTo("RESOURCE_NOT_FOUND");
     }
 
     @Test
@@ -258,7 +258,7 @@ class ProductsIntegrationTest {
                 """;
         JsonNode root = jsonNode(exchange("/recipes/products/" + globalId, HttpMethod.PATCH,
                 new HttpEntity<>(body, h)).getBody());
-        assertThat(root.get("code").asText()).isEqualTo("RESOURCE_NOT_FOUND");
+        assertThat(root.get("code").asString()).isEqualTo("RESOURCE_NOT_FOUND");
     }
 
     @Test
@@ -266,7 +266,7 @@ class ProductsIntegrationTest {
         String globalId = firstGlobalId(auth(HOUSEHOLD));
         JsonNode root = jsonNode(exchange("/recipes/products/" + globalId, HttpMethod.DELETE,
                 new HttpEntity<>(auth(HOUSEHOLD))).getBody());
-        assertThat(root.get("code").asText()).isEqualTo("RESOURCE_NOT_FOUND");
+        assertThat(root.get("code").asString()).isEqualTo("RESOURCE_NOT_FOUND");
     }
 
     @Test
@@ -290,7 +290,7 @@ class ProductsIntegrationTest {
         String id = createProduct(HOUSEHOLD, "Privé2", "pantry");
         JsonNode root = jsonNode(exchange("/recipes/products/" + id, HttpMethod.DELETE,
                 new HttpEntity<>(auth(OTHER_HOUSEHOLD))).getBody());
-        assertThat(root.get("code").asText()).isEqualTo("RESOURCE_NOT_FOUND");
+        assertThat(root.get("code").asString()).isEqualTo("RESOURCE_NOT_FOUND");
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────
@@ -309,7 +309,7 @@ class ProductsIntegrationTest {
 
     private String firstGlobalId(HttpHeaders headers) {
         JsonNode root = jsonNode(get("/recipes/products?size=1", headers));
-        return root.get("content").get(0).get("id").asText();
+        return root.get("content").get(0).get("id").asString();
     }
 
     private String createProduct(String household, String name, String categorySlug) {
@@ -321,7 +321,7 @@ class ProductsIntegrationTest {
                 """.formatted(name, categoryId);
         String responseBody = exchange("/recipes/products", HttpMethod.POST,
                 new HttpEntity<>(body, h)).getBody();
-        return jsonNode(responseBody).get("id").asText();
+        return jsonNode(responseBody).get("id").asString();
     }
 
     private HttpHeaders auth(String household) {

@@ -10,30 +10,19 @@ import be.kitchensync.auth.repository.InvitationRepository;
 import be.kitchensync.auth.repository.MembershipRepository;
 import be.kitchensync.auth.repository.UserRepository;
 import be.kitchensync.auth.service.AuthService;
-import be.kitchensync.auth.util.QrPng;
+import be.kitchensync.auth.util.Tokens;
 import be.kitchensync.auth.web.ApiException;
 import be.kitchensync.auth.web.dto.AcceptInvitationRequest;
 import be.kitchensync.auth.web.dto.CreateInvitationRequest;
 import be.kitchensync.auth.web.dto.InvitationDto;
 import be.kitchensync.auth.web.dto.LoginResponse;
-import be.kitchensync.auth.web.dto.MailSendRequest;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.security.SecureRandom;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.Base64;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -55,33 +44,27 @@ import java.util.UUID;
 @Service
 public class InvitationService {
 
-    private static final Logger log = LoggerFactory.getLogger(InvitationService.class);
-
-    /** Logo voor de e-mailkop (inline, cid:logo in de template). */
-    private static final String LOGO_RESOURCE = "static/images/logo.png";
-
     private final InvitationRepository invitations;
     private final UserRepository users;
     private final MembershipRepository memberships;
     private final TenancyGuard tenancy;
     private final InvitationProperties invitationProperties;
-    private final MailClient mailClient;
+    private final AuthMailComposer mailComposer;
     private final AuthService authService;
-    private final SecureRandom random = new SecureRandom();
 
     public InvitationService(InvitationRepository invitations,
                              UserRepository users,
                              MembershipRepository memberships,
                              TenancyGuard tenancy,
                              InvitationProperties invitationProperties,
-                             MailClient mailClient,
+                             AuthMailComposer mailComposer,
                              AuthService authService) {
         this.invitations = invitations;
         this.users = users;
         this.memberships = memberships;
         this.tenancy = tenancy;
         this.invitationProperties = invitationProperties;
-        this.mailClient = mailClient;
+        this.mailComposer = mailComposer;
         this.authService = authService;
     }
 
@@ -94,7 +77,7 @@ public class InvitationService {
     @Transactional
     public CreatedInvitation create(String householdId, String callerId, CreateInvitationRequest req) {
         tenancy.requireMember(householdId, callerId);
-        String email = normalizeEmail(req.email());
+        String email = Tokens.normalizeEmail(req.email());
 
         users.findByEmail(email)
                 .flatMap(u -> memberships.findByHouseholdIdAndUserId(householdId, u.getId()))
@@ -103,13 +86,13 @@ public class InvitationService {
                             "Deze persoon is al lid van dit huishouden.");
                 });
 
-        String code = newCode();
+        String code = Tokens.code();
         Invitation invitation = new Invitation(
                 UUID.randomUUID().toString(),
                 householdId,
                 email,
                 req.note() == null || req.note().isBlank() ? null : req.note().trim(),
-                newToken(),
+                Tokens.token(),
                 RefreshSessionService.sha256Hex(code),
                 callerId,
                 Instant.now().plus(invitationProperties.ttl()));
@@ -194,7 +177,7 @@ public class InvitationService {
         }
         if (req.hasCodeAndEmail()) {
             return invitations.findByCodeHash(RefreshSessionService.sha256Hex(req.code().trim()))
-                    .filter(inv -> normalizeEmail(req.email()).equals(inv.getEmail()))
+                    .filter(inv -> Tokens.normalizeEmail(req.email()).equals(inv.getEmail()))
                     .orElseThrow(() -> new ApiException(404, "RESOURCE_NOT_FOUND",
                             "Deze code is niet (meer) geldig. Vul de meest recente code uit "
                                     + "de uitnodigings-e-mail in of laat je opnieuw uitnodigen."));
@@ -229,72 +212,9 @@ public class InvitationService {
         String expiry = DateTimeFormatter.ISO_LOCAL_DATE_TIME
                 .withZone(ZoneOffset.systemDefault())
                 .format(invitation.getExpiresAt());
-        Map<String, Object> vars = new HashMap<>();
-        vars.put("link", link);
-        vars.put("expiry", expiry);
-        vars.put("code", code);
         // Optionele notitie: null/leeg → de template laat de regel weg (th:if).
-        vars.put("note", invitation.getNote());
-
-        List<MailSendRequest.Attachment> attachments = new ArrayList<>();
-        // Logo (kop van de template): inline-bijlage met contentId 'logo'.
-        String logoB64 = logoBase64();
-        if (logoB64 != null) {
-            attachments.add(new MailSendRequest.Attachment(
-                    "logo.png", "image/png", "logo", logoB64));
-            vars.put("logo", "cid:logo");
-        }
-        // QR-code: content = dezelfde uitnodigingslink. In de html-body als
-        // data-URI én als gewone bijlage (qr.png): sommige providers (o.a.
-        // Google) strippen ingebedde data-URI's — dan heeft de ontvanger nog
-        // steeds een scaneerbare QR. Een generatiefout laat de e-mail niet
-        // mislukken (best-effort): dan ontbreekt de QR gewoon.
-        String qrB64 = null;
-        try {
-            qrB64 = QrPng.toPngBase64(link);
-        } catch (Exception e) {
-            log.warn("QR-code voor uitnodigings-e-mail naar {} kon niet gegenereerd worden: {}",
-                    invitation.getEmail(), e.getMessage());
-        }
-        if (qrB64 != null) {
-            attachments.add(new MailSendRequest.Attachment(
-                    "qr.png", "image/png", null, qrB64));
-            vars.put("qr", "data:image/png;base64," + qrB64);
-        }
-
-        mailClient.sendTemplate(invitation.getEmail(), "invitation", vars,
-                attachments.isEmpty() ? null : attachments);
-    }
-
-    /**
-     * Base64 van het mail-logo (classpath {@value #LOGO_RESOURCE});
-     * {@code null} als het ontbreekt of niet leesbaar is — de e-mail gaat
-     * dan gewoon zonder logo-kop de deur uit (best-effort, zoals de QR).
-     */
-    private String logoBase64() {
-        try (InputStream in = InvitationService.class
-                .getClassLoader().getResourceAsStream(LOGO_RESOURCE)) {
-            return in == null ? null : Base64.getEncoder().encodeToString(in.readAllBytes());
-        } catch (IOException e) {
-            log.warn("Logo {} kon niet gelezen worden: {}", LOGO_RESOURCE, e.getMessage());
-            return null;
-        }
-    }
-
-    /** Nieuwe uitnodigingstoken: 256 bit, base64url (URL- en JSON-veilig). */
-    private String newToken() {
-        byte[] bytes = new byte[32];
-        random.nextBytes(bytes);
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-    }
-
-    /** Nieuwe 6-cijferige code (v0.1.17): 000000–999999, SecureRandom. */
-    private String newCode() {
-        return String.format("%06d", random.nextInt(1_000_000));
-    }
-
-    private static String normalizeEmail(String email) {
-        return email.trim().toLowerCase(Locale.ROOT);
+        mailComposer.send(invitation.getEmail(), "invitation", link, expiry,
+                code, invitation.getNote(), true);
     }
 
     /**

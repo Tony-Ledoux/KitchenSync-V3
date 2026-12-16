@@ -97,8 +97,8 @@ public class RefreshClient {
                 throw new GatewayAuthException(500, "INTERNAL",
                         "De sessie-verlenging is mislukt — probeer het opnieuw.");
             }
-            String access = node.path("accessToken").asText("");
-            String refresh = node.path("refreshToken").asText("");
+            String access = node.path("accessToken").asString("");
+            String refresh = node.path("refreshToken").asString("");
             if (access.isEmpty() || refresh.isEmpty()) {
                 throw new GatewayAuthException(500, "INTERNAL",
                         "De sessie-verlenging is mislukt — probeer het opnieuw.");
@@ -107,9 +107,9 @@ public class RefreshClient {
         }
         // Auth-service-fout doorgeven in het contract-formaat (§1.1).
         int mapped = status;
-        String code = node != null ? node.path("code").asText("UNAUTHENTICATED") : "UNAUTHENTICATED";
+        String code = node != null ? node.path("code").asString("UNAUTHENTICATED") : "UNAUTHENTICATED";
         String message = node != null
-                ? node.path("message").asText("De sessie is niet (meer) geldig — log opnieuw in.")
+                ? node.path("message").asString("De sessie is niet (meer) geldig — log opnieuw in.")
                 : "De sessie is niet (meer) geldig — log opnieuw in.";
         if (mapped < 400 || mapped >= 500) {
             mapped = HttpStatus.UNAUTHORIZED.value();

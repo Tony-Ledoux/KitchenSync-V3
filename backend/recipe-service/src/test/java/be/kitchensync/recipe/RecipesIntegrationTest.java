@@ -110,19 +110,19 @@ class RecipesIntegrationTest {
         String responseBody = exchange("/recipes", HttpMethod.POST,
                 new HttpEntity<>(body, h)).getBody();
         JsonNode created = jsonNode(responseBody);
-        assertThat(created.get("id").asText()).isNotBlank();
+        assertThat(created.get("id").asString()).isNotBlank();
         assertThat(created.get("global").asBoolean()).isFalse();
-        assertThat(created.get("householdId").asText()).isEqualTo(HOUSEHOLD);
+        assertThat(created.get("householdId").asString()).isEqualTo(HOUSEHOLD);
 
-        JsonNode fetched = jsonNode(get("/recipes/" + created.get("id").asText(), auth(HOUSEHOLD)));
-        assertThat(fetched.get("name").asText()).isEqualTo("Kipstoofpot");
-        assertThat(fetched.get("description").asText()).isEqualTo("Tranquille zondagmaaltijd");
+        JsonNode fetched = jsonNode(get("/recipes/" + created.get("id").asString(), auth(HOUSEHOLD)));
+        assertThat(fetched.get("name").asString()).isEqualTo("Kipstoofpot");
+        assertThat(fetched.get("description").asString()).isEqualTo("Tranquille zondagmaaltijd");
         assertThat(fetched.get("portions").asInt()).isEqualTo(4);
         assertThat(fetched.get("prepMinutes").asInt()).isEqualTo(20);
         assertThat(fetched.get("cookMinutes").asInt()).isEqualTo(90);
         assertThat(fetched.get("ingredients")).hasSize(2);
-        assertThat(fetched.get("ingredients").get(0).get("productId").asText()).isEqualTo("p1");
-        assertThat(fetched.get("ingredients").get(1).get("customName").asText()).isEqualTo("Vleesbouillon");
+        assertThat(fetched.get("ingredients").get(0).get("productId").asString()).isEqualTo("p1");
+        assertThat(fetched.get("ingredients").get(1).get("customName").asString()).isEqualTo("Vleesbouillon");
         assertThat(fetched.get("steps")).hasSize(2);
         assertThat(fetched.get("photoRefs").isArray()).isTrue();
         assertThat(fetched.get("photoRefs").isEmpty()).isTrue();
@@ -135,7 +135,7 @@ class RecipesIntegrationTest {
         h.setContentType(MediaType.APPLICATION_JSON);
         JsonNode root = jsonNode(exchange("/recipes", HttpMethod.POST,
                 new HttpEntity<>("{\"name\":\"X\",\"portions\":2}", h)).getBody());
-        assertThat(root.get("code").asText()).isEqualTo("UNAUTHENTICATED");
+        assertThat(root.get("code").asString()).isEqualTo("UNAUTHENTICATED");
     }
 
     @Test
@@ -148,7 +148,7 @@ class RecipesIntegrationTest {
                 """;
         JsonNode root = jsonNode(exchange("/recipes", HttpMethod.POST,
                 new HttpEntity<>(body, h)).getBody());
-        assertThat(root.get("code").asText()).isEqualTo("VALIDATION_ERROR");
+        assertThat(root.get("code").asString()).isEqualTo("VALIDATION_ERROR");
         assertThat(root.get("details").hasNonNull("ingredients")).isTrue();
     }
 
@@ -162,7 +162,7 @@ class RecipesIntegrationTest {
                 """;
         JsonNode root = jsonNode(exchange("/recipes", HttpMethod.POST,
                 new HttpEntity<>(body, h)).getBody());
-        assertThat(root.get("code").asText()).isEqualTo("VALIDATION_ERROR");
+        assertThat(root.get("code").asString()).isEqualTo("VALIDATION_ERROR");
     }
 
     @Test
@@ -171,7 +171,7 @@ class RecipesIntegrationTest {
         h.setContentType(MediaType.APPLICATION_JSON);
         JsonNode root = jsonNode(exchange("/recipes", HttpMethod.POST,
                 new HttpEntity<>("{\"name\":\"X\"}", h)).getBody());
-        assertThat(root.get("code").asText()).isEqualTo("VALIDATION_ERROR");
+        assertThat(root.get("code").asString()).isEqualTo("VALIDATION_ERROR");
         assertThat(root.get("details").hasNonNull("portions")).isTrue();
     }
 
@@ -188,10 +188,10 @@ class RecipesIntegrationTest {
                 """;
         JsonNode created = jsonNode(exchange("/recipes", HttpMethod.POST,
                 new HttpEntity<>(body, h)).getBody());
-        assertThat(created.get("category").asText()).isEqualTo("hoofdmaaltijd");
+        assertThat(created.get("category").asString()).isEqualTo("hoofdmaaltijd");
 
-        JsonNode fetched = jsonNode(get("/recipes/" + created.get("id").asText(), auth(HOUSEHOLD)));
-        assertThat(fetched.get("category").asText()).isEqualTo("hoofdmaaltijd");
+        JsonNode fetched = jsonNode(get("/recipes/" + created.get("id").asString(), auth(HOUSEHOLD)));
+        assertThat(fetched.get("category").asString()).isEqualTo("hoofdmaaltijd");
     }
 
     @Test
@@ -205,7 +205,7 @@ class RecipesIntegrationTest {
                 """;
         JsonNode created = jsonNode(exchange("/recipes", HttpMethod.POST,
                 new HttpEntity<>(body, h)).getBody());
-        assertThat(created.get("category").isNull() || created.get("category").asText().isBlank()).isTrue();
+        assertThat(created.get("category").isNull() || created.get("category").asString().isBlank()).isTrue();
     }
 
     @Test
@@ -219,7 +219,7 @@ class RecipesIntegrationTest {
                 """;
         JsonNode root = jsonNode(exchange("/recipes", HttpMethod.POST,
                 new HttpEntity<>(body, h)).getBody());
-        assertThat(root.get("code").asText()).isEqualTo("VALIDATION_ERROR");
+        assertThat(root.get("code").asString()).isEqualTo("VALIDATION_ERROR");
         assertThat(root.get("details").hasNonNull("category")).isTrue();
     }
 
@@ -232,11 +232,11 @@ class RecipesIntegrationTest {
 
         JsonNode own = jsonNode(get("/recipes", auth(HOUSEHOLD)));
         assertThat(own.get("totalElements").asLong()).isEqualTo(1);
-        assertThat(own.get("content").get(0).get("name").asText()).isEqualTo("Eigen recept");
+        assertThat(own.get("content").get(0).get("name").asString()).isEqualTo("Eigen recept");
 
         JsonNode other = jsonNode(get("/recipes", auth(OTHER_HOUSEHOLD)));
         assertThat(other.get("totalElements").asLong()).isEqualTo(1);
-        assertThat(other.get("content").get(0).get("name").asText()).isEqualTo("Andermans recept");
+        assertThat(other.get("content").get(0).get("name").asString()).isEqualTo("Andermans recept");
     }
 
     @Test
@@ -253,7 +253,7 @@ class RecipesIntegrationTest {
 
         JsonNode root = jsonNode(get("/recipes?search=kip", auth(HOUSEHOLD)));
         assertThat(root.get("totalElements").asLong()).isEqualTo(1);
-        assertThat(root.get("content").get(0).get("name").asText()).isEqualTo("Kipstoofpot");
+        assertThat(root.get("content").get(0).get("name").asString()).isEqualTo("Kipstoofpot");
     }
 
     @Test
@@ -262,14 +262,14 @@ class RecipesIntegrationTest {
         createRecipe(HOUSEHOLD, "Aperitiefbitter");
 
         JsonNode root = jsonNode(get("/recipes?sort=name", auth(HOUSEHOLD)));
-        assertThat(root.get("content").get(0).get("name").asText()).isEqualTo("Aperitiefbitter");
-        assertThat(root.get("content").get(1).get("name").asText()).isEqualTo("Banaanpannenkoek");
+        assertThat(root.get("content").get(0).get("name").asString()).isEqualTo("Aperitiefbitter");
+        assertThat(root.get("content").get(1).get("name").asString()).isEqualTo("Banaanpannenkoek");
     }
 
     @Test
     void listWithUnknownSortFieldReturns400() {
         JsonNode root = jsonNode(get("/recipes?sort=porties", auth(HOUSEHOLD)));
-        assertThat(root.get("code").asText()).isEqualTo("VALIDATION_ERROR");
+        assertThat(root.get("code").asString()).isEqualTo("VALIDATION_ERROR");
         assertThat(root.get("details").hasNonNull("sort")).isTrue();
     }
 
@@ -279,14 +279,14 @@ class RecipesIntegrationTest {
     void getOtherHouseholdRecipeReturns404() {
         String id = createRecipe(HOUSEHOLD, "Privé");
         JsonNode root = jsonNode(get("/recipes/" + id, auth(OTHER_HOUSEHOLD)));
-        assertThat(root.get("code").asText()).isEqualTo("RESOURCE_NOT_FOUND");
+        assertThat(root.get("code").asString()).isEqualTo("RESOURCE_NOT_FOUND");
     }
 
     @Test
     void getWithoutUserReturns401() {
         String id = createRecipe(HOUSEHOLD, "Privé");
         JsonNode root = jsonNode(get("/recipes/" + id, new HttpHeaders()));
-        assertThat(root.get("code").asText()).isEqualTo("UNAUTHENTICATED");
+        assertThat(root.get("code").asString()).isEqualTo("UNAUTHENTICATED");
     }
 
     // ── Patch (tri-state) ───────────────────────────────────────────────
@@ -310,13 +310,13 @@ class RecipesIntegrationTest {
                 """;
         JsonNode updated = jsonNode(exchange("/recipes/" + id, HttpMethod.PATCH,
                 new HttpEntity<>(body, h)).getBody());
-        assertThat(updated.get("name").asText()).isEqualTo("Originele naam");
+        assertThat(updated.get("name").asString()).isEqualTo("Originele naam");
         assertThat(updated.hasNonNull("description")).as("description gewist → absent/null").isFalse();
         assertThat(updated.get("portions").asInt()).isEqualTo(4);
         assertThat(updated.hasNonNull("prepMinutes")).as("prepMinutes gewist").isFalse();
         assertThat(updated.get("cookMinutes").asInt()).isEqualTo(15);
         assertThat(updated.get("ingredients")).hasSize(1);
-        assertThat(updated.get("ingredients").get(0).get("customName").asText()).isEqualTo("Nieuw");
+        assertThat(updated.get("ingredients").get(0).get("customName").asString()).isEqualTo("Nieuw");
         assertThat(updated.get("steps")).hasSize(1);
     }
 
@@ -327,7 +327,7 @@ class RecipesIntegrationTest {
         h.setContentType(MediaType.APPLICATION_JSON);
         JsonNode root = jsonNode(exchange("/recipes/" + id, HttpMethod.PATCH,
                 new HttpEntity<>("{\"name\":\"\"}", h)).getBody());
-        assertThat(root.get("code").asText()).isEqualTo("VALIDATION_ERROR");
+        assertThat(root.get("code").asString()).isEqualTo("VALIDATION_ERROR");
         assertThat(root.get("details").hasNonNull("name")).isTrue();
     }
 
@@ -338,7 +338,7 @@ class RecipesIntegrationTest {
         h.setContentType(MediaType.APPLICATION_JSON);
         JsonNode root = jsonNode(exchange("/recipes/" + globalId, HttpMethod.PATCH,
                 new HttpEntity<>("{\"name\":\"Hacked\"}", h)).getBody());
-        assertThat(root.get("code").asText()).isEqualTo("RESOURCE_NOT_FOUND");
+        assertThat(root.get("code").asString()).isEqualTo("RESOURCE_NOT_FOUND");
     }
 
     @Test
@@ -348,7 +348,7 @@ class RecipesIntegrationTest {
         h.setContentType(MediaType.APPLICATION_JSON);
         JsonNode root = jsonNode(exchange("/recipes/" + id, HttpMethod.PATCH,
                 new HttpEntity<>("{\"name\":\"Hacked\"}", h)).getBody());
-        assertThat(root.get("code").asText()).isEqualTo("RESOURCE_NOT_FOUND");
+        assertThat(root.get("code").asString()).isEqualTo("RESOURCE_NOT_FOUND");
     }
 
     // ── Delete (hard) ───────────────────────────────────────────────────
@@ -363,7 +363,7 @@ class RecipesIntegrationTest {
         assertThat(delBody).isNullOrEmpty();
 
         JsonNode gone = jsonNode(get("/recipes/" + id, auth(HOUSEHOLD)));
-        assertThat(gone.get("code").asText()).isEqualTo("RESOURCE_NOT_FOUND");
+        assertThat(gone.get("code").asString()).isEqualTo("RESOURCE_NOT_FOUND");
 
         JsonNode list = jsonNode(get("/recipes", auth(HOUSEHOLD)));
         assertThat(list.get("content")).isEmpty();
@@ -374,7 +374,7 @@ class RecipesIntegrationTest {
         String globalId = seedGlobalRecipe("Globaal", null);
         JsonNode root = jsonNode(exchange("/recipes/" + globalId, HttpMethod.DELETE,
                 new HttpEntity<>(auth(HOUSEHOLD))).getBody());
-        assertThat(root.get("code").asText()).isEqualTo("RESOURCE_NOT_FOUND");
+        assertThat(root.get("code").asString()).isEqualTo("RESOURCE_NOT_FOUND");
     }
 
     @Test
@@ -382,7 +382,7 @@ class RecipesIntegrationTest {
         String id = createRecipe(OTHER_HOUSEHOLD, "Privé3");
         JsonNode root = jsonNode(exchange("/recipes/" + id, HttpMethod.DELETE,
                 new HttpEntity<>(auth(HOUSEHOLD))).getBody());
-        assertThat(root.get("code").asText()).isEqualTo("RESOURCE_NOT_FOUND");
+        assertThat(root.get("code").asString()).isEqualTo("RESOURCE_NOT_FOUND");
     }
 
     // ── Fork ────────────────────────────────────────────────────────────
@@ -394,14 +394,14 @@ class RecipesIntegrationTest {
         String responseBody = exchange("/recipes/" + globalId + "/fork", HttpMethod.POST,
                 new HttpEntity<>(auth(HOUSEHOLD))).getBody();
         JsonNode copy = jsonNode(responseBody);
-        assertThat(copy.get("id").asText()).isNotEqualTo(globalId);
+        assertThat(copy.get("id").asString()).isNotEqualTo(globalId);
         assertThat(copy.get("global").asBoolean()).isFalse();
-        assertThat(copy.get("householdId").asText()).isEqualTo(HOUSEHOLD);
-        assertThat(copy.get("originRecipeId").asText()).isEqualTo(globalId);
-        assertThat(copy.get("name").asText()).isEqualTo("Broodje");
+        assertThat(copy.get("householdId").asString()).isEqualTo(HOUSEHOLD);
+        assertThat(copy.get("originRecipeId").asString()).isEqualTo(globalId);
+        assertThat(copy.get("name").asString()).isEqualTo("Broodje");
         assertThat(copy.get("ingredients")).hasSize(1);
         assertThat(copy.get("photoRefs")).hasSize(1);
-        assertThat(copy.get("mainPhotoRef").asText())
+        assertThat(copy.get("mainPhotoRef").asString())
                 .isEqualTo("files/" + HOUSEHOLD + "/recipes/x/b.jpg");
 
         // Bron blijft ongewijzigd (globaal, géén huishouden, géén origin-link).
@@ -415,7 +415,7 @@ class RecipesIntegrationTest {
         String id = createRecipe(HOUSEHOLD, "Eigen");
         JsonNode root = jsonNode(exchange("/recipes/" + id + "/fork", HttpMethod.POST,
                 new HttpEntity<>(auth(HOUSEHOLD))).getBody());
-        assertThat(root.get("code").asText()).isEqualTo("RESOURCE_NOT_FOUND");
+        assertThat(root.get("code").asString()).isEqualTo("RESOURCE_NOT_FOUND");
     }
 
     // ── Photos (PUT = volledige vervanging) ─────────────────────────────
@@ -431,9 +431,9 @@ class RecipesIntegrationTest {
         JsonNode after = jsonNode(exchange("/recipes/" + id + "/photos", HttpMethod.PUT,
                 new HttpEntity<>("{\"photoRefs\":[\"" + a + "\",\"" + b + "\"],\"mainPhotoRef\":\"" + b + "\"}", h)).getBody());
         assertThat(after.get("photoRefs")).hasSize(2);
-        assertThat(after.get("photoRefs").get(0).get("ref").asText()).isEqualTo(a);
-        assertThat(after.get("photoRefs").get(1).get("ref").asText()).isEqualTo(b);
-        assertThat(after.get("mainPhotoRef").asText()).isEqualTo(b);
+        assertThat(after.get("photoRefs").get(0).get("ref").asString()).isEqualTo(a);
+        assertThat(after.get("photoRefs").get(1).get("ref").asString()).isEqualTo(b);
+        assertThat(after.get("mainPhotoRef").asString()).isEqualTo(b);
         assertThat(after.get("photoRefs").get(0).hasNonNull("createdAt")).isTrue();
 
         // Tweede PUT vervangt de galerij volledig; géén mainPhotoRef = wissen.
@@ -441,7 +441,7 @@ class RecipesIntegrationTest {
         JsonNode replaced = jsonNode(exchange("/recipes/" + id + "/photos", HttpMethod.PUT,
                 new HttpEntity<>("{\"photoRefs\":[\"" + c + "\"],\"mainPhotoRef\":\"\"}", h)).getBody());
         assertThat(replaced.get("photoRefs")).hasSize(1);
-        assertThat(replaced.get("photoRefs").get(0).get("ref").asText()).isEqualTo(c);
+        assertThat(replaced.get("photoRefs").get(0).get("ref").asString()).isEqualTo(c);
         assertThat(replaced.hasNonNull("mainPhotoRef")).isFalse();
     }
 
@@ -452,7 +452,7 @@ class RecipesIntegrationTest {
         h.setContentType(MediaType.APPLICATION_JSON);
         JsonNode root = jsonNode(exchange("/recipes/" + id + "/photos", HttpMethod.PUT,
                 new HttpEntity<>("{\"photoRefs\":[\"files/x/a.jpg\"],\"mainPhotoRef\":\"files/x/b.jpg\"}", h)).getBody());
-        assertThat(root.get("code").asText()).isEqualTo("VALIDATION_ERROR");
+        assertThat(root.get("code").asString()).isEqualTo("VALIDATION_ERROR");
         assertThat(root.get("details").hasNonNull("mainPhotoRef")).isTrue();
     }
 
@@ -463,7 +463,7 @@ class RecipesIntegrationTest {
         h.setContentType(MediaType.APPLICATION_JSON);
         JsonNode root = jsonNode(exchange("/recipes/" + id + "/photos", HttpMethod.PUT,
                 new HttpEntity<>("{\"mainPhotoRef\":\"\"}", h)).getBody());
-        assertThat(root.get("code").asText()).isEqualTo("VALIDATION_ERROR");
+        assertThat(root.get("code").asString()).isEqualTo("VALIDATION_ERROR");
         assertThat(root.get("details").hasNonNull("photoRefs")).isTrue();
     }
 
@@ -474,7 +474,7 @@ class RecipesIntegrationTest {
         h.setContentType(MediaType.APPLICATION_JSON);
         JsonNode root = jsonNode(exchange("/recipes/" + id + "/photos", HttpMethod.PUT,
                 new HttpEntity<>("{\"photoRefs\":[]}", h)).getBody());
-        assertThat(root.get("code").asText()).isEqualTo("RESOURCE_NOT_FOUND");
+        assertThat(root.get("code").asString()).isEqualTo("RESOURCE_NOT_FOUND");
     }
 
     // ── Seed (globale receptencatalogus) ────────────────────────────────
@@ -499,7 +499,7 @@ class RecipesIntegrationTest {
                 be.kitchensync.recipe.service.RecipeCatalog.RECIPES) {
             String id = be.kitchensync.recipe.service.RecipeCatalog.idFor(entry.slug()).toString();
             JsonNode recipe = jsonNode(get("/recipes/" + id, auth(HOUSEHOLD)));
-            assertThat(recipe.get("name").asText()).isEqualTo(entry.name());
+            assertThat(recipe.get("name").asString()).isEqualTo(entry.name());
             assertThat(recipe.get("global").asBoolean()).isTrue();
             assertThat(recipe.get("portions").asInt()).isEqualTo(entry.portions());
             assertThat(recipe.get("prepMinutes").asInt()).isEqualTo(entry.prepMinutes());
@@ -507,17 +507,17 @@ class RecipesIntegrationTest {
             assertThat(recipe.get("steps")).hasSize(entry.steps().size());
 
             String photoRef = "files/public/recipes/" + entry.slug() + ".png";
-            assertThat(recipe.get("photoRefs").get(0).get("ref").asText()).isEqualTo(photoRef);
-            assertThat(recipe.get("mainPhotoRef").asText()).isEqualTo(photoRef);
+            assertThat(recipe.get("photoRefs").get(0).get("ref").asString()).isEqualTo(photoRef);
+            assertThat(recipe.get("mainPhotoRef").asString()).isEqualTo(photoRef);
 
             int i = 0;
             for (be.kitchensync.recipe.service.RecipeCatalog.IngredientEntry ing : entry.ingredients()) {
                 JsonNode ingNode = recipe.get("ingredients").get(i++);
-                assertThat(ingNode.get("productId").asText())
+                assertThat(ingNode.get("productId").asString())
                         .isEqualTo(be.kitchensync.recipe.service.ProductCatalog
                                 .idFor(ing.productSlug()).toString());
                 assertThat(ingNode.get("quantity").asDouble()).isEqualTo(ing.quantity());
-                assertThat(ingNode.get("unit").asText()).isEqualTo(ing.unit());
+                assertThat(ingNode.get("unit").asString()).isEqualTo(ing.unit());
             }
         }
 
@@ -546,7 +546,7 @@ class RecipesIntegrationTest {
         // `+` wél — zelfde decode-uitkomst server-zijde.)
         JsonNode searched = jsonNode(get("/recipes/catalog?search=globaal+b", auth(HOUSEHOLD)));
         assertThat(searched.get("totalElements").asLong()).isEqualTo(1);
-        assertThat(searched.get("content").get(0).get("name").asText()).isEqualTo("Globaal B");
+        assertThat(searched.get("content").get(0).get("name").asString()).isEqualTo("Globaal B");
     }
 
     @Test
@@ -575,7 +575,7 @@ class RecipesIntegrationTest {
         h.setContentType(MediaType.APPLICATION_JSON);
         String responseBody = exchange("/recipes", HttpMethod.POST,
                 new HttpEntity<>("{\"name\":\"" + name + "\",\"portions\":2}", h)).getBody();
-        return jsonNode(responseBody).get("id").asText();
+        return jsonNode(responseBody).get("id").asString();
     }
 
     /** Zet een <b>globaal</b> recept rechtstreeks in Mongo (geén API-call). */

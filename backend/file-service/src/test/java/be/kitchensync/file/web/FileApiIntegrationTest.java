@@ -90,7 +90,7 @@ class FileApiIntegrationTest {
 
         assertThat(res.getStatusCode().value()).isEqualTo(200);
         JsonNode body = json(res);
-        String ref = body.get("ref").asText();
+        String ref = body.get("ref").asString();
         assertThat(ref).startsWith("files/" + HOUSEHOLD + "/avatars/");
         assertThat(ref).matches("files/" + Pattern.quote(HOUSEHOLD) + "/avatars/" + UUID + ".jpg");
         // Eén object opgeslagen, met de juiste content-type.
@@ -106,7 +106,7 @@ class FileApiIntegrationTest {
                 headers);
 
         assertThat(res.getStatusCode().value()).isEqualTo(200);
-        String ref = json(res).get("ref").asText();
+        String ref = json(res).get("ref").asString();
         assertThat(ref).matches("files/public/catalog/" + UUID + ".png");
     }
 
@@ -117,7 +117,7 @@ class FileApiIntegrationTest {
                 Map.of("X-Household-Id", HOUSEHOLD), "recept-1");
 
         assertThat(res.getStatusCode().value()).isEqualTo(200);
-        String ref = json(res).get("ref").asText();
+        String ref = json(res).get("ref").asString();
         assertThat(ref).matches(
                 "files/" + Pattern.quote(HOUSEHOLD) + "/recipes/recept-1/" + UUID + ".jpg");
     }
@@ -129,7 +129,7 @@ class FileApiIntegrationTest {
 
         assertThat(res.getStatusCode().value()).isEqualTo(400);
         JsonNode body = json(res);
-        assertThat(body.get("code").asText()).isEqualTo("VALIDATION_ERROR");
+        assertThat(body.get("code").asString()).isEqualTo("VALIDATION_ERROR");
         assertThat(body.get("details").get("scope").isArray()).isTrue();
     }
 
@@ -140,7 +140,7 @@ class FileApiIntegrationTest {
                 Map.of("X-Household-Id", HOUSEHOLD), "recept-1");
 
         assertThat(res.getStatusCode().value()).isEqualTo(400);
-        assertThat(json(res).get("code").asText()).isEqualTo("VALIDATION_ERROR");
+        assertThat(json(res).get("code").asString()).isEqualTo("VALIDATION_ERROR");
     }
 
     @Test
@@ -149,7 +149,7 @@ class FileApiIntegrationTest {
                 Map.of());
 
         assertThat(res.getStatusCode().value()).isEqualTo(401);
-        assertThat(json(res).get("code").asText()).isEqualTo("UNAUTHENTICATED");
+        assertThat(json(res).get("code").asString()).isEqualTo("UNAUTHENTICATED");
     }
 
     @Test
@@ -158,7 +158,7 @@ class FileApiIntegrationTest {
                 Map.of("X-Household-Id", HOUSEHOLD));
 
         assertThat(res.getStatusCode().value()).isEqualTo(401);
-        assertThat(json(res).get("code").asText()).isEqualTo("UNAUTHENTICATED");
+        assertThat(json(res).get("code").asString()).isEqualTo("UNAUTHENTICATED");
     }
 
     @Test
@@ -167,7 +167,7 @@ class FileApiIntegrationTest {
                 "hallo wereld".getBytes(), Map.of("X-Household-Id", HOUSEHOLD));
 
         assertThat(res.getStatusCode().value()).isEqualTo(415);
-        assertThat(json(res).get("code").asText()).isEqualTo("UNSUPPORTED_MEDIA_TYPE");
+        assertThat(json(res).get("code").asString()).isEqualTo("UNSUPPORTED_MEDIA_TYPE");
     }
 
     @Test
@@ -177,7 +177,7 @@ class FileApiIntegrationTest {
                 Map.of("X-Household-Id", HOUSEHOLD));
 
         assertThat(res.getStatusCode().value()).isEqualTo(413);
-        assertThat(json(res).get("code").asText()).isEqualTo("PAYLOAD_TOO_LARGE");
+        assertThat(json(res).get("code").asString()).isEqualTo("PAYLOAD_TOO_LARGE");
         assertThat(store.keys()).isEmpty();
     }
 
@@ -187,7 +187,7 @@ class FileApiIntegrationTest {
                 new byte[0], Map.of("X-Household-Id", HOUSEHOLD));
 
         assertThat(res.getStatusCode().value()).isEqualTo(400);
-        assertThat(json(res).get("code").asText()).isEqualTo("VALIDATION_ERROR");
+        assertThat(json(res).get("code").asString()).isEqualTo("VALIDATION_ERROR");
     }
 
     @Test
@@ -226,7 +226,7 @@ class FileApiIntegrationTest {
                 Map.of("X-Household-Id", "ander-huishouden"), String.class);
 
         assertThat(res.getStatusCode().value()).isEqualTo(404);
-        assertThat(json(res).get("code").asText()).isEqualTo("RESOURCE_NOT_FOUND");
+        assertThat(json(res).get("code").asString()).isEqualTo("RESOURCE_NOT_FOUND");
     }
 
     @Test
@@ -257,7 +257,7 @@ class FileApiIntegrationTest {
                 Map.of("X-Household-Id", HOUSEHOLD), String.class);
 
         assertThat(res.getStatusCode().value()).isEqualTo(404);
-        assertThat(json(res).get("code").asText()).isEqualTo("RESOURCE_NOT_FOUND");
+        assertThat(json(res).get("code").asString()).isEqualTo("RESOURCE_NOT_FOUND");
     }
 
     @Test
@@ -309,7 +309,7 @@ class FileApiIntegrationTest {
                 Map.of("X-Household-Id", HOUSEHOLD, "X-Household-Role", "MEMBER"));
 
         assertThat(res.getStatusCode().value()).isEqualTo(403);
-        assertThat(json(res).get("code").asText()).isEqualTo("FORBIDDEN");
+        assertThat(json(res).get("code").asString()).isEqualTo("FORBIDDEN");
         assertThat(store.get("public/catalog/icon.png")).isPresent();
     }
 

@@ -139,7 +139,7 @@ public class ContextClient {
             JsonNode page = getJson(recipeBaseUrl + path, userId, householdId, "RECIPES");
             List<String> names = new ArrayList<>();
             for (JsonNode r : page.path("content")) {
-                String name = r.path("name").asText("");
+                String name = r.path("name").asString("");
                 if (!name.isBlank()) {
                     names.add(name);
                 }
@@ -157,8 +157,8 @@ public class ContextClient {
                 userId, null, "CATEGORIES");
         Map<String, String> out = new LinkedHashMap<>();
         for (JsonNode c : list) {
-            String id = c.path("id").asText("");
-            String name = c.path("name").asText("");
+            String id = c.path("id").asString("");
+            String name = c.path("name").asString("");
             if (!id.isBlank() && !name.isBlank()) {
                 out.put(id, name);
             }
@@ -176,8 +176,8 @@ public class ContextClient {
                 userId, null, "ALLERGENEN");
         Map<String, String> out = new LinkedHashMap<>();
         for (JsonNode a : list) {
-            String id = a.path("id").asText("");
-            String name = a.path("name").asText("");
+            String id = a.path("id").asString("");
+            String name = a.path("name").asString("");
             if (!id.isBlank() && !name.isBlank()) {
                 out.put(id, name);
             }
@@ -211,13 +211,13 @@ public class ContextClient {
         }
         for (JsonNode p : array) {
             for (JsonNode a : p.path("allergens")) {
-                String slug = a.asText("");
+                String slug = a.asString("");
                 if (!slug.isBlank()) {
                     outAllergens.add(slug);
                 }
             }
             for (JsonNode id : p.path("avoidProducts")) {
-                String pid = id.asText("");
+                String pid = id.asString("");
                 if (!pid.isBlank()) {
                     outProductIds.add(pid);
                 }
@@ -255,16 +255,16 @@ public class ContextClient {
         ProductInfo.StorageInfo storageInfo = null;
         if (storage.isObject() && storage.hasNonNull("preferred")) {
             storageInfo = new ProductInfo.StorageInfo(
-                    storage.path("preferred").asText(),
+                    storage.path("preferred").asString(),
                     readStringMap(storage.path("closed")),
                     storage.has("open") && storage.path("open").isObject()
                             ? readStringMap(storage.path("open")) : null);
         }
         return new ProductInfo(
-                n.path("id").asText(""),
-                n.path("name").asText(""),
-                n.path("unit").asText(""),
-                n.path("category").asText(""),
+                n.path("id").asString(""),
+                n.path("name").asString(""),
+                n.path("unit").asString(""),
+                n.path("category").asString(""),
                 readStringList(n.path("allergens")),
                 storageInfo);
     }
@@ -273,7 +273,7 @@ public class ContextClient {
         List<String> out = new ArrayList<>();
         if (array.isArray()) {
             for (JsonNode v : array) {
-                out.add(v.asText());
+                out.add(v.asString());
             }
         }
         return out;
@@ -283,7 +283,7 @@ public class ContextClient {
         Map<String, String> out = new LinkedHashMap<>();
         if (obj.isObject()) {
             for (var e : obj.properties()) {
-                out.put(e.getKey(), e.getValue().asText());
+                out.put(e.getKey(), e.getValue().asString());
             }
         }
         return out;

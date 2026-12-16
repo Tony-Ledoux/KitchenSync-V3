@@ -152,9 +152,9 @@ class InventoryServiceTest {
         InventoryItem item = item(HOUSEHOLD, null);
         when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item));
 
-        boolean remaining = service.consume(HOUSEHOLD, ITEM_ID, new ConsumeRequest(null));
+        Optional<ItemDto> remaining = service.consume(HOUSEHOLD, ITEM_ID, new ConsumeRequest(null));
 
-        assertThat(remaining).isFalse();
+        assertThat(remaining).isEmpty(); // volledig verbruikt → controller mapt naar 204
         verify(inventory).delete(item);
     }
 
@@ -163,9 +163,9 @@ class InventoryServiceTest {
         InventoryItem item = item(HOUSEHOLD, null);
         when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item));
 
-        boolean remaining = service.consume(HOUSEHOLD, ITEM_ID, new ConsumeRequest("1 stuks"));
+        Optional<ItemDto> remaining = service.consume(HOUSEHOLD, ITEM_ID, new ConsumeRequest("1 stuks"));
 
-        assertThat(remaining).isTrue();
+        assertThat(remaining).isPresent(); // deels verbruikt → controller mapt naar 200 + item
         assertThat(item.getQuantityText()).isEqualTo("1 stuks");
         verify(inventory, never()).delete(any());
     }

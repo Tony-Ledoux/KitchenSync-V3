@@ -9,6 +9,7 @@ import be.kitchensync.auth.jwt.JwtService;
 import be.kitchensync.auth.repository.HouseholdRepository;
 import be.kitchensync.auth.repository.MembershipRepository;
 import be.kitchensync.auth.repository.UserRepository;
+import be.kitchensync.auth.util.Tokens;
 import be.kitchensync.auth.web.ApiException;
 import be.kitchensync.auth.web.dto.ChangePasswordRequest;
 import be.kitchensync.auth.web.dto.CreateHouseholdRequest;
@@ -59,7 +60,7 @@ public class AuthService {
 
     @Transactional
     public UserResponse register(RegisterRequest req) {
-        String email = normalizeEmail(req.email());
+        String email = Tokens.normalizeEmail(req.email());
         if (users.existsByEmail(email)) {
             throw new ApiException(409, "CONFLICT", "Er is al een account met dit e-mailadres.");
         }
@@ -82,7 +83,7 @@ public class AuthService {
      * </ul>
      */
     public LoginResponse login(String emailRaw, String password) {
-        String email = normalizeEmail(emailRaw);
+        String email = Tokens.normalizeEmail(emailRaw);
         User user = users.findByEmail(email)
                 .orElseThrow(() -> new ApiException(401, "UNAUTHENTICATED",
                         "Onbekend e-mailadres of onjuist wachtwoord."));
@@ -292,10 +293,6 @@ public class AuthService {
     private String householdName(String householdId) {
         return households.findById(householdId).map(Household::getName)
                 .orElseThrow(() -> new ApiException(404, "RESOURCE_NOT_FOUND", "Huishouden niet gevonden."));
-    }
-
-    private static String normalizeEmail(String email) {
-        return email.trim().toLowerCase(java.util.Locale.ROOT);
     }
 
     private static UserResponse toUserResponse(User user) {

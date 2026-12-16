@@ -48,8 +48,13 @@ class AiSettingsIntegrationTest {
             "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
     @Container
-    static final PostgreSQLContainer POSTGRES =
-            new PostgreSQLContainer("postgres:16").withDatabaseName("aidb");
+    static final PostgreSQLContainer<?> POSTGRES = newPostgres("aidb");
+
+    private static PostgreSQLContainer<?> newPostgres(String db) {
+        PostgreSQLContainer<?> c = new PostgreSQLContainer<>("postgres:16");
+        c.withDatabaseName(db);
+        return c;
+    }
 
     @DynamicPropertySource
     static void overrideProps(DynamicPropertyRegistry registry) {
@@ -112,7 +117,7 @@ class AiSettingsIntegrationTest {
                                         String userId, String householdId, String role,
                                         Object body) {
         HttpHeaders h = headers(userId, householdId, role);
-        if (body instanceof String s) {
+        if (body instanceof String) {
             h.setContentType(MediaType.APPLICATION_JSON);
         }
         return rest.exchange("http://localhost:" + port + path, method,
@@ -212,6 +217,7 @@ class AiSettingsIntegrationTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
     void modelsUsesTheStoredKeyAsBearerToken() {
         call(HttpMethod.PUT, "/ai/settings", "u-owner", "hh-1", "OWNER",
                 "{\"baseUrl\":\"http://127.0.0.1:" + providerPort + "\",\"apiKey\":\"sk-abcdef1234\"}");

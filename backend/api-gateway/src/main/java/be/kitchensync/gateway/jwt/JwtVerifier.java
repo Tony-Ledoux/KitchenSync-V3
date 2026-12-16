@@ -50,7 +50,7 @@ public class JwtVerifier {
      */
     public AccessToken parse(String token) {
         try {
-            return toToken(jwtParser().parseClaimsJws(token).getBody());
+            return toToken(jwtParser().parseSignedClaims(token).getPayload());
         } catch (ExpiredJwtException e) {
             // Signature is nog geldig — claims zijn nog bruikbaar voor de refresh-call.
             AccessToken base = toToken(e.getClaims());

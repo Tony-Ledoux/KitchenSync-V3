@@ -83,11 +83,9 @@ public class InventoryController {
                                            @RequestHeader("X-Household-Id") String householdId,
                                            @PathVariable String id,
                                            @RequestBody(required = false) ConsumeRequest req) {
-        if (inventoryService.consume(householdId, id, req)) {
-            // Deels verbruikt: het item (met de overgebleven hoeveelheid) retour.
-            return ResponseEntity.ok(inventoryService.findDto(householdId, id));
-        }
-        // Volledig verbruikt: het item is weg.
-        return ResponseEntity.noContent().build();
+        // Present = deels verbruikt (item retour), empty = volledig verbruikt (weg).
+        return inventoryService.consume(householdId, id, req)
+                .<ResponseEntity<ItemDto>>map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.noContent().build());
     }
 }

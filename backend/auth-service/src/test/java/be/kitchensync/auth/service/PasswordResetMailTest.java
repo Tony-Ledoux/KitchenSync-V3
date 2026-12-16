@@ -5,6 +5,7 @@ import be.kitchensync.auth.domain.User;
 import be.kitchensync.auth.repository.PasswordResetTokenRepository;
 import be.kitchensync.auth.repository.UserRepository;
 import be.kitchensync.auth.web.dto.MailSendRequest;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -47,6 +48,14 @@ class PasswordResetMailTest {
     @Mock
     MailClient mailClient;
 
+    private AuthMailComposer composer;
+
+    @BeforeEach
+    void setUp() {
+        // Echte composer (logo/QR-compositie) bovenop de gemockte relay.
+        composer = new AuthMailComposer(mailClient);
+    }
+
     @Test
     @SuppressWarnings("unchecked")
     void resetMailBevatLogoInlineEnQrAlsBijlage() {
@@ -56,7 +65,7 @@ class PasswordResetMailTest {
 
         PasswordResetService service = new PasswordResetService(users, tokens, refreshSessions,
                 new PasswordResetProperties(Duration.ofHours(1), "http://localhost:3000"),
-                mailClient);
+                composer);
 
         service.request("tony@voorbeeld.be");
 

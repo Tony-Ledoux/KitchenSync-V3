@@ -90,12 +90,12 @@ class StockIntegrationTest {
                 String.class);
         assertThat(created.getStatusCode().value()).isEqualTo(200);
         JsonNode loc = json.readTree(created.getBody());
-        String id = loc.get("id").asText();
+        String id = loc.get("id").asString();
         assertThat(id).isNotBlank();
-        assertThat(loc.get("householdId").asText()).isEqualTo("h-1");
-        assertThat(loc.get("type").asText()).isEqualTo("IJSKAST");
-        assertThat(loc.get("name").asText()).isEqualTo("IJskast");
-        assertThat(loc.get("physicalLocation").asText()).isEqualTo("keuken");
+        assertThat(loc.get("householdId").asString()).isEqualTo("h-1");
+        assertThat(loc.get("type").asString()).isEqualTo("IJSKAST");
+        assertThat(loc.get("name").asString()).isEqualTo("IJskast");
+        assertThat(loc.get("physicalLocation").asString()).isEqualTo("keuken");
 
         // GET — in de lijst.
         ResponseEntity<String> list = rest.exchange(
@@ -112,8 +112,8 @@ class StockIntegrationTest {
                 String.class);
         assertThat(patched.getStatusCode().value()).isEqualTo(200);
         JsonNode p = json.readTree(patched.getBody());
-        assertThat(p.get("type").asText()).isEqualTo("DIEPVRIEZER");
-        assertThat(p.get("name").asText()).isEqualTo("IJskast");
+        assertThat(p.get("type").asString()).isEqualTo("DIEPVRIEZER");
+        assertThat(p.get("name").asString()).isEqualTo("IJskast");
 
         // DELETE — leeg → 204.
         ResponseEntity<String> deleted = rest.exchange(
@@ -132,16 +132,16 @@ class StockIntegrationTest {
         HttpHeaders headers = tenant("u-1", "h-1");
 
         JsonNode loc = createLocation(headers, "KAST", "Kast", "keuken");
-        createItem(headers, loc.get("id").asText(), "Melk", "1 fles", null);
+        createItem(headers, loc.get("id").asString(), "Melk", "1 fles", null);
 
         ResponseEntity<String> deleted = rest.exchange(
-                "http://localhost:" + port + "/stock/locations/" + loc.get("id").asText(),
+                "http://localhost:" + port + "/stock/locations/" + loc.get("id").asString(),
                 HttpMethod.DELETE, new HttpEntity<>(headers), String.class);
 
         assertThat(deleted.getStatusCode().value()).isEqualTo(409);
         JsonNode err = json.readTree(deleted.getBody());
-        assertThat(err.get("code").asText()).isEqualTo("CONFLICT");
-        assertThat(err.get("message").asText()).contains("voorraad");
+        assertThat(err.get("code").asString()).isEqualTo("CONFLICT");
+        assertThat(err.get("message").asString()).contains("voorraad");
 
         // De locatie is er nog.
         ResponseEntity<String> list = rest.exchange(
@@ -161,7 +161,7 @@ class StockIntegrationTest {
                 String.class);
         assertThat(noName.getStatusCode().value()).isEqualTo(400);
         JsonNode err = json.readTree(noName.getBody());
-        assertThat(err.get("code").asText()).isEqualTo("VALIDATION_ERROR");
+        assertThat(err.get("code").asString()).isEqualTo("VALIDATION_ERROR");
         assertThat(err.get("details").get("name")).isNotNull();
 
         ResponseEntity<String> noType = rest.exchange(
@@ -198,9 +198,9 @@ class StockIntegrationTest {
                 String.class);
         assertThat(dup.getStatusCode().value()).isEqualTo(409);
         JsonNode err = json.readTree(dup.getBody());
-        assertThat(err.get("code").asText()).isEqualTo("CONFLICT");
-        assertThat(err.get("message").asText()).contains("koelkast");
-        assertThat(err.get("message").asText()).contains("keuken");
+        assertThat(err.get("code").asString()).isEqualTo("CONFLICT");
+        assertThat(err.get("message").asString()).contains("koelkast");
+        assertThat(err.get("message").asString()).contains("keuken");
 
         // Nog steeds maar één locatie.
         assertThat(statusBody(headers, "/stock/locations")).hasSize(1);
@@ -227,22 +227,22 @@ class StockIntegrationTest {
 
         // "vriezer" omnaaien naar "koelkast" (zelfde ruimte) → 409.
         ResponseEntity<String> dup = rest.exchange(
-                "http://localhost:" + port + "/stock/locations/" + b.get("id").asText(),
+                "http://localhost:" + port + "/stock/locations/" + b.get("id").asString(),
                 HttpMethod.PATCH,
                 new HttpEntity<>(Map.of("name", "koelkast"), headers),
                 String.class);
         assertThat(dup.getStatusCode().value()).isEqualTo(409);
-        assertThat(json.readTree(dup.getBody()).get("code").asText()).isEqualTo("CONFLICT");
+        assertThat(json.readTree(dup.getBody()).get("code").asString()).isEqualTo("CONFLICT");
 
         // Zelfde naam in een ANDERE ruimte wél ok.
         ResponseEntity<String> ok = rest.exchange(
-                "http://localhost:" + port + "/stock/locations/" + b.get("id").asText(),
+                "http://localhost:" + port + "/stock/locations/" + b.get("id").asString(),
                 HttpMethod.PATCH,
                 new HttpEntity<>(Map.of("physicalLocation", "gang"), headers),
                 String.class);
         assertThat(ok.getStatusCode().value()).isEqualTo(200);
-        assertThat(json.readTree(ok.getBody()).get("physicalLocation").asText()).isEqualTo("gang");
-        assertThat(json.readTree(ok.getBody()).get("name").asText()).isEqualTo("vriezer");
+        assertThat(json.readTree(ok.getBody()).get("physicalLocation").asString()).isEqualTo("gang");
+        assertThat(json.readTree(ok.getBody()).get("name").asString()).isEqualTo("vriezer");
     }
 
     // ── Tenancy & auth ──────────────────────────────────────────────
@@ -270,7 +270,7 @@ class StockIntegrationTest {
         assertThat(json.readTree(listB.getBody())).isEmpty();
 
         // … en per id 404 (anti-lek), óók bij patch/delete.
-        String id = loc.get("id").asText();
+        String id = loc.get("id").asString();
         assertThat(status(HttpMethod.PATCH, "/stock/locations/" + id, Map.of("name", "x"), b)).isEqualTo(404);
         assertThat(status(HttpMethod.DELETE, "/stock/locations/" + id, null, b)).isEqualTo(404);
 
@@ -290,28 +290,28 @@ class StockIntegrationTest {
 
         // 1. Quick-add zonder locatie → Inname (staging).
         JsonNode item = createItem(headers, null, "Melk", "1 fles", null);
-        String id = item.get("id").asText();
+        String id = item.get("id").asString();
         assertThat(item.get("locationId").isNull()).isTrue();
 
         // ?staged=true → erin.
         assertThat(statusBody(headers, "/stock/inventory?staged=true"))
-                .extracting(n -> n.get("customName").asText())
+                .extracting(n -> n.get("customName").asString())
                 .containsExactly("Melk");
 
         // 2. Sorteren: PATCH met locationId.
         ResponseEntity<String> moved = rest.exchange(
                 "http://localhost:" + port + "/stock/inventory/" + id,
                 HttpMethod.PATCH,
-                new HttpEntity<>(Map.of("locationId", loc.get("id").asText()), headers),
+                new HttpEntity<>(Map.of("locationId", loc.get("id").asString()), headers),
                 String.class);
         assertThat(moved.getStatusCode().value()).isEqualTo(200);
-        assertThat(json.readTree(moved.getBody()).get("locationId").asText())
-                .isEqualTo(loc.get("id").asText());
+        assertThat(json.readTree(moved.getBody()).get("locationId").asString())
+                .isEqualTo(loc.get("id").asString());
 
         // ?staged=true → er niet meer; ?locationId=… → er wél.
         assertThat(statusBody(headers, "/stock/inventory?staged=true")).isEmpty();
         assertThat(statusBody(headers,
-                "/stock/inventory?locationId=" + loc.get("id").asText())).hasSize(1);
+                "/stock/inventory?locationId=" + loc.get("id").asString())).hasSize(1);
 
         // 3. Terugbrengen: PATCH staged:true.
         ResponseEntity<String> back = rest.exchange(
@@ -344,7 +344,7 @@ class StockIntegrationTest {
                 new HttpEntity<>(Map.of("quantityText", "1"), headers),
                 String.class);
         assertThat(noName.getStatusCode().value()).isEqualTo(400);
-        assertThat(json.readTree(noName.getBody()).get("code").asText()).isEqualTo("VALIDATION_ERROR");
+        assertThat(json.readTree(noName.getBody()).get("code").asString()).isEqualTo("VALIDATION_ERROR");
     }
 
     @Test
@@ -356,22 +356,22 @@ class StockIntegrationTest {
 
         // Volledig: 204, item verdwenen.
         ResponseEntity<String> c1 = rest.exchange(
-                "http://localhost:" + port + "/stock/inventory/" + full.get("id").asText() + "/consume",
+                "http://localhost:" + port + "/stock/inventory/" + full.get("id").asString() + "/consume",
                 HttpMethod.POST, new HttpEntity<>(headers), String.class);
         assertThat(c1.getStatusCode().value()).isEqualTo(204);
 
         // Deels: 200 + de overgebleven hoeveelheid.
         ResponseEntity<String> c2 = rest.exchange(
-                "http://localhost:" + port + "/stock/inventory/" + part.get("id").asText() + "/consume",
+                "http://localhost:" + port + "/stock/inventory/" + part.get("id").asString() + "/consume",
                 HttpMethod.POST,
                 new HttpEntity<>(Map.of("quantityText", "2 potten"), headers),
                 String.class);
         assertThat(c2.getStatusCode().value()).isEqualTo(200);
-        assertThat(json.readTree(c2.getBody()).get("quantityText").asText()).isEqualTo("2 potten");
+        assertThat(json.readTree(c2.getBody()).get("quantityText").asString()).isEqualTo("2 potten");
 
         // Overzicht: alleen Yoghurt over.
         assertThat(statusBody(headers, "/stock/inventory")).hasSize(1).first()
-                .satisfies(n -> assertThat(n.get("customName").asText()).isEqualTo("Yoghurt"));
+                .satisfies(n -> assertThat(n.get("customName").asString()).isEqualTo("Yoghurt"));
     }
 
     @Test
@@ -396,7 +396,7 @@ class StockIntegrationTest {
         assertThat(statusBody(headers, "/stock/inventory?search=bananen"))
                 .hasSize(1)
                 .first()
-                .satisfies(n -> assertThat(n.get("customName").asText()).isEqualTo("Bananen"));
+                .satisfies(n -> assertThat(n.get("customName").asString()).isEqualTo("Bananen"));
     }
 
     // ── Interne cascade ─────────────────────────────────────────────
