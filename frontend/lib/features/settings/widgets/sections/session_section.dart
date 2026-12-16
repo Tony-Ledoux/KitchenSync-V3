@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
 
-import 'package:frontend/core/data/api_exception.dart';
 import 'package:frontend/core/widgets/app_confirm_dialog.dart';
-import 'package:frontend/core/widgets/app_snackbar.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
+import 'package:frontend/features/auth/services/logout_feedback.dart';
 import 'package:frontend/features/settings/widgets/settings_section.dart';
 
 /// "Sessie"-sectie (alleen ingelogd): uitloggen — bevestigingsdialoog,
@@ -23,8 +22,9 @@ class _SessionSectionState extends State<SessionSection> {
   bool _loggingOut = false;
 
   /// Bevestigingsdialoog vóór `POST /auth/logout` (destructief: de
-  /// refresh-sessie wordt ingetrokken) — één herbruikbare [AppConfirmDialog]
-  /// in plaats van een inline AlertDialog.
+  /// refresh-sessie wordt ingetroken) — één herbruikbare [AppConfirmDialog]
+  /// in plaats van een inline AlertDialog. (Zelfde dialoog als het
+  /// "Uitloggen"-item in het hamburgermenu van [AppShell].)
   Future<void> _confirmLogout() async {
     final confirmed = await AppConfirmDialog.show(
       context,
@@ -40,21 +40,9 @@ class _SessionSectionState extends State<SessionSection> {
 
   Future<void> _logout() async {
     setState(() => _loggingOut = true);
-    try {
-      await widget.auth.logout();
-      // Sessie is gewist — MyApp navigeert via SessionState terug naar login;
-      // de snackbar is app-breed (ScaffoldMessenger) en blijft dus zichtbaar.
-      if (!mounted) return;
-      AppSnackbar.showSuccess(context, 'Succesvol afgemeld.');
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() => _loggingOut = false);
-      AppSnackbar.showError(context, 'Uitloggen mislukte: ${e.message}');
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _loggingOut = false);
-      AppSnackbar.showError(context, 'Uitloggen mislukte. Probeer het opnieuw.');
-    }
+    // De call + feedback (snackbar) is gedeeld met het hamburgermenu.
+    await logoutWithFeedback(context, widget.auth);
+    if (mounted) setState(() => _loggingOut = false);
   }
 
   @override

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:frontend/core/data/api_exception.dart';
 import 'package:frontend/core/widgets/app_card.dart';
 import 'package:frontend/core/widgets/app_confirm_dialog.dart';
+import 'package:frontend/core/widgets/app_shell.dart';
 import 'package:frontend/core/widgets/app_error_retry.dart';
 import 'package:frontend/core/widgets/app_loading_view.dart';
 import 'package:frontend/core/widgets/app_section_header.dart';
@@ -16,6 +17,8 @@ import 'package:frontend/features/settings/services/household_service.dart';
 import 'package:frontend/features/settings/widgets/invitation_card.dart';
 import 'package:frontend/features/settings/widgets/invite_dialog.dart';
 import 'package:frontend/features/settings/widgets/member_card.dart';
+
+import 'settings_nav.dart';
 
 /// Leden & uitnodigingen van het **actieve huishouden** (API.md §3, v0.1.1):
 /// `GET /auth/households/{id}/members`, `…/invitations` en de
@@ -262,8 +265,12 @@ class _MembersPageState extends State<MembersPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Scaffold(
-      appBar: AppBar(title: const Text('Leden & uitnodigingen')),
+    return AppShell(
+      pageTitle: 'Leden & uitnodigingen',
+      menuItems: SettingsNav.navItems(context),
+      // Vanuit dit scherm: één stap terug naar het instellingenscherm.
+      onSettings: () => Navigator.of(context).pop(),
+      onLogout: () => SettingsNav.logout(context, widget.auth),
       body: _loading
           ? const AppLoadingView()
           : _loadError != null

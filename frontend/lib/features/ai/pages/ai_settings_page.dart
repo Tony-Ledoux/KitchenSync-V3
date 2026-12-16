@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:frontend/core/data/api_exception.dart';
 import 'package:frontend/core/widgets/app_card.dart';
 import 'package:frontend/core/widgets/app_confirm_dialog.dart';
+import 'package:frontend/core/widgets/app_shell.dart';
+import 'package:frontend/features/settings/pages/settings_nav.dart';
 import 'package:frontend/core/widgets/app_error_retry.dart';
 import 'package:frontend/core/widgets/app_loading_view.dart';
 import 'package:frontend/core/widgets/app_section_header.dart';
@@ -273,10 +275,14 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('AI-instellingen')),
+    return AppShell(
+      pageTitle: 'AI-instellingen',
+      menuItems: SettingsNav.navItems(context),
+      // Vanuit dit scherm: één stap terug naar het instellingenscherm.
+      onSettings: () => Navigator.of(context).pop(),
+      onLogout: () => SettingsNav.logout(context, widget.auth),
       body: _buildBody(theme),
-      bottomNavigationBar: _isOwner
+      bottomBar: _isOwner
           ? SafeArea(
               top: false,
               child: Padding(

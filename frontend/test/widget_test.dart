@@ -22,6 +22,8 @@ import 'package:frontend/features/settings/pages/settings_page.dart';
 import 'package:frontend/features/settings/widgets/url_dialog.dart';
 import 'package:frontend/app.dart';
 
+import 'test_helpers.dart';
+
 /// Test-helpers: een [MockClient] als valse gateway + een in-memory
 /// [TokenStore], zodat de volledige flow (login → setup → app → logout)
 /// zonder netwerk te testen is.
@@ -168,8 +170,7 @@ void main() {
     expect(calls.last, 'POST /auth/login');
 
     // Instellingen openen via de balk onderaan het dashboard.
-    await tester.tap(find.widgetWithText(NavigationDestination, 'Instellingen'));
-    await tester.pumpAndSettle();
+    await tapMenuItem(tester, 'Instellingen');
     expect(find.text('Tony Lievens'), findsOneWidget);
 
     // Uitloggen via bevestigingsdialog (tile ligt onderin de lazy ListView).
@@ -189,6 +190,86 @@ void main() {
     expect(find.text('Welkom terug'), findsOneWidget);
     // Groene succes-snackbar (blijft over het nieuwe scherm heen zichtbaar).
     expect(find.text('Succesvol afgemeld.'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Uitloggen via het hamburgermenu: bevestigen → uitgelogd',
+      (tester) async {
+    final calls = <String>[];
+    final client = MockClient((request) async {
+      calls.add('${request.method} ${request.url.path}');
+      final path = request.url.path;
+      if (request.method == 'POST' && path == '/auth/login') {
+        return _json(200, _loginPayload([
+          _householdEntry('h1', 'Het huishouden van Tony', current: true),
+        ]));
+      }
+      if (request.method == 'POST' && path == '/auth/logout') {
+        return http.Response('', 204);
+      }
+      return _json(404, {'code': 'NOT_FOUND', 'message': 'Niet gevonden.'});
+    });
+    final auth = _buildAuth(client, _freshStore());
+    await tester.pumpWidget(MyApp(auth: auth));
+
+    await tester.enterText(find.byType(TextField).at(0), 'tonyl@voorbeeld.be');
+    await tester.enterText(find.byType(TextField).at(1), 'wachtwoord123');
+    await tester.tap(find.widgetWithText(FilledButton, 'Inloggen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Fijne dag, Tony Lievens'), findsOneWidget);
+
+    // "Uitloggen" is het laatste item in het hamburgermenu (end-drawer).
+    await openMenu(tester);
+    await tester.tap(find.widgetWithText(ListTile, 'Uitloggen'));
+    await tester.pumpAndSettle();
+
+    // Bevestigingsdialoog vóór de call (de drawer is al gesloten).
+    expect(find.text('Uitloggen?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Uitloggen'));
+    await tester.pumpAndSettle();
+
+    // POST /auth/logout verstuurd én terug op het login-scherm.
+    expect(calls, contains('POST /auth/logout'));
+    expect(find.text('Welkom terug'), findsOneWidget);
+    expect(find.text('Succesvol afgemeld.'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Uitloggen via het hamburgermenu: annuleren → nog ingelogd',
+      (tester) async {
+    final calls = <String>[];
+    final client = MockClient((request) async {
+      calls.add('${request.method} ${request.url.path}');
+      final path = request.url.path;
+      if (request.method == 'POST' && path == '/auth/login') {
+        return _json(200, _loginPayload([
+          _householdEntry('h1', 'Het huishouden van Tony', current: true),
+        ]));
+      }
+      if (request.method == 'POST' && path == '/auth/logout') {
+        return http.Response('', 204);
+      }
+      return _json(404, {'code': 'NOT_FOUND', 'message': 'Niet gevonden.'});
+    });
+    final auth = _buildAuth(client, _freshStore());
+    await tester.pumpWidget(MyApp(auth: auth));
+
+    await tester.enterText(find.byType(TextField).at(0), 'tonyl@voorbeeld.be');
+    await tester.enterText(find.byType(TextField).at(1), 'wachtwoord123');
+    await tester.tap(find.widgetWithText(FilledButton, 'Inloggen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Fijne dag, Tony Lievens'), findsOneWidget);
+
+    await openMenu(tester);
+    await tester.tap(find.widgetWithText(ListTile, 'Uitloggen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Uitloggen?'), findsOneWidget);
+
+    // Annuleren: géén logout-call, nog steeds op het dashboard.
+    await tester.tap(find.widgetWithText(TextButton, 'Annuleren'));
+    await tester.pumpAndSettle();
+    expect(calls, isNot(contains('POST /auth/logout')));
+    expect(find.text('Fijne dag, Tony Lievens'), findsOneWidget);
   });
 
   testWidgets(
@@ -320,8 +401,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Instellingen openen via de balk onderaan het dashboard (v0.1.17).
-    await tester.tap(find.widgetWithText(NavigationDestination, 'Instellingen'));
-    await tester.pumpAndSettle();
+    await tapMenuItem(tester, 'Instellingen');
 
     // Huishoudens-boom: het actieve huishouden staat uitgeklapt met
     // de huishoudensspecifieke tiles; inactieve huishoudens dichtgeklapt.
@@ -388,8 +468,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Instellingen openen via de balk onderaan het dashboard (v0.1.17).
-    await tester.tap(find.widgetWithText(NavigationDestination, 'Instellingen'));
-    await tester.pumpAndSettle();
+    await tapMenuItem(tester, 'Instellingen');
 
     await tester.scrollUntilVisible(
         find.text('Nieuw huishouden aanmaken'), 300,
@@ -442,8 +521,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Instellingen openen via de balk onderaan het dashboard (v0.1.17).
-    await tester.tap(find.widgetWithText(NavigationDestination, 'Instellingen'));
-    await tester.pumpAndSettle();
+    await tapMenuItem(tester, 'Instellingen');
 
     // OWNER van het actieve huishouden: de verwijderknop staat onder de
     // huishoudensopties (Kindprofielen, …, Opslaglocaties).
@@ -504,13 +582,14 @@ void main() {
     await tester.enterText(find.byType(TextField).at(1), 'wachtwoord123');
     await tester.tap(find.widgetWithText(FilledButton, 'Inloggen'));
     await tester.pumpAndSettle();
-    // Dashboard met de actieve kaart + balk onderaan.
+    // Dashboard met de actieve kaart + menu (hamburger).
     expect(find.text('Eenzaam Huishouden'), findsOneWidget);
-    expect(find.widgetWithText(NavigationDestination, 'Instellingen'),
-        findsOneWidget);
+    // "Instellingen" is een item in het hamburgermenu (end-drawer).
+    await openMenu(tester);
+    expect(find.widgetWithText(ListTile, 'Instellingen'), findsOneWidget);
 
-    // Instellingen openen via de balk onderaan het dashboard (v0.1.17).
-    await tester.tap(find.widgetWithText(NavigationDestination, 'Instellingen'));
+    // Instellingen openen via het hamburgermenu (v0.1.17).
+    await tester.tap(find.widgetWithText(ListTile, 'Instellingen'));
     await tester.pumpAndSettle();
 
     await tester.scrollUntilVisible(
@@ -563,8 +642,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Instellingen openen via de balk onderaan het dashboard (v0.1.17).
-    await tester.tap(find.widgetWithText(NavigationDestination, 'Instellingen'));
-    await tester.pumpAndSettle();
+    await tapMenuItem(tester, 'Instellingen');
 
     // Het actieve huishouden is wél uitgeklapt (sub-items zichtbaar),
     // maar de OWNER-actie ontbreekt.
@@ -605,8 +683,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Instellingen openen via de balk onderaan het dashboard (v0.1.17).
-    await tester.tap(find.widgetWithText(NavigationDestination, 'Instellingen'));
-    await tester.pumpAndSettle();
+    await tapMenuItem(tester, 'Instellingen');
 
     // Dialoog openen + invullen.
     await tester.scrollUntilVisible(
@@ -659,8 +736,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Instellingen openen via de balk onderaan het dashboard (v0.1.17).
-    await tester.tap(find.widgetWithText(NavigationDestination, 'Instellingen'));
-    await tester.pumpAndSettle();
+    await tapMenuItem(tester, 'Instellingen');
 
     await tester.scrollUntilVisible(
         find.text('Wachtwoord wijzigen'), 300,
@@ -706,8 +782,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Instellingen openen via de balk onderaan het dashboard (v0.1.17).
-    await tester.tap(find.widgetWithText(NavigationDestination, 'Instellingen'));
-    await tester.pumpAndSettle();
+    await tapMenuItem(tester, 'Instellingen');
 
     await tester.scrollUntilVisible(
         find.text('Wachtwoord wijzigen'), 300,
@@ -757,8 +832,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Instellingen openen via de balk onderaan het dashboard (v0.1.17).
-    await tester.tap(find.widgetWithText(NavigationDestination, 'Instellingen'));
-    await tester.pumpAndSettle();
+    await tapMenuItem(tester, 'Instellingen');
 
     await tester.scrollUntilVisible(
         find.text('Wachtwoord wijzigen'), 300,
@@ -809,8 +883,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Instellingen openen via de balk onderaan het dashboard (v0.1.17).
-    await tester.tap(find.widgetWithText(NavigationDestination, 'Instellingen'));
-    await tester.pumpAndSettle();
+    await tapMenuItem(tester, 'Instellingen');
 
     await tester.scrollUntilVisible(
         find.text('Wachtwoord wijzigen'), 300,
@@ -853,8 +926,7 @@ void main() {
     final auth = _buildAuth(MockClient((_) async => _json(404, {})), _freshStore());
     await tester.pumpWidget(MyApp(auth: auth));
 
-    await tester.tap(find.byIcon(Icons.settings_outlined));
-    await tester.pumpAndSettle();
+    await tapMenuItem(tester, 'Instellingen');
 
     expect(find.text('Verbinding'), findsOneWidget);
     expect(find.text('Server-URL (gateway)'), findsOneWidget);
@@ -868,8 +940,7 @@ void main() {
     final auth = _buildAuth(MockClient((_) async => _json(404, {})), _freshStore());
     await tester.pumpWidget(MyApp(auth: auth));
 
-    await tester.tap(find.byIcon(Icons.settings_outlined));
-    await tester.pumpAndSettle();
+    await tapMenuItem(tester, 'Instellingen');
 
     await tester.tap(find.widgetWithText(InkWell, 'Server-URL (gateway)'));
     await tester.pumpAndSettle();
@@ -891,8 +962,7 @@ void main() {
     final auth = _buildAuth(MockClient((_) async => _json(404, {})), _freshStore());
     await tester.pumpWidget(MyApp(auth: auth));
 
-    await tester.tap(find.byIcon(Icons.settings_outlined));
-    await tester.pumpAndSettle();
+    await tapMenuItem(tester, 'Instellingen');
     await tester.tap(find.widgetWithText(InkWell, 'Server-URL (gateway)'));
     await tester.pumpAndSettle();
 
@@ -918,8 +988,7 @@ void main() {
     final auth = _buildAuth(MockClient((_) async => _json(404, {})), _freshStore());
     await tester.pumpWidget(MyApp(auth: auth));
 
-    await tester.tap(find.byIcon(Icons.settings_outlined));
-    await tester.pumpAndSettle();
+    await tapMenuItem(tester, 'Instellingen');
 
     // Start in systeemmodus.
     var material = tester.widget<MaterialApp>(find.byType(MaterialApp));
@@ -961,8 +1030,7 @@ void main() {
     final auth = _buildAuth(MockClient((_) async => _json(404, {})), _freshStore());
     await tester.pumpWidget(MyApp(auth: auth));
 
-    await tester.tap(find.byIcon(Icons.settings_outlined));
-    await tester.pumpAndSettle();
+    await tapMenuItem(tester, 'Instellingen');
 
     // App staat inderdaad donker (systeemmodus + donker OS).
     final material = tester.widget<MaterialApp>(find.byType(MaterialApp));

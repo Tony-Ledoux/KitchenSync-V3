@@ -15,15 +15,15 @@ import 'package:frontend/features/settings/pages/settings_page.dart';
 /// (0 huishoudens routeert [MyApp] direct naar de instellingen — daar
 /// zitten "Nieuw huishouden aanmaken" en "Ik heb een uitnodiging".)
 ///
-/// **Orchestrator**: het [HomeScaffold]-frame (7-tab-`NavigationBar`) +
-/// de actieve tab-content:
+/// **Orchestrator**: het [HomeScaffold]-frame (header +
+/// hamburgermenu met de zes tabs) + de actieve tab-content:
 /// - **Home** → [HomeContent] (actief huishouden / eenmalige keuze);
 /// - **Recepten** → [RecipesPage] (persoonlijke recepten + catalogus);
 /// - **Producten** → [ProductsPage] (huishoud-producten);
 /// - **Inventaris, Planning, Boodschappen** → stubs ("binnenkort",
 ///   nog géén feature-code);
-/// - **Instellingen** → pusht [SettingsPage] (geen tab-wissel — de
-///   selectieindex blijft op de actieve tab staan).
+/// - **Instellingen** → menu-item dat [SettingsPage] pusht (geen
+///   tab-wissel — de selectieindex blijft op de actieve tab staan).
 class HomePage extends StatefulWidget {
   const HomePage({super.key, required this.auth});
 
@@ -49,6 +49,7 @@ class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) {
     return HomeScaffold(
+      auth: widget.auth,
       selectedIndex: _tab,
       onDestinationSelected: (index) {
         if (index == 6) {

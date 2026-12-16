@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:frontend/core/widgets/app_shell.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
 import 'package:frontend/features/files/services/file_service.dart';
 
@@ -9,6 +10,7 @@ import '../widgets/sections/general_section.dart';
 import '../widgets/sections/households_section.dart';
 import '../widgets/sections/profile_header.dart';
 import '../widgets/sections/session_section.dart';
+import 'settings_nav.dart';
 
 /// Instellingen-scherm — bereikbaar **vóór én na** aanmelden.
 ///
@@ -51,10 +53,20 @@ class _SettingsPageState extends State<SettingsPage> {
           final user = session.result?.user;
           final loggedIn = user != null;
 
-          return Scaffold(
-            appBar: AppBar(
-              title: Text(loggedIn ? 'Instellingen' : 'Instellingen · Verbinding'),
-            ),
+          return AppShell(
+            pageTitle: loggedIn ? 'Instellingen' : 'Instellingen · Verbinding',
+            menuItems: SettingsNav.navItems(context),
+            // Op dit scherm zelf: terug naar de root (het dashboard).
+            onSettings: () =>
+                Navigator.of(context).popUntil((route) => route.isFirst),
+            // Uitloggen onderaan het menu (alleen als er een sessie is;
+            // vóór aanmelden is er géén sessie te intrekken).
+            onLogout: loggedIn
+                ? () => SettingsNav.logout(context, widget.auth)
+                : null,
+            // Terug-pijl alleen als dit scherm gepusht is (van het
+            // dashboard); bij 0 huishoudens is het de root.
+            automaticallyImplyLeading: Navigator.of(context).canPop(),
             body: ListView(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
               children: [

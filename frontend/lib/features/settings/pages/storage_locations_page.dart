@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
 import 'package:frontend/core/widgets/app_confirm_dialog.dart';
+import 'package:frontend/core/widgets/app_shell.dart';
 import 'package:frontend/core/widgets/app_empty_state.dart';
 import 'package:frontend/core/widgets/app_error_retry.dart';
 import 'package:frontend/core/widgets/app_loading_view.dart';
@@ -11,6 +12,8 @@ import 'package:frontend/features/settings/models/storage_location.dart';
 import 'package:frontend/features/settings/services/storage_location_service.dart';
 import 'package:frontend/features/settings/widgets/storage_location_card.dart';
 import 'package:frontend/features/settings/widgets/storage_location_dialog.dart';
+
+import 'settings_nav.dart';
 
 /// Opslaglocaties van het **actieve huishouden** (API.md §6 stock-service):
 /// `GET/POST/PATCH/DELETE /stock/locations`.
@@ -156,8 +159,12 @@ class _StorageLocationsPageState extends State<StorageLocationsPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Opslaglocaties')),
+    return AppShell(
+      pageTitle: 'Opslaglocaties',
+      menuItems: SettingsNav.navItems(context),
+      // Vanuit dit scherm: één stap terug naar het instellingenscherm.
+      onSettings: () => Navigator.of(context).pop(),
+      onLogout: () => SettingsNav.logout(context, widget.auth),
       body: _loading
           ? const AppLoadingView()
           : _loadError != null

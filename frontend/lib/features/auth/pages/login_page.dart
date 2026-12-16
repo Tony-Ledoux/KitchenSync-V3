@@ -2,7 +2,7 @@
 
 import 'package:frontend/core/data/api_exception.dart';
 import 'package:frontend/core/widgets/app_button.dart';
-import 'package:frontend/core/widgets/app_logo.dart';
+import 'package:frontend/core/widgets/app_shell.dart';
 import 'package:frontend/core/widgets/app_password_field.dart';
 import 'package:frontend/core/widgets/app_text_field.dart';
 import 'package:frontend/core/widgets/error_box.dart';
@@ -211,121 +211,115 @@ class _LoginPageState extends State<LoginPage> {
     final theme = Theme.of(context);
     final isRegister = _mode == _LoginMode.register;
 
-    return Scaffold(
+    return AppShell(
+      // Anoniem scherm: het menu bevat alleen "Instellingen" (o.a. de
+      // server-URL); er is géén sessie om uit te loggen.
+      pageTitle: isRegister ? 'Account aanmaken' : 'Inloggen',
+      onSettings: _openSettings,
+      // Terug-pijl alleen als deze login bovenop een ander scherm staat
+      // (bv. de uitnodigings-flow); als root-scherm niet.
+      automaticallyImplyLeading: Navigator.of(context).canPop(),
       body: SafeArea(
-        child: Stack(
-          alignment: Alignment.topRight,
-          children: [
-            Center(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 420),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    isRegister ? 'Maak een account' : 'Welkom terug',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.headlineSmall,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    isRegister
+                        ? 'Registreer om te koken, plannen en boodschappen te doen met je huishouden.'
+                        : 'Log in om je huishouden op te roepen.',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                  const SizedBox(height: 32),
+
+                  AppTextField(
+                    controller: _emailController,
+                    label: 'E-mail',
+                    icon: Icons.email_outlined,
+                    hint: 'jouw@voorbeeld.be',
+                    keyboardType: TextInputType.emailAddress,
+                    textInputAction: TextInputAction.next,
+                    autofillHints: const ['email'],
+                    error: _emailError,
+                    onSubmitted: (_) =>
+                        setState(() => _emailError = _validateEmail(_emailController.text)),
+                  ),
+                  const SizedBox(height: 16),
+
+                  AppPasswordField(
+                    controller: _passwordController,
+                    label: 'Wachtwoord',
+                    textInputAction:
+                        isRegister ? TextInputAction.next : TextInputAction.done,
+                    autofillHints: isRegister ? ['new-password'] : ['password'],
+                    error: _passwordError,
+                    onSubmitted: (_) {
+                      if (!isRegister) _submit();
+                    },
+                  ),
+                  if (isRegister) ...[
+                    const SizedBox(height: 16),
+                    AppPasswordField(
+                      controller: _confirmController,
+                      label: 'Herhaal wachtwoord',
+                      textInputAction: TextInputAction.done,
+                      autofillHints: const ['new-password'],
+                      error: _confirmError,
+                      onSubmitted: (_) => _submit(),
+                    ),
+                  ],
+                  if (_formError != null) ...[
+                    const SizedBox(height: 16),
+                    ErrorBox(message: _formError!),
+                  ],
+                  const SizedBox(height: 24),
+
+                  AppButton(
+                    label: isRegister ? 'Account aanmaken' : 'Inloggen',
+                    icon: isRegister ? Icons.person_add_alt_1 : Icons.login,
+                    loading: _submitting,
+                    onPressed: _submitting ? null : _submit,
+                  ),
+                  const SizedBox(height: 16),
+
+                  if (_mode == _LoginMode.login)
+                    TextButton(
+                      onPressed: _submitting ? null : _openForgotPassword,
+                      child: const Text('Wachtwoord vergeten?'),
+                    ),
+                  Row(
                     children: [
-                      const AppLogo(),
-                      const SizedBox(height: 8),
-                      Text(
-                        isRegister ? 'Maak een account' : 'Welkom terug',
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.headlineSmall,
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        isRegister
-                            ? 'Registreer om te koken, plannen en boodschappen te doen met je huishouden.'
-                            : 'Log in om je huishouden op te roepen.',
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.bodyMedium,
-                      ),
-                      const SizedBox(height: 32),
-
-                      AppTextField(
-                        controller: _emailController,
-                        label: 'E-mail',
-                        icon: Icons.email_outlined,
-                        hint: 'jouw@voorbeeld.be',
-                        keyboardType: TextInputType.emailAddress,
-                        textInputAction: TextInputAction.next,
-                        autofillHints: const ['email'],
-                        error: _emailError,
-                        onSubmitted: (_) =>
-                            setState(() => _emailError = _validateEmail(_emailController.text)),
-                      ),
-                      const SizedBox(height: 16),
-
-                      AppPasswordField(
-                        controller: _passwordController,
-                        label: 'Wachtwoord',
-                        textInputAction: isRegister ? TextInputAction.next : TextInputAction.done,
-                        autofillHints: isRegister ? ['new-password'] : ['password'],
-                        error: _passwordError,
-                        onSubmitted: (_) {
-                          if (!isRegister) _submit();
-                        },
-                      ),
-                      if (isRegister) ...[
-                        const SizedBox(height: 16),
-                        AppPasswordField(
-                          controller: _confirmController,
-                          label: 'Herhaal wachtwoord',
-                          textInputAction: TextInputAction.done,
-                          autofillHints: const ['new-password'],
-                          error: _confirmError,
-                          onSubmitted: (_) => _submit(),
+                      Expanded(
+                        child: Text(
+                          isRegister ? 'Al een account?' : 'Nog geen account?',
+                          style: theme.textTheme.bodyMedium,
                         ),
-                      ],
-                      if (_formError != null) ...[
-                        const SizedBox(height: 16),
-                        ErrorBox(message: _formError!),
-                      ],
-                      const SizedBox(height: 24),
-
-                      AppButton(
-                        label: isRegister ? 'Account aanmaken' : 'Inloggen',
-                        icon: isRegister ? Icons.person_add_alt_1 : Icons.login,
-                        loading: _submitting,
-                        onPressed: _submitting ? null : _submit,
                       ),
-                      const SizedBox(height: 16),
-
-                      if (_mode == _LoginMode.login)
-                        TextButton(
-                            onPressed: _submitting ? null : _openForgotPassword,
-                           child: const Text('Wachtwoord vergeten?'),
-                        ),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              isRegister ? 'Al een account?' : 'Nog geen account?',
-                              style: theme.textTheme.bodyMedium,
-                            ),
-                          ),
-                          TextButton(
-                            onPressed: _submitting
-                                ? null
-                                : () => _switchMode(isRegister ? _LoginMode.login : _LoginMode.register),
-                            child: Text(isRegister ? 'Inloggen' : 'Registreren'),
-                          ),
-                        ],
+                      TextButton(
+                        onPressed: _submitting
+                            ? null
+                            : () => _switchMode(isRegister
+                                ? _LoginMode.login
+                                : _LoginMode.register),
+                        child: Text(isRegister ? 'Inloggen' : 'Registreren'),
                       ),
                     ],
                   ),
-                ),
+                ],
               ),
             ),
-            // Instellingen (o.a. server-URL) vóór aanmelden.
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: IconButton(
-                tooltip: 'Instellingen',
-                icon: const Icon(Icons.settings_outlined),
-                onPressed: _openSettings,
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );

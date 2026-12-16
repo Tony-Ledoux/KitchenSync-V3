@@ -4,9 +4,10 @@ import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
 import 'package:frontend/core/widgets/app_button.dart';
-import 'package:frontend/core/widgets/app_logo.dart';
+import 'package:frontend/core/widgets/app_shell.dart';
 import 'package:frontend/core/widgets/app_snackbar.dart';
 import 'package:frontend/core/widgets/error_box.dart';
+import 'package:frontend/features/settings/pages/settings_page.dart';
 
 import '../services/auth_service.dart';
 
@@ -148,11 +149,24 @@ class _EmailChangePageState extends State<EmailChangePage> {
     }
   }
 
+  /// Instellingen (o.a. de server-URL) zijn ook vóór aanmelden
+  /// bereikbaar — zelfde gedrag als op het loginscherm.
+  void _openSettings() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SettingsPage(auth: widget.auth),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    return Scaffold(
+    return AppShell(
+      pageTitle: 'E-mailadres wijzigen',
+      // Anoniem/overgangsscherm: het menu bevat alleen "Instellingen".
+      onSettings: _openSettings,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -162,8 +176,6 @@ class _EmailChangePageState extends State<EmailChangePage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const AppLogo(showName: true),
-                  const SizedBox(height: 16),
                   Text(
                     'E-mailadres wijzigen',
                     textAlign: TextAlign.center,

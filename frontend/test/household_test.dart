@@ -264,7 +264,14 @@ void main() {
     // zonder foto toont het fallback-icoon.
     expect(find.text('Te vermijden producten'), findsWidgets);
     expect(find.text('Kaas'), findsOneWidget);
-    expect(find.byType(Image), findsOneWidget);
+    // Alleen het productfoto (MemoryImage); het header-logo is een
+    // AssetImage en telt hier dus niet mee.
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is Image && w.image is MemoryImage,
+      ),
+      findsOneWidget,
+    );
     expect(find.byIcon(Icons.image_not_supported_outlined), findsOneWidget);
   });
 

@@ -2,9 +2,10 @@ import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
 import 'package:frontend/core/widgets/app_button.dart';
-import 'package:frontend/core/widgets/app_logo.dart';
+import 'package:frontend/core/widgets/app_shell.dart';
 import 'package:frontend/core/widgets/app_snackbar.dart';
 import 'package:frontend/core/widgets/error_box.dart';
+import 'package:frontend/features/settings/pages/settings_page.dart';
 
 import '../services/auth_service.dart';
 
@@ -132,11 +133,24 @@ class _InvitePageState extends State<InvitePage> {
     );
   }
 
+  /// Instellingen (o.a. de server-URL) zijn ook vóór aanmelden
+  /// bereikbaar — zelfde gedrag als op het loginscherm.
+  void _openSettings() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SettingsPage(auth: widget.auth),
+      ),
+    );
+  }
+
   /// Niet ingelogd: eerst inloggen/registreren, daarna terugkomen en de
   /// acceptatie volgen (de server maakt géén account aan tijdens accept).
   Widget _haltNotLoggedIn() {
     final theme = Theme.of(context);
-    return Scaffold(
+    return AppShell(
+      pageTitle: 'Uitnodiging accepteren',
+      // Anoniem/overgangsscherm: het menu bevat alleen "Instellingen".
+      onSettings: _openSettings,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -146,8 +160,6 @@ class _InvitePageState extends State<InvitePage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const AppLogo(showName: true),
-                  const SizedBox(height: 24),
                   Icon(Icons.mark_email_read,
                       size: 48, color: theme.colorScheme.primary),
                   const SizedBox(height: 16),
@@ -186,7 +198,10 @@ class _InvitePageState extends State<InvitePage> {
 
   /// Ingelogd: de uitnodiging direct accepteren (bearer-token).
   Widget _acceptLoggedUser(ThemeData theme) {
-    return Scaffold(
+    return AppShell(
+      pageTitle: 'Uitnodiging accepteren',
+      // Anoniem/overgangsscherm: het menu bevat alleen "Instellingen".
+      onSettings: _openSettings,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -196,8 +211,6 @@ class _InvitePageState extends State<InvitePage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const AppLogo(showName: true),
-                  const SizedBox(height: 24),
                   Icon(Icons.home_work_outlined,
                       size: 48, color: theme.colorScheme.primary),
                   const SizedBox(height: 16),

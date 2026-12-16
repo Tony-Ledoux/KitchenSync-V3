@@ -29,6 +29,8 @@ import 'package:frontend/features/settings/widgets/avatar_picker_sheet.dart';
 import 'package:frontend/features/settings/widgets/product_picker_sheet.dart';
 import 'package:frontend/app.dart';
 
+import 'test_helpers.dart';
+
 http.Response _json(int status, Object body) => http.Response(
       jsonEncode(body),
       status,
@@ -172,9 +174,8 @@ Future<void> _openProfile(
   await tester.tap(find.widgetWithText(FilledButton, 'Inloggen'));
   await tester.pumpAndSettle();
 
-  // Instellingen openen via de balk onderaan het dashboard (v0.1.17).
-  await tester.tap(find.widgetWithText(NavigationDestination, 'Instellingen'));
-  await tester.pumpAndSettle();
+  // Instellingen openen via het hamburgermenu (v0.1.17).
+  await tapMenuItem(tester, 'Instellingen');
 
   await tester.scrollUntilVisible(find.text('Profiel bewerken'), 200);
   await tester.tap(find.widgetWithText(InkWell, 'Profiel bewerken'));

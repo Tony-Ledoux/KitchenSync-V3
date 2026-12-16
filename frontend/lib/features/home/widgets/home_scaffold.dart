@@ -1,18 +1,26 @@
 import 'package:flutter/material.dart';
 
-/// Het dashboard-frame (Scaffold + `NavigationBar`) van de app.
+import 'package:frontend/core/widgets/app_shell.dart';
+import 'package:frontend/features/auth/services/auth_service.dart';
+import 'package:frontend/features/auth/services/logout_feedback.dart';
+
+/// Het dashboard-frame: het [AppShell]-frame (header + hamburgermenu) +
+/// de actieve tab-content.
 ///
-/// Zeven tabs: **Home** (het dashboard zelf), vijf tab-pagina's
+/// Zes tab-contenten: **Home** (het dashboard zelf), vijf tab-pagina's
 /// (Inventaris, Recepten, Producten, Planning, Boodschappen —
-/// [HomeScaffold] zelf weet niks over die inhoud) en **Instellingen**. De roeper
-/// bezit de geselecteerde index en schakelt [body]; "Instellingen"
-/// is géén tab-wissel, maar een push naar het instellingen-scherm —
-/// de selectieindex blijft op de actieve tab staan.
+/// [HomeScaffold] zelf weet niks over die inhoud). **Instellingen** is
+/// géén tab: het is een item in het hamburgermenu (index 6 in
+/// [onDestinationSelected]) dat een scherm pusht — de selectieindex
+/// blijft op de actieve tab staan.
+///
+/// De oude bottom-bar (`NavigationBar`) is vervangen door het
+/// hamburgermenu; de tabs zijn nu [AppMenuItem]'s in de drawer.
 class HomeScaffold extends StatelessWidget {
   const HomeScaffold({
     super.key,
     required this.body,
-    this.appBarTitle = 'KitchenSync',
+    required this.auth,
     this.selectedIndex = 0,
     this.onDestinationSelected,
   });
@@ -20,17 +28,17 @@ class HomeScaffold extends StatelessWidget {
   /// De tab-inhoud ([HomeContent] of een stub-pagina).
   final Widget body;
 
-  /// De AppBar-titel.
-  final String appBarTitle;
+  /// De auth-service — voor het "Uitloggen"-item in het menu.
+  final AuthService auth;
 
   /// De actieve tab (0 = Home, 1..5 = tab-pagina's); "Instellingen" (6)
   /// wordt nooit als geselecteerd getoond — die pusht een scherm.
   final int selectedIndex;
 
-  /// Geroepen bij elke tik op de balk (index 0..6).
+  /// Geroepen bij elke tik op de menu-item (index 0..6).
   final ValueChanged<int>? onDestinationSelected;
 
-  /// De zeven tab-bestemmingen; index 6 (Instellingen) = push, geen tab.
+  /// De zes navigeerbare tabs (0..5); index 6 = Instellingen (push).
   static const List<(IconData icon, String label)> destinations = [
     (Icons.home_outlined, 'Home'),
     (Icons.inventory_2_outlined, 'Inventaris'),
@@ -38,22 +46,25 @@ class HomeScaffold extends StatelessWidget {
     (Icons.category, 'Producten'),
     (Icons.calendar_month_outlined, 'Planning'),
     (Icons.shopping_cart_outlined, 'Boodschappen'),
-    (Icons.settings_outlined, 'Instellingen'),
   ];
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(appBarTitle)),
+    return AppShell(
       body: body,
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: selectedIndex,
-        onDestinationSelected: onDestinationSelected,
-        destinations: [
-          for (final (icon, label) in destinations)
-            NavigationDestination(icon: Icon(icon), label: label),
-        ],
-      ),
+      pageTitle: destinations[selectedIndex].$2,
+      menuItems: [
+        for (var i = 0; i < destinations.length; i++)
+          AppMenuItem(
+            icon: destinations[i].$1,
+            label: destinations[i].$2,
+            onTap: () => onDestinationSelected?.call(i),
+          ),
+      ],
+      // Index 6 (Instellingen) = een menu-item, géén tab: de roeper
+      // pusht het instellingenscherm.
+      onSettings: () => onDestinationSelected?.call(6),
+      onLogout: () => logoutWithFeedback(context, auth),
     );
   }
 }

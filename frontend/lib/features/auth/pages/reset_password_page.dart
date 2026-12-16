@@ -4,10 +4,11 @@ import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
 import 'package:frontend/core/widgets/app_button.dart';
-import 'package:frontend/core/widgets/app_logo.dart';
 import 'package:frontend/core/widgets/app_password_field.dart';
+import 'package:frontend/core/widgets/app_shell.dart';
 import 'package:frontend/core/widgets/app_snackbar.dart';
 import 'package:frontend/core/widgets/error_box.dart';
+import 'package:frontend/features/settings/pages/settings_page.dart';
 
 import '../services/auth_service.dart';
 
@@ -197,20 +198,30 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
     }
   }
 
+  /// Instellingen (o.a. de server-URL) zijn ook vóór aanmelden
+  /// bereikbaar — zelfde gedrag als op het loginscherm.
+  void _openSettings() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SettingsPage(auth: widget.auth),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    return Scaffold(
-      appBar: widget.showBackButton
-          ? AppBar(
-              title: const Text('Wachtwoord resetten'),
-              leading: IconButton(
-                icon: const Icon(Icons.arrow_back),
-                onPressed: _submitting ? null : widget.onDone,
-              ),
-            )
-          : null,
+    return AppShell(
+      pageTitle: 'Wachtwoord resetten',
+      // Anoniem scherm: het menu bevat alleen "Instellingen".
+      onSettings: _openSettings,
+      // Terug-pijl alleen als het scherm gepusht is (deep-link-variant
+      // is het startscherm en heeft daarin geen zin).
+      automaticallyImplyLeading: widget.showBackButton,
+      onBack: () {
+        if (!_submitting) widget.onDone();
+      },
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -220,8 +231,6 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const AppLogo(showName: true),
-                  const SizedBox(height: 16),
                   Text(
                     'Kies een nieuw wachtwoord',
                     textAlign: TextAlign.center,

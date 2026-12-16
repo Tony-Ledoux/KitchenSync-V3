@@ -16,6 +16,8 @@ import 'package:frontend/features/home/pages/home_page.dart';
 import 'package:frontend/features/home/widgets/stub_page.dart';
 import 'package:frontend/features/settings/pages/settings_page.dart';
 
+import 'test_helpers.dart';
+
 /// Tests voor het dashboard-frame (home → 7 tabs): de stub-tabs
 /// (Inventaris, Planning, Boodschappen) renderen hun "binnenkort"-pagina,
 /// Recepten/Producten hun feature-pagina's, de Home-tab blijft het
@@ -71,6 +73,9 @@ void main() {
     await tester.pumpWidget(_app(HomePage(auth: auth)));
     await tester.pumpAndSettle();
 
+    // De tabs zijn nu [ListTile]'s in het hamburgermenu (end-drawer):
+    // open de drawer en check de items daarin.
+    await openMenu(tester);
     for (final label in [
       'Home',
       'Inventaris',
@@ -81,8 +86,8 @@ void main() {
       'Instellingen',
     ]) {
       expect(
-          find.widgetWithText(NavigationDestination, label), findsOneWidget,
-          reason: 'tab "$label" ontbreekt in de balk');
+          find.widgetWithText(ListTile, label), findsOneWidget,
+          reason: 'tab "$label" ontbreekt in het menu');
     }
   });
 
@@ -143,8 +148,7 @@ void main() {
       ('Boodschappen', 'Boodschappen', 'Samengestelde boodschappenlijst op basis van je voorraad — binnenkort in de app.'),
     ];
     for (final (tab, title, subtitle) in tabs) {
-      await tester.tap(find.widgetWithText(NavigationDestination, tab));
-      await tester.pumpAndSettle();
+      await tapMenuItem(tester, tab);
       expect(find.widgetWithText(StubPage, title), findsOneWidget,
           reason: 'stub "$tab" toont niet zijn titel');
       expect(find.text(subtitle), findsOneWidget,
@@ -152,8 +156,7 @@ void main() {
     }
 
     // Producten-tab: de feature-pagina — lege lijst + FAB.
-    await tester.tap(find.widgetWithText(NavigationDestination, 'Producten'));
-    await tester.pumpAndSettle();
+    await tapMenuItem(tester, 'Producten');
     expect(find.text('Nog geen producten.'), findsOneWidget);
     expect(
         find.widgetWithText(FloatingActionButton, 'Product toevoegen'),
@@ -161,16 +164,14 @@ void main() {
 
     // Recepten-tab: de feature-pagina — lege gecombineerde lijst (eigen
     // + globale recepten) + FAB.
-    await tester.tap(find.widgetWithText(NavigationDestination, 'Recepten'));
-    await tester.pumpAndSettle();
+    await tapMenuItem(tester, 'Recepten');
     expect(find.text('Nog geen recepten.'), findsOneWidget);
     expect(
         find.widgetWithText(FloatingActionButton, 'Recept toevoegen'),
         findsOneWidget);
 
     // Terug naar Home: het dashboard-content is weer zichtbaar.
-    await tester.tap(find.widgetWithText(NavigationDestination, 'Home'));
-    await tester.pumpAndSettle();
+    await tapMenuItem(tester, 'Home');
     expect(find.text('Fijne dag, Tony Lievens'), findsOneWidget);
   });
 
@@ -179,8 +180,7 @@ void main() {
     await tester.pumpWidget(_app(HomePage(auth: auth)));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.widgetWithText(NavigationDestination, 'Instellingen'));
-    await tester.pumpAndSettle();
+    await tapMenuItem(tester, 'Instellingen');
 
     // Het instellingen-scherm staat open (gestapt boven het dashboard).
     expect(find.byType(SettingsPage), findsOneWidget);

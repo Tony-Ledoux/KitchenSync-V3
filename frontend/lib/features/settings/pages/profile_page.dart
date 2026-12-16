@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
+import 'package:frontend/core/widgets/app_shell.dart';
 import 'package:frontend/core/widgets/app_snackbar.dart';
 import 'package:frontend/core/widgets/error_box.dart';
 import 'package:frontend/features/auth/models/user.dart';
@@ -17,6 +18,8 @@ import 'package:frontend/features/settings/widgets/profile/profile_avatar_sectio
 import 'package:frontend/features/settings/widgets/profile/profile_chip_section.dart';
 import 'package:frontend/features/settings/widgets/profile/profile_delete_account_section.dart';
 import 'package:frontend/features/settings/widgets/profile/profile_identity_section.dart';
+
+import 'settings_nav.dart';
 
 /// Profielscherm (API.md §3 `GET`/`PATCH /auth/me`): naam,
 /// **geboortedatum (optioneel)**, **eigen allergenen** en
@@ -385,8 +388,12 @@ class _ProfilePageState extends State<ProfilePage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Profiel')),
+    return AppShell(
+      pageTitle: 'Profiel',
+      menuItems: SettingsNav.navItems(context),
+      // Vanuit dit scherm: één stap terug naar het instellingenscherm.
+      onSettings: () => Navigator.of(context).pop(),
+      onLogout: () => SettingsNav.logout(context, widget.auth),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
@@ -458,8 +465,9 @@ class _ProfilePageState extends State<ProfilePage> {
       ),
       // Vaste "Bewaren"-balk (niet mee-scrolbaar): het profiel is langer
       // dan het scherm op smalle apparaten en een save-actie hoort altijd
-      // bereikbaar te zijn.
-      bottomNavigationBar: SafeArea(
+      // bereikbaar te zijn (als [AppShell.bottomBar] — het frame is het
+      // shell-frame).
+      bottomBar: SafeArea(
         top: false,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),

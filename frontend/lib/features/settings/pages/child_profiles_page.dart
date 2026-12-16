@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
 import 'package:frontend/core/widgets/app_confirm_dialog.dart';
+import 'package:frontend/core/widgets/app_shell.dart';
 import 'package:frontend/core/widgets/app_empty_state.dart';
 import 'package:frontend/core/widgets/app_error_retry.dart';
 import 'package:frontend/core/widgets/app_loading_view.dart';
@@ -14,6 +15,8 @@ import 'package:frontend/features/settings/services/household_service.dart';
 import 'package:frontend/features/settings/services/product_catalog_service.dart';
 import 'package:frontend/features/settings/widgets/child_profile_card.dart';
 import 'package:frontend/features/settings/widgets/child_profile_form_sheet.dart';
+
+import 'settings_nav.dart';
 
 /// Kindprofielen van het **actieve huishouden** (API.md §3, v0.1.1 +
 /// v0.1.22): `GET/POST/PATCH/DELETE /auth/households/{id}/children`.
@@ -215,8 +218,12 @@ class _ChildProfilesPageState extends State<ChildProfilesPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Kindprofielen')),
+    return AppShell(
+      pageTitle: 'Kindprofielen',
+      menuItems: SettingsNav.navItems(context),
+      // Vanuit dit scherm: één stap terug naar het instellingenscherm.
+      onSettings: () => Navigator.of(context).pop(),
+      onLogout: () => SettingsNav.logout(context, widget.auth),
       body: _loading
           ? const AppLoadingView()
           : _loadError != null

@@ -4126,3 +4126,95 @@ detail-scherm (producten hadden die nog niet — recepten al wel).
 **Status (2026-12-16):** `flutter analyze` **no issues**;
 `flutter test` **199/199**. Frontend-only; API-contract ongewijzigd
 (`GET /recipes/products` mixed-scope bestond al — API.md §4).
+
+---
+
+## Feature 56 — App-shell: gecentreerde logo-header + hamburgermenu (end-drawer) (2026-12-16)
+
+Gebruikerstaak: de onderbalk (`NavigationBar`) vervangen door een
+hamburgermenu, én op **elke** pagina (incl. alle anonieme
+auth-schermen) dezelfde header: logo + app-naam **gecentreerd**.
+"Instellingen" moet altijd via het menu bereikbaar zijn; "Uitloggen"
+staat als **laatste item onderaan** het menu en vraagt
+**bevestiging** vóór de call.
+
+**Ontwerp (AI):**
+- `core/widgets/app_shell.dart` (**nieuw**): één app-frame voor de
+  hele app. Biedt:
+  - een `AppBar` met daarin `AppShell.header` — logo
+    (`assets/images/login_hero.png`) + "KitchenSync" **gecentreerd**
+    (`Center` + `MainAxisSize.min`-kolom, `maxWidth: 320`), met
+    daaronder een subtitel die de **actieve pagina** benoemt
+    (`pageTitle`: "Home", "Producten", "Inloggen", …);
+  - een **hamburger** (`Icons.menu`) in de AppBar-right die de
+    `endDrawer` opent — de hotzone zit rechtsboven (zie Mens, punt 1);
+  - `endDrawer` = `_AppMenuDrawer`: de navigatie-items (per roeper
+    via `AppMenuItem`), dan **altijd** "Instellingen" (`onSettings`),
+    en (alleen als ingelogd) **Uitloggen als laatste item, onderaan**
+    (gepind via de `Column`, buiten de scrollbare lijst) in de
+    error-kleur.
+  - "Uitloggen" → `_confirmLogout`: sluit de drawer, toont
+    `AppConfirmDialog` (zelfde tekst als de "Sessie"-sectie), en bij
+    bevestiging roept `onLogout` aan. De navigatie terug naar het
+    loginscherm (pop-tot-root) laat aan `MyApp`/`SessionState` — géén
+    voorafgaande `popUntil` in de drawer (die zou vanuit een gepusht
+    scherm even het dashboard laten flitsen; `MyApp._onSession`
+    doet het al).
+- `home_scaffold.dart`: herschreven — geen `NavigationBar` meer;
+  bouwt `AppShell` met de zes tabs als `AppMenuItem`'s,
+  `onSettings` = index 6 (pusht het instellingenscherm),
+  `onLogout` = `logoutWithFeedback(context, auth)`.
+- Auth-schermen (`login_page`, `reset_password_page`,
+  `email_change_page`, `invite_page`) + settings-pagina's
+  (`settings_page`, `profile_page`, `storage_locations_page`,
+  `members_page`, `child_profiles_page`, `ai_settings_page`): alle
+  gebruiken nu `AppShell`. Op anonieme schermen is `menuItems` leeg
+  en `onLogout` `null` → het menu toont alleen "Instellingen" en
+  **géén** "Uitloggen". Het oude ⚙️-icoon rechtsboven op de login is
+  weg (Instellingen zit nu in het menu).
+- `home_scaffold.dart` documentatie + `app.dart` doc-comment aangepast
+  (balk → hamburgermenu).
+
+**Tests (AI):**
+- `test/test_helpers.dart` (**nieuw**): `openMenu(tester)` (tik
+  `Icons.menu` + settle) en `tapMenuItem(tester, label)` (open +
+  tik de `ListTile` + settle) — de vervanging voor de oude
+  `NavigationDestination`-taps.
+- `widget_test.dart` (12×), `home_stubs_test.dart` (3×),
+  `profile_page_test.dart` (1×, via de gedeelde `_openProfile`-helper):
+  alle `NavigationDestination`-finders → menu-opens + `ListTile`-taps
+  via de helpers.
+- `widget_test.dart` (**2 nieuwe tests**): "Uitloggen via het
+  hamburgermenu: bevestigen → uitgelogd" (POST /auth/logout + terug op
+  login) en "…: annuleren → nog ingelogd" (géén call). Dekken de
+  nieuwe menu-logout-flow (de bestaande test dekte alleen de
+  "Sessie"-knop in de instellingen).
+- `household_test.dart`: `find.byType(Image)` → beperkt tot
+  `MemoryImage` (het nieuwe header-logo is een `AssetImage` en zou
+  anders meetellen).
+
+**Bug fix (AI, tijdens review):**
+- `_confirmLogout` deed `closeEndDrawer()` vóór de bevestigingsdialoog
+  en blokkeerde daarna op `context.mounted` — maar `context` is de
+  *drawer*-context, die door de `closeEndDrawer()` al gedisposed was →
+  bij bevestigen werd `onLogout` **nooit** aangeroepen (geen
+  `POST /auth/logout`). De check is verwijderd: `onLogout`
+  (`logoutWithFeedback` met de `HomeScaffold`-context) regelt z'n
+  eigen context-veiligheid. De 2 nieuwe tests vangen dit.
+
+**Mens (beslissingen / review-punten):**
+- Hotzone-positie: de oorspronkelijke eis was "hamburger
+  rechts-onder". Dat is echter ook de standaardpositie van vijf
+  pagina-eigen "toevoegen"-FABs (Producten, Recepten, Lidmaatschappen,
+  Opslaglocaties, Kinderprofielen) → directe overlap. Gebruiker koos
+  expliciet voor **hamburger rechtsboven** (standaard-patroon, geen
+  FAB-conflict); FABs blijven rechts-onder.
+- "Uitloggen" als laatste item + bevestigingsdialoog vóór de call —
+  de specificatie en de acceptatie (zelfde tekst/gedrag als de
+  bestaande "Sessie"-knop, dus geen tweede bevestigings-tekst).
+
+**Status (2026-12-16):** `flutter analyze` **no issues**;
+`flutter test` **201/201** (199 bestaande + 2 nieuwe menu-logout-tests).
+Frontend-only; API-contract ongewijzigd. De "Sessie"-uitlog-knop in
+de instellingen blijft (dekt de anonieme/gedeelde-flow) en gebruikt
+dezelfde `logoutWithFeedback`.
