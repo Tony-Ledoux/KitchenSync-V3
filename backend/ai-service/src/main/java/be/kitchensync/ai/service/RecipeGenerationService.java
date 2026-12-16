@@ -7,9 +7,12 @@ import be.kitchensync.ai.llm.LlmClient;
 import be.kitchensync.ai.repository.AiSettingsRepository;
 import be.kitchensync.ai.security.AiKeyCipher;
 import be.kitchensync.ai.web.ApiException;
+import be.kitchensync.ai.web.RequestCancellation;
 import be.kitchensync.ai.web.dto.GenerateRecipeRequest;
 import be.kitchensync.ai.web.dto.RecipeProposal;
 import org.springframework.stereotype.Service;
+
+import java.util.concurrent.CompletableFuture;
 
 /**
  * AI-receptgeneratie (API.md §8, v0.1.26): {@code POST /ai/generate-recipe}.
@@ -55,9 +58,18 @@ public class RecipeGenerationService {
         this.llm = llm;
     }
 
-    /** {@code POST /ai/generate-recipe} (elk lid van het huishouden). */
-    public RecipeProposal generate(String userId, String householdId,
-                                   GenerateRecipeRequest req) {
+    /**
+     * {@code POST /ai/generate-recipe} (elk lid van het huishouden).
+     *
+     * <p>De snelle, synchrone stappen (instelling, key, context) gooien
+     * direct op; de LLM-stap is asynchroom en volgt de
+     * {@code cancellation} — de controller koppelt die aan de
+     * client-abort, zodat de provider-call stopt zodra de app "Annuleer"
+     * heeft gedrukt.
+     */
+    public CompletableFuture<RecipeProposal> generate(String userId, String householdId,
+                                                       GenerateRecipeRequest req,
+                                                       RequestCancellation cancellation) {
         AiSettings row = settings.findById(householdId)
                 .orElseThrow(() -> new ApiException(400, "LLM_CONFIG_MISSING",
                         "Dit huishouden heeft nog geen AI-instelling — de eigenaar moet eerst "
@@ -72,8 +84,9 @@ public class RecipeGenerationService {
         }
 
         HouseholdContext ctx = contextClient.fetch(userId, householdId);
-        String raw = llm.chat(row.getBaseUrl(), apiKey, row.getModel(),
-                PromptBuilder.buildSystemPrompt(), PromptBuilder.buildUserPrompt(req, ctx));
-        return ProposalParser.parseProposal(raw, ctx);
+        return llm.chat(row.getBaseUrl(), apiKey, row.getModel(),
+                PromptBuilder.buildSystemPrompt(), PromptBuilder.buildUserPrompt(req, ctx),
+                cancellation)
+                .thenApply(raw -> ProposalParser.parseProposal(raw, ctx));
     }
 }

@@ -20,13 +20,19 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -331,6 +337,136 @@ class GenerateRecipeIntegrationTest {
         assertThat(res.getStatusCode().value()).as(res.getBody()).isEqualTo(502);
         Map<String, Object> err = json(res.getBody());
         assertThat(err.get("code")).isEqualTo("CONTEXT_UNAVAILABLE");
+    }
+
+    /**
+     * Server-side annulering: de app drukt "Annuleer" en stuurt een
+     * {@code POST /ai/generate-recipe/cancel} met de zelfde
+     * {@code X-Request-Id} als bij de aanvraag → ai-service breekt de
+     * in-vlucht-provider-call af (de provider ziet de socket sluiten) — er
+     * verbranden geen credits meer nadat de gebruiker opgegeven heeft.
+     *
+     * <p>De aanvraag zelf is hier een rauwe socket die <b>blijft openstaan</b>
+     * (zoals de app die afwacht); de "provider" is een raw-socket-server die
+     * "berekent" tot de call wordt geannuleerd.
+     */
+    @Test
+    void cancelRequestAbortsTheLlmCall() throws Exception {
+        ServerSocket server = new ServerSocket(0);
+        CountDownLatch providerStarted = new CountDownLatch(1);
+        CountDownLatch providerFinished = new CountDownLatch(1);
+        AtomicBoolean abortSeen = new AtomicBoolean(false);
+        AtomicReference<String> note = new AtomicReference<>("onbekend");
+
+        Thread provider = new Thread(() -> {
+            try (Socket s = server.accept()) {
+                s.setSoTimeout(30_000);
+                InputStream in = s.getInputStream();
+                StringBuilder hdr = new StringBuilder();
+                int c;
+                while ((c = in.read()) != -1) {
+                    hdr.append((char) c);
+                    if (hdr.length() >= 4 && hdr.substring(hdr.length() - 4).equals("\r\n\r\n")) {
+                        break;
+                    }
+                }
+                int contentLength = 0;
+                for (String line : hdr.toString().split("\r\n")) {
+                    if (line.toLowerCase().startsWith("content-length:")) {
+                        contentLength = Integer.parseInt(line.substring(15).trim());
+                    }
+                }
+                byte[] body = new byte[contentLength];
+                int off = 0;
+                while (off < contentLength) {
+                    int n = in.read(body, off, contentLength - off);
+                    if (n < 0) {
+                        abortSeen.set(true);
+                        note.set("EOF tijdens request-lezen");
+                        return;
+                    }
+                    off += n;
+                }
+                providerStarted.countDown();
+                int b = in.read(); // blokkerend: "berekenen" tot de call geannuleerd is
+                if (b == -1) {
+                    abortSeen.set(true);
+                    note.set("EOF (socket gesloten door annulering)");
+                } else {
+                    note.set("ongewoon: data(" + b + ")");
+                }
+            } catch (Exception e) {
+                abortSeen.set(true);
+                note.set("exception: " + e.getClass().getSimpleName() + ": " + e.getMessage());
+            } finally {
+                providerFinished.countDown();
+            }
+        }, "abort-provider");
+        provider.setDaemon(true);
+        provider.start();
+
+        // Het test-huishouden wijzen op de trage provider.
+        String requestId = java.util.UUID.randomUUID().toString();
+        String settingsBody = """
+                {"baseUrl":"http://127.0.0.1:%d","apiKey":"sk-abort12345678","model":"gpt-4o"}
+                """.formatted(server.getLocalPort());
+        ResponseEntity<String> settings = call(HttpMethod.PUT, "/ai/settings",
+                "u-owner", "hh-abort", "OWNER", settingsBody);
+        assertThat(settings.getStatusCode().value()).as(settings.getBody()).isEqualTo(200);
+
+        // De POST sturen (rauwe socket, blijft open = de app wacht op het
+        // antwoord), wachten tot de provider "berekent", en dan "Annuleer"
+        // drukken via de cancel-endpoint met de zelfde X-Request-Id.
+        String reqBody = "{\"description\":\"vlot iets\",\"category\":\"hoofdmaaltijd\",\"portions\":2}";
+        Socket client = new Socket("127.0.0.1", port);
+        try {
+            OutputStream out = client.getOutputStream();
+            out.write(("POST /ai/generate-recipe HTTP/1.1\r\n"
+                    + "Host: 127.0.0.1:" + port + "\r\n"
+                    + "X-User-Id: u-2\r\n"
+                    + "X-Household-Id: hh-abort\r\n"
+                    + "X-Household-Role: MEMBER\r\n"
+                    + "X-Request-Id: " + requestId + "\r\n"
+                    + "Content-Type: application/json; charset=utf-8\r\n"
+                    + "Content-Length: " + reqBody.getBytes(StandardCharsets.UTF_8).length + "\r\n"
+                    + "\r\n").getBytes(StandardCharsets.UTF_8));
+            out.write(reqBody.getBytes(StandardCharsets.UTF_8));
+            out.flush();
+
+            assertThat(providerStarted.await(10, TimeUnit.SECONDS))
+                    .as("provider heeft de chat-request ontvangen").isTrue();
+            Thread.sleep(200);
+
+            // "Annuleer": dezelfde X-Request-Id op de cancel-endpoint.
+            HttpHeaders h = headers("u-2", "hh-abort", "MEMBER");
+            h.add("X-Request-Id", requestId);
+            ResponseEntity<String> cancel = rest.exchange(
+                    "http://localhost:" + port + "/ai/generate-recipe/cancel",
+                    HttpMethod.POST, new HttpEntity<>(h), String.class);
+            assertThat(cancel.getStatusCode().value()).as(String.valueOf(cancel.getBody())).isEqualTo(204);
+        } finally {
+            client.close();
+        }
+
+        assertThat(providerFinished.await(10, TimeUnit.SECONDS))
+                .as("provider zag de annulering (note: " + note.get() + ")").isTrue();
+        assertThat(abortSeen).as("note: " + note.get()).isTrue();
+    }
+
+    /**
+     * Annuleren van een onbekende / andermans request → {@code 404 NOT_FOUND}
+     * (tenant-lek vermeden, AGENTS.md: buiten-jouw-tenant = 404).
+     */
+    @Test
+    void cancelUnknownRequestReturns404() {
+        HttpHeaders h = headers("u-2", "hh-abort", "MEMBER");
+        h.add("X-Request-Id", java.util.UUID.randomUUID().toString());
+        ResponseEntity<String> cancel = rest.exchange(
+                "http://localhost:" + port + "/ai/generate-recipe/cancel",
+                HttpMethod.POST, new HttpEntity<>(h), String.class);
+        assertThat(cancel.getStatusCode().value()).as(String.valueOf(cancel.getBody())).isEqualTo(404);
+        Map<String, Object> err = json(cancel.getBody());
+        assertThat(err.get("code")).isEqualTo("NOT_FOUND");
     }
 
     @Test

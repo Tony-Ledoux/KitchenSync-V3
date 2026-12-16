@@ -395,12 +395,23 @@ void main() {
       (tester) async {
     final gate = Completer<void>();
     var generateStarted = false;
+    var cancelCalled = false;
+    String? generateRequestId;
+    String? cancelRequestId;
     final client = MockClient((request) async {
       if (request.method == 'POST' &&
           request.url.path == '/ai/generate-recipe') {
         generateStarted = true;
+        generateRequestId = request.headers['X-Request-Id'];
         await gate.future; // "LLM denkt na" — blijft lopen tot we het laten
         return _json(200, kProposal);
+      }
+      if (request.method == 'POST' &&
+          request.url.path == '/ai/generate-recipe/cancel') {
+        // "Annuleer" → de server breekt de in-vlucht-provider-call af.
+        cancelCalled = true;
+        cancelRequestId = request.headers['X-Request-Id'];
+        return http.Response('', 204);
       }
       return _json(404, {'code': 'NOT_FOUND', 'message': 'Onbekend.'});
     });
@@ -432,6 +443,13 @@ void main() {
     expect(find.widgetWithText(TextButton, 'Annuleer'), findsNothing);
     expect(find.text('Genereren mislukte. Probeer het opnieuw.'), findsNothing);
     expect(find.text('Schnelle kip met bouillon'), findsNothing);
+
+    // Server-side abort: "Annuleer" stuurt een cancel-call met dezelfde
+    // X-Request-Id als de generate-call (de server breekt de provider-call
+    // daadwerkelijk af — géén credits meer).
+    expect(cancelCalled, isTrue);
+    expect(generateRequestId, isNotNull);
+    expect(cancelRequestId, generateRequestId);
 
     // De "LLM" draait nu nog uit: het late resultaat mag de gesloten
     // sheet níét weer openden.

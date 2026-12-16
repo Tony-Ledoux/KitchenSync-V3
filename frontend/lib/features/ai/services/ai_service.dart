@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:math';
+
 import 'package:frontend/core/data/api_client.dart';
 
 import '../models/ai_settings.dart';
@@ -93,7 +96,11 @@ class AiService {
   /// `502 CONTEXT_UNAVAILABLE`.
   ///
   /// [cancel]: de call annuleren (bv. "Annuleer" in de voorstel-sheet) —
-  /// gooit [RequestCancelledException] in de caller.
+  /// gooit [RequestCancelledException] in de caller. Daarnaast stuurt deze
+  /// service een best-effort `POST /ai/generate-recipe/cancel` (zelfde
+  /// [X-Request-Id]) zodat de server de in-vlucht-provider-call afbreekt en
+  /// er geen credits meer verbranden nadat de gebruiker opgegeven heeft —
+  /// de lokale race maakt de UI alleen direct los, de server stopt echt.
   Future<RecipeProposal> generateRecipe({
     String? description,
     String? category,
@@ -106,14 +113,57 @@ class AiService {
     final c = category?.trim();
     if (c != null && c.isNotEmpty) body['category'] = c;
     if (portions != null) body['portions'] = portions;
+
+    // Correlatie-id voor de generate/cancel-paar: dezelfde id reist mee op
+    // beide calls, zodat de server weet welke in-vlucht LLM-call te stoppen.
+    final requestId = _requestId();
+
+    // "Annuleer" → server-side abort (best-effort; zie [_fireCancel]).
+    if (cancel != null) {
+      unawaited(cancel.cancelled.then((_) => _fireCancel(requestId)));
+    }
+
     final json = await _api.call(
       'POST',
       '/ai/generate-recipe',
       body: body,
+      headers: {'X-Request-Id': requestId},
       timeout: const Duration(minutes: 2),
       cancel: cancel,
     );
     return RecipeProposal.fromJson(
         (json as Map).cast<String, dynamic>());
+  }
+
+  /// Eénmalige correlatie-id voor de generate/cancel-paar (client-kant).
+  /// Geen uuid-pakket nodig: timestamp + 8 hex-tekens is ruim voldoende als
+  /// unieke key in het korte leven van een in-vlucht call.
+  static String _requestId() {
+    final r = Random.secure();
+    final hex = StringBuffer();
+    for (var i = 0; i < 8; i++) {
+      hex.write(r.nextInt(16).toRadixString(16));
+    }
+    return '${DateTime.now().microsecondsSinceEpoch}-$hex';
+  }
+
+  /// Server-side annulering (API.md §8): de in-vlucht-provider-call afbreken
+  /// (`POST /ai/generate-recipe/cancel`, zelfde [X-Request-Id]) zodat de
+  /// provider stopt en er geen credits meer verbranden.
+  ///
+  /// Best-effort: het resultaat (204 "geannuleerd" / 404 "niet (meer)
+  /// actief" / netwerkfout) verandert niets aan de al-afgelopen race in de
+  /// UI — de gebruiker heeft al gekozen te stoppen. Daarom alle fouten
+  /// slikken, in plaats van ze als unhandled error te laten drijven.
+  Future<void> _fireCancel(String requestId) async {
+    try {
+      await _api.call(
+        'POST',
+        '/ai/generate-recipe/cancel',
+        headers: {'X-Request-Id': requestId},
+      );
+    } on Object catch (_) {
+      // 404 (reeds afgerond), timeout, netwerk: bewust genegeerd.
+    }
   }
 }

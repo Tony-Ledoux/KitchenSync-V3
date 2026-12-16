@@ -3846,3 +3846,74 @@ de request te annuleren en de sheet te sluiten."
 **197/197** (1 nieuwe test). Géén API-contractwijziging (annulatie is
 client-side; de server ziet alleen dat de request niet meer wordt
 afgewacht, niet dat ze geannuleerd is). Géén backend-wijziging.
+
+---
+
+## Feature 52 — Server-side annulering van de AI-recept-LLM-call (API v0.1.27) (2026-12-16)
+
+Gebruikerstaak: de review-merknote uit Feature 51 — "de LLM-call op de
+server draait door na 'Annuleer'; de call kost nog server-LLM-credits
+na annulatie." → nu echt afbreken op de server.
+
+Besluit (geïnspireerd door de beperking van Feature 51): een blocking
+servlet (Tomcat) kan bij een **trage** call géén betrouwbare
+client-afbraak detecteren (geen `DeferredResult`-callback in Spring 7,
+geen Tomcat async-listener op een schoone close, geen inputstream-EOF).
+Daarom kiest de **client** expliciet: "Annuleer" stuurt een
+`POST /ai/generate-recipe/cancel` met de zelfde `X-Request-Id`.
+
+**AI (OpenCode/Qwen) — backend (ai-service):**
+- Nieuw `web/InFlightCancellations` (register van in-vlucht-calls per
+  `X-Request-Id` + huishouden voor de tenancy-check) en
+  `web/RequestCancellation` (once-and-forever annulerings-signaal met
+  `abort()`/`isAborted()`/`onAborted()`).
+- `llm/LlmClient`: de chat-call omgeschreven van blocking `RestClient`
+  naar JDK `HttpClient.sendAsync(...)` — de in-vlucht-call is nu
+  cancellable: `CompletableFuture.cancel(true)` sluit de provider-socket
+  (empirisch geverifieerd met een raw-socket-fake-provider: de provider
+  ziet EOF binnen ~1s). Time-out → `502 LLM_UPSTREAM_ERROR`; annulering
+  → rethrown `CancellationException` (géén 502, de call is al genegeerd).
+  `listModels` blijft blocking.
+- `service/RecipeGenerationService.generate(...)`: retour
+  `CompletableFuture<RecipeProposal>` + een `RequestCancellation`-parameter
+  (doorgegeven naar `LlmClient.chat`).
+- `web/GenerateRecipeController`:
+  - generate rendert via `DeferredResult` (geen blokkerende request-thread
+    bij een tot-2-min LLM-call); registreert de call in het in-vlucht-register
+    vóór het starten en haalt hem eruit zodra de call afloopt.
+  - Nieuw `POST /ai/generate-recipe/cancel`: `X-Request-Id` + huishouden →
+    `inFlight.find` (tenancy-check) → `cancellation.abort()` → `204`;
+    onbekend/andermans id → `404 NOT_FOUND`.
+  - `whenComplete` ontwrapt `CompletionException`/`ExecutionException` zodat
+    de `ApiException` (bv. 502) door de handler op het juiste type gematcht
+    wordt — niet de generieke 500 (fixt `recipeWithAvoidedAllergenIsRefused`
+    + `malformedProviderAnswerIsInvalidResponse`).
+- Removed: `web/ConnectionWatcher` (dead code — Spring 7 roept de
+  `DeferredResult`-callbacks niet aan) en `web/AsyncDiagnosticsFilter`
+  (diagnostic, niet voor productie).
+
+**AI (OpenCode/Qwen) — frontend:**
+- `features/ai/services/ai_service.dart`: `generateRecipe` genereert een
+  client-`requestId` (timestamp + 8 hex, géén uuid-pakket) en stuurt die als
+  `X-Request-Id`; op "Annuleer" (via het bestaande `CancelSignal`) vuurt ze
+  een **best-effort** `POST /ai/generate-recipe/cancel` (zelfde id) —
+  alle fouten (204/404/netwerk) geslikt, want de UI-wacht is al opgelost.
+  De lokale race (Feature 51) blijft: die maakt de UI direct los; de
+  server-side call breekt écht af.
+- `test/ai_recipe_test.dart`: de "annuleer tijdens genereren"-test nu ook
+  de cancel-call verifieert (204 + **dezelfde** `X-Request-Id` als de
+  generate-call).
+
+**Mens (beslissingen / review-punten):**
+- Client-gedreven annulering (nieuwe `POST /ai/cancel`-connectie) in plaats
+  van bounded-timeout-only (call niet écht afgebroken) of streaming/SSE
+  (breekt het API-contract + frontend-rewrite). Beslist vóórdat de
+  transport-layer (JDK `HttpClient` async) als cancellable werd verwerkt.
+- Review: de `DeferredResult`-callbacks (Spring 7) en Tomcat async-listeners
+  firen niet op een schoone client-close bij een trage call → de enige
+  betrouwbare path is een expliciete cancel-call.
+
+**Status (2026-12-16):** `mvn verify` (ai-service) **63/63**; `flutter test`
+**197/197** (de annuleer-test nu uitgebreid met de cancel-call-verificatie);
+`flutter analyze` **clean**. API-contract: §8 + changelog v0.1.27
+(`POST /ai/generate-recipe/cancel` + optionele `X-Request-Id` op generate).

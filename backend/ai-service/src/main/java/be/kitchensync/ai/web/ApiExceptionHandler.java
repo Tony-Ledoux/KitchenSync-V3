@@ -7,6 +7,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.async.AsyncRequestTimeoutException;
 
 import java.util.Map;
 
@@ -36,6 +37,19 @@ public class ApiExceptionHandler {
         // de ApiException-messages bevatten nooit secrets (API.md §8).
         return ResponseEntity.status(ex.getStatus())
                 .body(new ErrorBody(ex.getCode(), ex.getMessage(), ex.getDetails()));
+    }
+
+    /**
+     * De async-request is te lang open gebleven (DeferredResult-timeout;
+     * alleen relevant voor {@code POST /ai/generate-recipe}: LLM-call die
+     * zél niet op tijd is afgerond). Zelfde domeinfout als een LLM-timeout:
+     * {@code 502 LLM_UPSTREAM_ERROR} (API.md §8).
+     */
+    @ExceptionHandler(AsyncRequestTimeoutException.class)
+    public ResponseEntity<ErrorBody> handleAsyncTimeout(AsyncRequestTimeoutException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                .body(new ErrorBody("LLM_UPSTREAM_ERROR",
+                        "De AI-call duurde te lang — probeer het later opnieuw."));
     }
 
     @ExceptionHandler(MissingRequestHeaderException.class)

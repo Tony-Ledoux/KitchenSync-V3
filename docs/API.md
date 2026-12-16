@@ -450,7 +450,8 @@ Beveiliging:
 | DELETE | `/ai/settings` | (OWNER) Instelling (incl. opgeslagen key) definitief wissen → `204`. |
 | GET | `/ai/models` | (lid) Proxy → `{base}/models` met de **opgeslagen** key als Bearer-token. `[{id, owned_by?}]` voor de dropdown. Nog geen instelling → `400 LLM_CONFIG_MISSING`; fout provider-side → `502 LLM_UPSTREAM_ERROR` met Nederlands `message` (nooit met de key). |
 | POST | `/ai/suggest-menu` | (lid) `{weekFrom, presentProfiles?}` → context-gathering (planning: aanwezigheid + scores + allergenen; stock: voorraad + restjes; recipe: beschikbare recepten) → LLM met JSON-schema → **gevalideerd** `MenuSuggestion`: `{days: [{date, recipeId, reason?, warnings[]}], missingItems: [...]}`. App kan in 1 tap inplannen. |
-| POST | `/ai/generate-recipe` | (lid) **AI-recept-voorstel (v0.1.26)** — `200` + `RecipeProposal`. Request `{description? (max 500 tekens), category? (recept-categorie-slug, §4), portions? (1–30)}`. Context wordt **server-side** verzameld uit de zusterservices (tenant alleen via gateway-headers, nooit uit de body): alle producten van het huishouden (globaal + eigen, via `GET /recipes/products?scope=global|household` — géén voorraadniveau), de namen van de eigen recepten (om overklap te vermijden), de product-categorie-masterlist (voor `newProducts[].category`), de allergen-masterlist, en de **allergenen + te-voorkomende producten van alle leden én kinderen** (auth-service; lege lijsten mogen). `newProducts[].storage` = voorgestelde opslagregels (conventie §4 Product). Ingrediënt met `productId: null` moet op naam overeenkomen met één `newProducts[]`-entry. |
+| POST | `/ai/generate-recipe` | (lid) **AI-recept-voorstel (v0.1.26)** — `200` + `RecipeProposal`. Request `{description? (max 500 tekens), category? (recept-categorie-slug, §4), portions? (1–30)}`. Context wordt **server-side** verzameld uit de zusterservices (tenant alleen via gateway-headers, nooit uit de body): alle producten van het huishouden (globaal + eigen, via `GET /recipes/products?scope=global|household` — géén voorraadniveau), de namen van de eigen recepten (om overklap te vermijden), de product-categorie-masterlist (voor `newProducts[].category`), de allergen-masterlist, en de **allergenen + te-voorkomende producten van alle leden én kinderen** (auth-service; lege lijsten mogen). `newProducts[].storage` = voorgestelde opslagregels (conventie §4 Product). Ingrediënt met `productId: null` moet op naam overeenkomen met één `newProducts[]`-entry. Optionele header `X-Request-Id` (client-gegenereerd) = de correlatie-id voor `POST /ai/generate-recipe/cancel`; ontbreekt die, genereert de server een UUID. |
+| POST | `/ai/generate-recipe/cancel` | (lid) **Server-side annulering (v0.1.27)** — `204`. Header `X-Request-Id` (verplicht) = de correlatie-id die de client bij `POST /ai/generate-recipe` meestuurde. Breekt de in-vlucht-provider-call af (de socket naar de provider sluit — de provider stopt, er verbranden **géén credits meer** nadat de gebruiker op "Annuleer" drukt). Tenant-check (AGENTS.md): de `X-Request-Id` hoort bij exact één huishouden; een `X-Household-Id` van een ander huishouden vindt de call niet. Id onbekend (reeds afgerond) óf andermans request → `404 NOT_FOUND`. |
 
 `RecipeProposal` (voorstel — de service bewaart **nooit** zelf):
 
@@ -567,6 +568,33 @@ Client: bij `401` → sessie verlopen → login-scherm. Bij stream-herstel: eers
 `GET /planning/shoppinglist` om de volledige staat te syncen, daarna events verwerken.
 
 ## Changelog
+
+- **0.1.27** (2026-12-16) — **Server-side annulering van de AI-recept-LLM-call: `POST /ai/generate-recipe/cancel`.**
+  - **Nieuw endpoint `POST /ai/generate-recipe/cancel`** (§8, elk lid, `204`):
+    breekt de in-vlucht-provider-call af zodra de gebruiker "Annuleer"
+    drukt — de socket naar de provider sluit, de provider stopt en er
+    **verbranden geen credits meer** nadat de app de wachttijd opgeeft.
+    Header `X-Request-Id` (verplicht) = de correlatie-id die de client bij
+    de generate-call meestuurde.
+  - **`POST /ai/generate-recipe` accepteert optioneel `X-Request-Id`**:
+    de client kiest de id (zodat ze bij cancel dezelfde kan meesturen);
+    ontbreekt die, genereert de server een UUID.
+  - LLM-client omgeschreven van blocking `RestClient` naar JDK
+    `HttpClient.sendAsync`: de in-vlucht-call is nu **cancellable** —
+    `CompletableFuture.cancel(true)` sluit de provider-socket (empirisch
+    geverifieerd: de provider ziet EOF binnen ~1s). Time-out (`ai.request-timeout`)
+    blijft `502 LLM_UPSTREAM_ERROR`; annulering gooit **géén** fout (de
+    call is al genegeerd).
+  - Generate-call rendert via `DeferredResult` (geen blokkerende
+    request-thread bij een tot-2-min LLM-call); de completion-handler
+    ontwrapt `CompletionException`/`ExecutionException` zodat de
+    `ApiException` (bv. 502) door de handler op het juiste type gematcht
+    wordt — niet de generieke 500.
+  - Tenant-check (AGENTS.md): cancel uit een **ander** huishouden vindt de
+    call niet; onbekend id (reeds afgerond) óf andermans request → `404 NOT_FOUND`.
+  - Frontend: "Annuleer" stuurt nu — naast de lokale race die de UI direct
+    losmaakt — een best-effort `POST /ai/generate-recipe/cancel` (zelfde
+    `X-Request-Id`), dus de server stopt de call daadwerkelijk.
 
 - **0.1.26** (2026-12-15) — **AI-receptgeneratie: `POST /ai/generate-recipe` + recept-categorie + `avoidProducts` in het lid-profiel.**
   - **Nieuw endpoint `POST /ai/generate-recipe`** (§8, elk lid): genereert
