@@ -34,6 +34,10 @@ class ApiClient {
   /// naar het loginscherm.
   void Function(ApiException error)? onSessionLost;
 
+  /// Intern marker-object: onderscheidt "call afgerond" van "geannuleerd"
+  /// in de race van [call] met een [CancelSignal].
+  static final Object _cancelled = Object();
+
   Future<TokenPair>? _tokensFuture;
 
   /// Ladt (en cacheert) de tokens; vóór de eerste [load] levert dit het
@@ -58,13 +62,17 @@ class ApiClient {
   /// Een JSON-call: JSON-body → gedecodeerd resultaat (`Map`/`List`/`null`).
   /// [body] = JSON-encodable body (of `null`), [headers] = extra headers,
   /// [timeout] = per-call timeout (default 30s; lange calls zoals AI-
-  /// receptgeneratie geven een grotere waarde expliciet mee).
+  /// receptgeneratie geven een grotere waarde expliciet mee),
+  /// [cancel] = optioneel annuleersignaal: [CancelSignal.cancel] gooit
+  /// [RequestCancelledException] in de wachtende caller (bv. de gebruiker
+  /// drukt "Annuleer" tijdens een lange LLM-call).
   Future<dynamic> call(
     String method,
     String path, {
     Object? body,
     Map<String, String> headers = const {},
     Duration timeout = const Duration(seconds: 30),
+    CancelSignal? cancel,
   }) async {
     final req = http.Request(method, ApiConfig.uriFor(path));
     req.headers.addAll(headers);
@@ -72,8 +80,26 @@ class ApiClient {
     if (body != null) {
       req.body = jsonEncode(body);
     }
-    final response = await _send(req, timeout: timeout);
-    return _decode(response.body);
+    if (cancel == null) {
+      final response = await _send(req, timeout: timeout);
+      return _decode(response.body);
+    }
+    // Race: response of annulering. Wie wint, bepaalt het resultaat.
+    // (De onderliggende socket-call mag daarna nog uitdraaien — het
+    // resultaat wordt dan gewoon genegeerd; de UI wacht niet meer.)
+    final sent = _send(req, timeout: timeout);
+    // De verlies-branche van de race mag geen unhandled error worden
+    // als de call na annulering toch nog met een fout uitdraait;
+    // de dummy-response wordt genegeerd (de race is al beslist).
+    sent.catchError((Object _) => http.Response('', 500));
+    final Object result = await Future.any<Object>([
+      sent.then<Object>((r) => r),
+      cancel.cancelled.then<Object>((_) => _cancelled),
+    ]);
+    if (identical(result, _cancelled)) {
+      throw const RequestCancelledException();
+    }
+    return _decode((result as http.Response).body);
   }
 
   /// Multipart-upload (API.md §7 `POST /files`): één `file`-part +
@@ -190,4 +216,32 @@ class ApiClient {
       return body;
     }
   }
+}
+
+/// Annuleer-signaal voor een lopende [ApiClient.call].
+///
+/// [cancel] roepen maakt de wachtende caller direct vast: die gooit
+/// [RequestCancelledException]. De netwerk-laatte van de call zelf
+/// mag daarna nog uitdraaien — het resultaat wordt genegeerd, maar de
+/// UI (bv. de AI-receptensheet) wacht er niet langer op.
+class CancelSignal {
+  final _done = Completer<void>();
+
+  bool get isCancelled => _done.isCompleted;
+
+  void cancel() {
+    if (!_done.isCompleted) _done.complete();
+  }
+
+  Future<void> get cancelled => _done.future;
+}
+
+/// Gegooid in de caller van een [ApiClient.call] die geannuleerd werd
+/// via [CancelSignal.cancel] — de gebruiker koos expliciet "Annuleer",
+/// dus de UI toont géén foutmelding.
+class RequestCancelledException implements Exception {
+  const RequestCancelledException();
+
+  @override
+  String toString() => 'Request geannuleerd';
 }

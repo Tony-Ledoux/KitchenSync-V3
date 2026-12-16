@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:frontend/core/data/api_client.dart';
 import 'package:frontend/core/data/api_exception.dart';
 import 'package:frontend/core/widgets/app_form_sheet.dart';
 import 'package:frontend/core/widgets/app_section_header.dart';
@@ -64,6 +65,10 @@ class _AiRecipeSheetState extends State<AiRecipeSheet> {
   String? _error;
   RecipeProposal? _proposal;
 
+  /// Het signaal van de lopende generatie — "Annuleer" maakt de
+  /// `generateRecipe`-call direct vast ([RequestCancelledException]).
+  CancelSignal? _activeCancel;
+
   @override
   void dispose() {
     _description.dispose();
@@ -91,17 +96,22 @@ class _AiRecipeSheetState extends State<AiRecipeSheet> {
       _phase = _Phase.generating;
       _error = null;
     });
+    final cancel = CancelSignal();
+    _activeCancel = cancel;
     try {
       final p = await widget.ai.generateRecipe(
         description: desc.isEmpty ? null : desc,
         category: _category,
         portions: _portionsValue(),
+        cancel: cancel,
       );
       if (!mounted) return;
       setState(() {
         _proposal = p;
         _phase = _Phase.proposal;
       });
+    } on RequestCancelledException {
+      // De gebruiker koos "Annuleer" — de sheet is al weg, géén melding.
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -114,7 +124,17 @@ class _AiRecipeSheetState extends State<AiRecipeSheet> {
         _phase = _Phase.form;
         _error = 'Genereren mislukte. Probeer het opnieuw.';
       });
+    } finally {
+      if (identical(_activeCancel, cancel)) _activeCancel = null;
     }
+  }
+
+  /// "Annuleer" (generatie-fase): de lopende LLM-call laten vallen én de
+  /// sheet sluiten. De call gooit [RequestCancelledException] in [_generate]
+  /// — die wordt daar zwijgend geslikt.
+  void _cancelGeneration() {
+    _activeCancel?.cancel();
+    Navigator.of(context).pop();
   }
 
   /// Fase 3→4: het voorstel opslaan — eerst de ontbrekende producten
@@ -266,7 +286,17 @@ class _AiRecipeSheetState extends State<AiRecipeSheet> {
     }
 
     final List<Widget> actions;
-    if (_phase == _Phase.form) {
+    if (_phase == _Phase.generating) {
+      // De LLM denkt na (tot ~2 min): buiten-klik sluit de sheet níét
+      // (isDismissible: false op de call-site); de uitgang is
+      // expliciet — "Annuleer" laat de call vallen én sluit.
+      actions = [
+        TextButton(
+          onPressed: _cancelGeneration,
+          child: const Text('Annuleer'),
+        ),
+      ];
+    } else if (_phase == _Phase.form) {
       actions = [
         TextButton(
           onPressed: busy ? null : () => Navigator.of(context).pop(),

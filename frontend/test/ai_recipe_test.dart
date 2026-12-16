@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -119,6 +120,7 @@ class _Harness extends StatelessWidget {
             showModalBottomSheet<void>(
               context: context,
               isScrollControlled: true,
+              isDismissible: false, // zelfde als de FAB-call-site
               builder: (_) => AiRecipeSheet(
                 ai: ai,
                 recipes: recipes,
@@ -387,6 +389,55 @@ void main() {
         findsOneWidget);
     expect(find.widgetWithText(FilledButton, 'Genereer'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, 'Bewaar recept'), findsNothing);
+  });
+
+  testWidgets('annuleer tijdens genereren: request valt, sheet sluit, géén fout',
+      (tester) async {
+    final gate = Completer<void>();
+    var generateStarted = false;
+    final client = MockClient((request) async {
+      if (request.method == 'POST' &&
+          request.url.path == '/ai/generate-recipe') {
+        generateStarted = true;
+        await gate.future; // "LLM denkt na" — blijft lopen tot we het laten
+        return _json(200, kProposal);
+      }
+      return _json(404, {'code': 'NOT_FOUND', 'message': 'Onbekend.'});
+    });
+    final auth = _auth(client);
+    final ai = AiService(auth.api);
+
+    await tester.pumpWidget(_app(_Harness(
+        ai: ai,
+        recipes: RecipeService(auth.api),
+        products: HouseholdProductService(auth.api))));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('AI-recept openen'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Genereer'));
+    // Generatie-fase: eindeloze spinner → géén pumpAndSettle.
+    await tester.pump();
+    expect(generateStarted, isTrue);
+    expect(find.widgetWithText(TextButton, 'Annuleer'), findsOneWidget);
+
+    // "Annuleer": de call wordt geannuleerd én de sheet sluit.
+    await tester.tap(find.widgetWithText(TextButton, 'Annuleer'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // Sheet gesloten (terug op de harness-pagina), géén foutmelding,
+    // géén voorstel.
+    expect(find.text('AI-recept openen'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, 'Annuleer'), findsNothing);
+    expect(find.text('Genereren mislukte. Probeer het opnieuw.'), findsNothing);
+    expect(find.text('Schnelle kip met bouillon'), findsNothing);
+
+    // De "LLM" draait nu nog uit: het late resultaat mag de gesloten
+    // sheet níét weer openden.
+    gate.complete();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Schnelle kip met bouillon'), findsNothing);
   });
 
   testWidgets('bewaar-fout (product 400) → blijft in het voorstel, recept niet aangemaakt',

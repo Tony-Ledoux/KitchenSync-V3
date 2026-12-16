@@ -115,11 +115,17 @@ class _RecipesPageState extends State<RecipesPage> {
   /// De AI-voorstel-flow (API.md §8, v0.1.26): sheet met formulier +
   /// voorstel-weergave; na expliciete goedkeuring toont de sheet het
   /// recept en pop't `true` — daarna verversen + bevestigen.
+  ///
+  /// [isDismissible: false]: een buiten-klik sluit de sheet níét —
+  /// tijdens de LLM-call (tot ~2 min) zou de lopende request anders
+  /// verwezen worden; elke fase heeft een expliciete sluitknop
+  /// (Annuleren / Annuleer / Verwerp).
   Future<void> _openAiRecipe() async {
     final approved = await showModalBottomSheet<bool>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
+      isDismissible: false,
       builder: (_) => AiRecipeSheet(
         ai: _ai,
         recipes: _recipes,

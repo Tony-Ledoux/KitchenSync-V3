@@ -3775,3 +3775,74 @@ eigen bean zijn — de interface is nu **door `ProductRepository` geërfd**
 roep de methoden aan via de repository (nog steeds op de abstractie).
 Géén API-contractwijziging: response-formaten en statuscodes ongewijzigd;
 alleen de interne class-splitsing.
+
+---
+
+## Feature 51 — flow.md mermaid-fix + AI-recept-sheet: buiten-klik blijft dicht, "Annuleer" (2026-12-16)
+
+Gebruikerstaak: "In de flow.md staan er enkele parse-errors" + "ik wil
+niet dat de bottomsheet sluit wanneer je buiten klikt, maar een knop om
+de request te annuleren en de sheet te sluiten."
+
+**AI (OpenCode/Qwen) — flow.md mermaid-parsefixes:**
+- Verwijderd: `<br/>` in node-labels en sequenceDiagram-berichten (niet
+  overal gerenderd; vervangen door één-regels of quoted labels met
+  `(status, code, message, details)`).
+- Het `par`/`and`/`end`-blok in de AI-recepten-flow (fan-out van
+  ContextClient) → sequentiële berichten + één `Note over AI` die aangeeft
+  dat de calls parallel zijn. `par`-blokken zijn renderer-afhankelijk en
+  de meest waarschijnlijke parse-error-bron.
+- Meerdere-regels `Note` (e-mailadres-wijzigingsflow) → twee één-regels
+  notes; labels met `⇒`, haakjes en slashes vereenvoudigd.
+- Geverifieerd: `grep '<br/|par|and|⇒'` = 0 hits meer in flow.md.
+
+**AI (OpenCode/Qwen) — frontend: AI-recept-sheet blijft open + Annuleer:**
+- `core/data/api_client.dart`:
+  - Nieuw `CancelSignal` (Completer-gebaseerd: `cancel()`, `isCancelled`,
+    `cancelled`-future) en `RequestCancelledException` (duidelijke
+    semantiek: gebruiker koos expliciet "Annuleer", géén foutmelding).
+  - `ApiClient.call(...)` krijgt optionele `CancelSignal? cancel`: de call
+    race't tegen het signaal (`Future.any`); gewonnen door annulering →
+    `throw RequestCancelledException`. De verlies-branche van de race
+    krijgt een `catchError` met dummy-response zodat een late fout
+    géén unhandled exception wordt. (De onderliggende socket-call mag
+    daarna nog uitdraaien — het resultaat wordt genegeerd; echte socket-
+    abort vereist een http.Client-level client en is hier niet nodig,
+    want de UI wacht er niet meer op.)
+- `features/ai/services/ai_service.dart`: `generateRecipe({..., cancel})`
+  doorgeven aan `_api.call`.
+- `features/ai/widgets/ai_recipe_sheet.dart`:
+  - Nieuwe actiebalk voor de `generating`-fase: alleen **"Annuleer"**
+    (`_cancelGeneration()` = `_activeCancel?.cancel()` + `Navigator.pop()`).
+    `RequestCancelledException` wordt in `_generate` zwijgend geslikt.
+  - `_activeCancel`-veld houdt de signaal van de lopende generatie vast.
+- `features/recipes/pages/recipes_page.dart`: `_openAiRecipe()` nu met
+  `isDismissible: false` — buiten-klik sluit de sheet in géén fase (niet
+  alleen tijdens genereren; consistent met "expliciete sluitknop per fase").
+  Let op: deze Flutter-SDK gebruikt `isDismissible` (niet
+  `barrierDismissible`, zoals in oudere Flutter-versies).
+- `test/ai_recipe_test.dart`:
+  - Test-harness: `isDismissible: false` (zelfde als de call-site).
+  - Nieuwe test: "annuleer tijdens genereren: request valt, sheet sluit,
+    géén fout" — MockClient met een Completer-gate (LLM blijft hangen),
+    "Annuleer" tap → sheet dicht, géén foutmelding, en het late
+    (gate-release) resultaat mag de gesloten sheet níét opnieuw openen.
+
+**Mens (beslissingen / review-punten):**
+- `isDismissible: false` is **permanente** gedragswijzing (niet alleen
+  tijdens de generatie): gebruiker bevestigde "buiten-klik mag de sheet
+  níét sluiten" — dit geldt dus ook in de formulier- en voorstel-fase.
+  De enige uitgang per fase: Annuleren (formulier), Annuleer (genereren),
+  Verwerp/Bewaar (voorstel).
+- Review: de annulatie is een race (Future.any), geen socket-abort —
+  de LLM-call op de server draait door na "Annuleer". Acceptabel?
+  (De server-side kan geen `AbortSignal`-equivalent annuleren via de
+  gateway; de call kost dus nog server-LLM-credits na annulatie.)
+- Review: `catchError` met dummy `http.Response('', 500)` in
+  `api_client.dart` — de verlies-branche van de race wordt genegeerd,
+  dus de dummy wordt nooit gelezen.
+
+**Status (2026-12-16):** `flutter analyze` **clean**; `flutter test`
+**197/197** (1 nieuwe test). Géén API-contractwijziging (annulatie is
+client-side; de server ziet alleen dat de request niet meer wordt
+afgewacht, niet dat ze geannuleerd is). Géén backend-wijziging.

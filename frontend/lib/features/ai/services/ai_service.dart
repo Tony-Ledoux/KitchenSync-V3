@@ -91,10 +91,14 @@ class AiService {
   /// `502 LLM_RESPONSE_INVALID` ([ApiException]); nog geen instelling →
   /// `400 LLM_CONFIG_MISSING`; zusterservices onbereikbaar →
   /// `502 CONTEXT_UNAVAILABLE`.
+  ///
+  /// [cancel]: de call annuleren (bv. "Annuleer" in de voorstel-sheet) —
+  /// gooit [RequestCancelledException] in de caller.
   Future<RecipeProposal> generateRecipe({
     String? description,
     String? category,
     int? portions,
+    CancelSignal? cancel,
   }) async {
     final body = <String, dynamic>{};
     final d = description?.trim();
@@ -107,6 +111,7 @@ class AiService {
       '/ai/generate-recipe',
       body: body,
       timeout: const Duration(minutes: 2),
+      cancel: cancel,
     );
     return RecipeProposal.fromJson(
         (json as Map).cast<String, dynamic>());

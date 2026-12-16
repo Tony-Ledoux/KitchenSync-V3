@@ -112,7 +112,7 @@ sequenceDiagram
     AU->>AU: RS256-verify (signatuur + exp + issuer)
     alt access token geldig
         AU->>AU: Authorization + X-Refresh-Token STRIPpen
-        AU->>S: doorgestuurde request + X-User-Id,<br/>X-Household-Id, X-Household-Role
+        AU->>S: doorgestuurde request + X-User-Id, X-Household-Id, X-Household-Role
     else access verlopen (signatuur wél geldig)
         AU->>AU: X-Refresh-Token header vereist, anders 401 SESSION_EXPIRED
         AU->>S: (auth-service) POST /auth/refresh (INTERN, niet via route)
@@ -151,15 +151,15 @@ sequenceDiagram
     participant M as Mongo
 
     C->>GW: GET /recipes + Bearer access
-    GW->>GW: filterketen (CORS → rate-limit → auth → route)
-    GW->>RC: GET /recipes  (+ X-User-Id, X-Household-Id, X-Household-Role)
+    GW->>GW: filterketen (CORS -> rate-limit -> auth -> route)
+    GW->>RC: GET /recipes (+ X-User-Id, X-Household-Id, X-Household-Role)
     RC->>RC: RecipesController: headers lezen (geen body-tenancy!)
     RC->>RC: RecipeService.list(householdId, page, size)
-    RC->>M: query: {householdId: …} + page/sort
+    RC->>M: query {householdId: id} + page/sort
     M-->>RC: documenten
-    RC->>RC: DTO-mappen (Recipe → RecipeDto)
-    RC-->>GW: 200 {content, page, size, …}
-    GW-->>C: 200 (doorgegeven; eventueel + X-RateLimit-Remaining)
+    RC->>RC: DTO-mappen (Recipe -> RecipeDto)
+    RC-->>GW: 200 {content, page, size}
+    GW-->>C: 200 (doorgegeven, eventueel + X-RateLimit-Remaining)
 ```
 
 ### 3.1 Fouten
@@ -180,14 +180,14 @@ foutformaat (API.md §1.1) vertaalt:
 flowchart LR
     A[Controller] --> B{validatie ok?}
     B -- ja --> C[Service] --> D[Repository]
-    B -- nee --> E[ApiException 400<br/>VALIDATION_ERROR]
-    C --> F{tenant-check:<br/>householdId matcht?}
+    B -- nee --> E[ApiException 400 VALIDATION_ERROR]
+    C --> F{tenant-check: householdId matcht?}
     F -- ja --> D
-    F -- nee --> G[ApiException 404<br/>RESOURCE_NOT_FOUND]
+    F -- nee --> G[ApiException 404 RESOURCE_NOT_FOUND]
     D --> H[200 + DTO]
     E --> I[RestControllerAdvice]
     G --> I
-    I --> J[Gelijkluidend JSON-error<br/>status + code + message (+details)]
+    I --> J["Gelijkluidend JSON-error (status, code, message, details)"]
 ```
 
 Gedeeld gedrag: `ApiException(status, code, message, [details])` → handler →
@@ -224,25 +224,19 @@ sequenceDiagram
         AI-->>C: 400 LLM_CONFIG_MISSING
     end
 
-    Note over AI: ContextClient.fetch() — parallelle fan-out
-    par
-        AI->>RS: GET /recipes/products?scope=global|household (gepagineerd)
-        RS-->>AI: productcatalogus (id, naam, eenheid, allergenen)
-    and
-        AI->>RS: GET /recipes?page=0 (bestaande recepten → namen, anti-overlap)
-        RS-->>AI: [naam, …]
-    and
-        AI->>RS: GET /recipes/product-categories
-        RS-->>AI: {id: naam}
-    and
-        AI->>RS: GET /recipes/allergens
-        RS-->>AI: {slug: label}
-    and
-        AI->>AU: GET /auth/households/{id}/members
-        AU-->>AI: leden + kinderen met allergenen & avoidProducts
-    end
+    Note over AI: ContextClient.fetch() — alle calls hierna zijn parallel (Fan-out)
+    AI->>RS: GET /recipes/products?scope=global|household (gepagineerd)
+    RS-->>AI: productcatalogus (id, naam, eenheid, allergenen)
+    AI->>RS: GET /recipes?page=0 (bestaande recepten, anti-overlap)
+    RS-->>AI: recept-namen
+    AI->>RS: GET /recipes/product-categories
+    RS-->>AI: {id: naam}
+    AI->>RS: GET /recipes/allergens
+    RS-->>AI: {slug: label}
+    AI->>AU: GET /auth/households/{id}/members
+    AU-->>AI: leden + kinderen met allergenen & avoidProducts
 
-    AI->>AI: PromptBuilder.buildSystemPrompt()<br/>+ PromptBuilder.buildUserPrompt(req, ctx)
+    AI->>AI: PromptBuilder.buildSystemPrompt() + buildUserPrompt(req, ctx)
     AI->>LLM: chat(baseUrl, Bearer apiKey, model, system, user)
     LLM-->>AI: ruwe tekst (ideaal: één JSON-object)
 
@@ -250,7 +244,7 @@ sequenceDiagram
     alt antwoord onherkenbaar / leeg
         AI-->>C: 502 LLM_RESPONSE_INVALID
     end
-    AI->>AI: validatie: naam/stappen/Ingrediënten aanwezig;<br/>productId uit catalogus; onbekend ⇒ in newProducts;<br/>allergeen-safety: te-voorkomend allergeen ⇒ WIJZEN
+    AI->>AI: validatie: naam/stappen/Ingrediënten aanwezig, productId uit catalogus (onbekend gaat naar newProducts), allergeen-safety
     alt allergeen-clash
         AI-->>C: 502 LLM_RESPONSE_INVALID ("bevat het allergeen …")
     end
@@ -294,8 +288,8 @@ sequenceDiagram
     ML-->>AU: 202 (altijd — e-mail-existence niet lekken)
     AU-->>C: 202 (zelfde)
 
-    Note over C,AU: e-mailadres wijzigen (v0.1.13) — zelfde patroon,
-    code + e-mailadres zijn de check; de server munt de token.
+    Note over C,AU: e-mailadres wijzigen (v0.1.13) zelfde patroon: code + e-mailadres zijn de check
+    Note over C,AU: de server munt de token (client stuurt nooit een token)
 ```
 
 `mail-service` is een dunne uitgangslayer: auth-service bepaalt *wat* er
