@@ -19,15 +19,15 @@ import 'package:frontend/features/recipes/services/recipe_service.dart';
 import 'package:frontend/features/recipes/widgets/recipe_card.dart';
 import 'package:frontend/features/recipes/widgets/recipe_detail_sheet.dart';
 import 'package:frontend/features/recipes/widgets/recipe_form_sheet.dart';
+import 'package:frontend/features/recipes/widgets/recipe_rating_section.dart';
 import 'package:frontend/features/settings/services/allergen_master_service.dart';
 import 'package:frontend/features/settings/services/product_catalog_service.dart';
 import 'package:frontend/features/settings/widgets/avatar_picker_sheet.dart';
 
 /// Recepten-tab (API.md §4): **één gecombineerde lijst** met de eigen
 /// huishoud-recepten (met foto-galerij) én de **globale
-/// receptencatalogus** (alleen-lezen — een recept forken =
-/// `POST /recipes/{id}/fork` maakt een eigen, onafhankelijk bewerkbare
-/// kopie).
+/// receptencatalogus** (alleen-lezen — sinds v0.1.31 is het forken van
+/// catalogus-recepten verwijderd; globale recepten zijn niet kopieerbaar).
 ///
 /// - **Lijst**: eigen recepten eerst, daarna de globale; per recept een
 ///   [RecipeCard] met foto-tile, naam, meta-regel en de acties.
@@ -37,8 +37,9 @@ import 'package:frontend/features/settings/widgets/avatar_picker_sheet.dart';
 /// - **Eigen recepten** (`global == false`): "Bewerk" ([RecipeFormSheet])
 ///   en "Verwijderen" (bevestiging; hard-delete — de foto's blijven tot
 ///   GC in de storage, API.md §4).
-/// - **Globale recepten** (`global == true`): alleen-lezen + "Kopieer"
-///   (fork); PATCH/DELETE op globale recepten → `404` (anti-lek, API.md §4).
+/// - **Globale recepten** (`global == true`): alleen-lezen (géén fork-
+///   actie sinds v0.1.31); PATCH/DELETE op globale recepten → `404`
+///   (anti-lek, API.md §4).
 /// - **FABs**: "Recept toevoegen" (altijd) + "AI-recept" (alleen als
 ///   `GET /ai/settings` → `configured: true`, API.md §8).
 ///
@@ -83,13 +84,20 @@ class _RecipesPageState extends State<RecipesPage> {
 
   Timer? _searchTimer;
 
-  /// Geselecteerde recept-categorie-slug (API.md §4, v0.1.26);
+  /// Geselecteerde recept-categorie-slug in de dropdown (API.md §4);
   /// `null` = "Alle".
   String? _category;
 
-  /// `true` als er een naam- of categorie-filter actief is — voor de
-  /// leeg-state-boodschap ("geen resultaten" i.p.v. "nog geen recepten").
-  bool get _filtering => _search.text.trim().isNotEmpty || _category != null;
+  /// Apart filter-item "Persoonlijk": alleen de eigen huishoud-recepten —
+  /// de globale receptencatalogus wordt níét opgehaald (en dus niet
+  /// getoond).
+  bool _personal = false;
+
+  /// `true` als er een naam-, categorie- of scope-filter actief is —
+  /// voor de leeg-state-boodschap ("geen resultaten" i.p.v.
+  /// "nog geen recepten").
+  bool get _filtering =>
+      _search.text.trim().isNotEmpty || _category != null || _personal;
 
   static const Duration _searchDebounce = Duration(milliseconds: 350);
 
@@ -131,12 +139,17 @@ class _RecipesPageState extends State<RecipesPage> {
     _searchTimer = Timer(_searchDebounce, _load);
   }
 
-  /// Categorie-chip: opnieuw-tikken op de actieve chip (of op "Alle")
-  /// schakelt het filter uit.
-  void _toggleCategory(String slug) {
-    setState(() {
-      _category = _category == slug ? null : slug;
-    });
+  /// Dropdown-selectie (categorie-slug of "Alle") — `null` = "Alle"
+  /// (geen filter).
+  void _onCategoryChanged(String? value) {
+    setState(() => _category = value);
+    _load();
+  }
+
+  /// "Persoonlijk"-chip (apart filter-item, níét in de dropdown):
+  /// togt de weergave op eigen recepten (catalogus uit de lijst).
+  void _togglePersonal() {
+    setState(() => _personal = !_personal);
     _load();
   }
 
@@ -198,9 +211,11 @@ class _RecipesPageState extends State<RecipesPage> {
 
   /// De gecombineerde lijst: `GET /recipes` (eigen) én
   /// `GET /recipes/catalog` (globale catalogus) in één pass, met de
-  /// actieve filters (server-side, API.md §4), plus best-effort
-  /// ingredientennaam- en allergen-lookups voor de kaart-labels en het
-  /// detail-scherm. `true` = gelukt.
+  /// actieve filters (server-side, API.md §4). Met het aparte
+  /// "Persoonlijk"-filter-chip wordt de catalogus-call overgeslagen
+  /// (eigen recepten alleen). Plus best-effort ingredientennaam- en
+  /// allergen-lookups voor de kaart-labels en het detail-scherm.
+  /// `true` = gelukt.
   Future<bool> _load() async {
     setState(() {
       _loading = true;
@@ -211,7 +226,9 @@ class _RecipesPageState extends State<RecipesPage> {
       final category = _category;
       final results = await Future.wait([
         _recipes.listHousehold(search: search, category: category),
-        _recipes.catalog(search: search, category: category),
+        _personal
+            ? Future.value(const <Recipe>[])
+            : _recipes.catalog(search: search, category: category),
       ]);
       final items = <Recipe>[
         ...results[0],
@@ -323,8 +340,9 @@ class _RecipesPageState extends State<RecipesPage> {
   /// Tikken op een kaart → het **read-only** detail-scherm
   /// ([RecipeDetailSheet]): hoofd-foto, beschrijving, allergenen (unie
   /// over de ingrediënten), ingrediënten (namen) en stappen.
-  /// "Kopieer" (globaal) of "Bewerk" (eigen) sluit eerst het scherm en
-  /// voert de actie uit (zelfde callbacks als de kaart-knoppen).
+  /// "Bewerk" (eigen recept) sluit eerst het scherm en voert de actie
+  /// uit (zelfde callback als de kaart-knop). Globale recepten zijn
+/// alleen-lezen — daar is géén actie (sinds v0.1.31 géén fork meer).
   Future<void> _openDetail(Recipe recipe) async {
     // De allergen-namen mogen nog niet geladen zijn (initState is async)
     // → wacht er op, anders toont het scherm de slugs zelf.
@@ -342,13 +360,6 @@ class _RecipesPageState extends State<RecipesPage> {
         productNames: _names,
         allergens: _allergensFor(recipe),
         allergenNames: _allergenNames,
-        onFork: recipe.global
-            ? () async {
-                if (!mounted) return;
-                Navigator.of(context).pop();
-                await _fork(recipe);
-              }
-            : null,
         onEdit: recipe.global
             ? null
             : () async {
@@ -356,6 +367,14 @@ class _RecipesPageState extends State<RecipesPage> {
                 Navigator.of(context).pop();
                 await _openForm(recipe: recipe);
               },
+        // Beoordelingen (API.md §4, v0.1.31) — eigen én catalogus-recepten;
+        // de sectie is zelf best-effort (een mislukte call breekt het
+        // detail-scherm níét).
+        ratingSection: RecipeRatingSection(
+          recipeId: recipe.id,
+          service: _recipes,
+          auth: widget.auth,
+        ),
       ),
     );
   }
@@ -375,31 +394,6 @@ class _RecipesPageState extends State<RecipesPage> {
       }
     }
     return result;
-  }
-
-  /// `POST /recipes/{id}/fork`: een globaal recept kopiëren naar het
-  /// eigen huishouden (nieuw id + `originRecipeId` = bron). De kopie
-  /// verschijnt direct in de gecombineerde lijst (eigen deel).
-  Future<void> _fork(Recipe recipe) async {
-    try {
-      await _recipes.fork(recipe.id);
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      AppSnackbar.showError(context, e.message);
-      return;
-    } catch (_) {
-      if (!mounted) return;
-      AppSnackbar.showError(
-          context, 'Kopiëren mislukte. Probeer het opnieuw.');
-      return;
-    }
-    if (!mounted) return;
-    await _load();
-    if (mounted) {
-      AppSnackbar.showSuccess(
-          context,
-          '"${recipe.name}" gekopieerd naar je eigen recepten.');
-    }
   }
 
   @override
@@ -422,8 +416,7 @@ class _RecipesPageState extends State<RecipesPage> {
           : const AppEmptyState(
               icon: Icons.restaurant_menu,
               title: 'Nog geen recepten.',
-              subtitle: 'Voeg je eerste eigen recept toe, of kopieer er '
-                  'één uit de catalogus.',
+              subtitle: 'Voeg je eerste eigen recept toe.',
             );
     } else {
       content = ListView.separated(
@@ -433,8 +426,8 @@ class _RecipesPageState extends State<RecipesPage> {
         itemBuilder: (context, index) {
           final recipe = _items[index];
           // Eigen recept: bewerken/verwijderen; globale catalogus:
-          // alleen-lezen + forken (PATCH/DELETE op globale recepten →
-          // 404, API.md §4).
+          // alleen-lezen (PATCH/DELETE op globale recepten → 404,
+          // API.md §4; sinds v0.1.31 géén fork-actie meer).
           final isOwn = !recipe.global;
           return RecipeCard(
             recipe: recipe,
@@ -443,7 +436,6 @@ class _RecipesPageState extends State<RecipesPage> {
             onTap: () => _openDetail(recipe),
             onEdit: isOwn ? () => _openForm(recipe: recipe) : null,
             onDelete: isOwn ? () => _confirmDelete(recipe) : null,
-            onFork: isOwn ? null : () => _fork(recipe),
           );
         },
       );
@@ -463,39 +455,36 @@ class _RecipesPageState extends State<RecipesPage> {
             onChanged: _searchChanged,
           ),
         ),
+        // Filter-rij: het aparte "Persoonlijk"-filter (chip; globale
+        // catalogus uit de lijst) links, de categorie-dropdown
+        // (Alle + de 8 recept-categorieën) rechts.
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 8, 0),
-          child: SizedBox(
-            height: 44,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: FilterChip(
-                    label: const Text('Alle'),
-                    selected: _category == null,
-                    onSelected: (_) {
-                      // Alleen actief als er daadwerkelijk een
-                      // categorie geselecteerd is (anders is "Alle"
-                      // al de actieve staat).
-                      if (_category != null) {
-                        _toggleCategory(_category!);
-                      }
-                    },
-                  ),
+          child: Row(
+            children: [
+              FilterChip(
+                avatar: const Icon(Icons.person_outline, size: 18),
+                label: const Text('Persoonlijk'),
+                selected: _personal,
+                onSelected: (_) => _togglePersonal(),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: DropdownButtonFormField<String?>(
+                  initialValue: _category,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Categorie'),
+                  items: [
+                    const DropdownMenuItem<String?>(
+                        value: null, child: Text('Alle')),
+                    for (final entry in recipeCategoryLabels.entries)
+                      DropdownMenuItem<String?>(
+                          value: entry.key, child: Text(entry.value)),
+                  ],
+                  onChanged: _onCategoryChanged,
                 ),
-                for (final entry in recipeCategoryLabels.entries)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: FilterChip(
-                      label: Text(entry.value),
-                      selected: _category == entry.key,
-                      onSelected: (_) => _toggleCategory(entry.key),
-                    ),
-                  ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
         Expanded(

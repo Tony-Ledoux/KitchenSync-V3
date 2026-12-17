@@ -42,7 +42,8 @@ class RecipeGenerationServiceTest {
                 List.of("Kipstoofpot"),
                 List.of("pinda"),
                 List.of(),
-                Map.of(CATEGORY_ID, "Zuivel", "44444444-4444-4444-4444-444444444444", "Fruit"),
+                Map.of(CATEGORY_ID, "Zuivel, Kaas & Eieren",
+                        "44444444-4444-4444-4444-444444444444", "Groenten & Fruit"),
                 Map.of("melk", "melk", "pinda", "pinda"));
     }
 
@@ -76,7 +77,7 @@ class RecipeGenerationServiceTest {
         RecipeProposal p = ProposalParser.parseProposal(validRecipeJson(), ctx());
 
         assertThat(p.name()).isEqualTo("Kaasfondue met appel");
-        assertThat(p.category()).isEqualTo("hoofdmaaltijd");
+        assertThat(p.category()).isEqualTo("hoofdgerechten");
         assertThat(p.portions()).isEqualTo(2);
         assertThat(p.ingredients()).hasSize(2);
         assertThat(p.ingredients().get(0).productId()).isEqualTo(PRODUCT_ID);
@@ -98,7 +99,7 @@ class RecipeGenerationServiceTest {
     @Test
     void unknownProductIdWithoutNewProductEntryIsRejected() {
         String json = """
-                {"name":"X","category":"snack","portions":1,"prepMinutes":1,"cookMinutes":1,
+                {"name":"X","category":"lunch-broodjes","portions":1,"prepMinutes":1,"cookMinutes":1,
                  "ingredients":[{"productId":"99999999-9999-9999-9999-999999999999",
                                  "name":"onbekend","quantity":10,"unit":"gram"}],
                  "steps":[" Stap 1 "],"newProducts":[]}
@@ -116,7 +117,7 @@ class RecipeGenerationServiceTest {
                 ctx().products(), ctx().recipeNames(),
                 List.of("melk"), List.of(), ctx().categories(), ctx().allergens());
         String json = """
-                {"name":"Kaas","category":"snack","portions":1,"prepMinutes":1,"cookMinutes":1,
+                {"name":"Kaas","category":"lunch-broodjes","portions":1,"prepMinutes":1,"cookMinutes":1,
                  "ingredients":[{"productId":"%s","name":"kaas","quantity":10,"unit":"gram"}],
                  "steps":["Eet op."],"newProducts":[]}
                 """.formatted(PRODUCT_ID);
@@ -146,7 +147,7 @@ class RecipeGenerationServiceTest {
     @Test
     void newProductWithoutStorageGetsSensibleDefaults() {
         String json = """
-                {"name":"Y","category":"dessert","portions":2,"prepMinutes":5,"cookMinutes":0,
+                {"name":"Y","category":"desserts-gebak","portions":2,"prepMinutes":5,"cookMinutes":0,
                  "ingredients":[{"productId":null,"name":"vanille-extract","quantity":10,"unit":"ml"}],
                  "steps":["Voeg toe."],
                  "newProducts":[{"name":"vanille-extract","unit":"ml","category":"niet-bestand"}]}
@@ -177,7 +178,7 @@ class RecipeGenerationServiceTest {
                 ctx().products(), List.of(),
                 List.of("pinda"), List.of("kaas"), ctx().categories(), ctx().allergens());
         String prompt = PromptBuilder.buildUserPrompt(
-                new GenerateRecipeRequest("vlot iets", "snack", 2), strict);
+                new GenerateRecipeRequest("vlot iets", "lunch-broodjes", 2), strict);
 
         assertThat(prompt).contains("pinda");
         assertThat(prompt).contains("kaas");

@@ -330,6 +330,77 @@ class InventoryServiceTest {
         assertThat(dto.openedAt()).isEqualTo(LocalDate.now());
     }
 
+    // ── Deels verplaatst = geopend (v0.1.30) ────────────────────────────
+
+    @Test
+    void patchPartialMoveMarksUnopenedItemAsOpened() {
+        InventoryItem item = item(HOUSEHOLD, FRIDGE_ID);
+        item.setQuantityText("1 kg");
+        when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item));
+        when(locations.findById(FRIDGE_ID))
+                .thenReturn(Optional.of(location(FRIDGE_ID, HOUSEHOLD, LocationType.IJSKAST)));
+        when(locations.findById(FREEZER_ID))
+                .thenReturn(Optional.of(location(FREEZER_ID, HOUSEHOLD, LocationType.DIEPVRIEZER)));
+
+        // Locatie-wissel mét nieuwe hoeveelheid = een deel is weggenomen.
+        ItemDto dto = service.patch(HOUSEHOLD, ITEM_ID,
+                new PatchItemRequest(FREEZER_ID, null, "750 g", null, null, null, null));
+
+        assertThat(dto.locationId()).isEqualTo(FREEZER_ID);
+        assertThat(dto.quantityText()).isEqualTo("750 g");
+        assertThat(dto.openedAt()).isEqualTo(LocalDate.now());
+    }
+
+    @Test
+    void patchPartialMoveToStagingMarksUnopenedItemAsOpened() {
+        InventoryItem item = item(HOUSEHOLD, FRIDGE_ID);
+        item.setQuantityText("1 kg");
+        when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item));
+        when(locations.findById(FRIDGE_ID))
+                .thenReturn(Optional.of(location(FRIDGE_ID, HOUSEHOLD, LocationType.IJSKAST)));
+
+        // Terug naar de Inname mét nieuwe hoeveelheid telt ook als deels.
+        ItemDto dto = service.patch(HOUSEHOLD, ITEM_ID,
+                new PatchItemRequest(null, true, "750 g", null, null, null, null));
+
+        assertThat(dto.locationId()).isNull();
+        assertThat(dto.openedAt()).isEqualTo(LocalDate.now());
+    }
+
+    @Test
+    void patchFullMoveWithoutQuantityKeepsItemUnopened() {
+        InventoryItem item = item(HOUSEHOLD, FRIDGE_ID);
+        when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item));
+        when(locations.findById(FRIDGE_ID))
+                .thenReturn(Optional.of(location(FRIDGE_ID, HOUSEHOLD, LocationType.IJSKAST)));
+        when(locations.findById(FREEZER_ID))
+                .thenReturn(Optional.of(location(FREEZER_ID, HOUSEHOLD, LocationType.DIEPVRIEZER)));
+
+        // Volledige verplaatsing (geheel, nog verzegeld) = géén aangebroken.
+        ItemDto dto = service.patch(HOUSEHOLD, ITEM_ID,
+                new PatchItemRequest(FREEZER_ID, null, null, null, null, null, null));
+
+        assertThat(dto.openedAt()).isNull();
+    }
+
+    @Test
+    void patchPartialMoveKeepsExistingOpenedDate() {
+        InventoryItem item = item(HOUSEHOLD, FRIDGE_ID);
+        item.setQuantityText("1 kg");
+        item.setOpenedAt(LocalDate.now().minusDays(3));
+        when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item));
+        when(locations.findById(FRIDGE_ID))
+                .thenReturn(Optional.of(location(FRIDGE_ID, HOUSEHOLD, LocationType.IJSKAST)));
+        when(locations.findById(FREEZER_ID))
+                .thenReturn(Optional.of(location(FREEZER_ID, HOUSEHOLD, LocationType.DIEPVRIEZER)));
+
+        // De eerste openingsdatum blijft staan (geen reset naar vandaag).
+        ItemDto dto = service.patch(HOUSEHOLD, ITEM_ID,
+                new PatchItemRequest(FREEZER_ID, null, "750 g", null, null, null, null));
+
+        assertThat(dto.openedAt()).isEqualTo(LocalDate.now().minusDays(3));
+    }
+
     // ── Split (v0.1.23) ─────────────────────────────────────────────────
 
     @Test
@@ -402,6 +473,41 @@ class InventoryServiceTest {
 
         assertThat(piece.locationId()).isNull(); // Inname
         assertThat(piece.thawed()).isTrue(); // uit de vriezer gehaald
+    }
+
+    @Test
+    void splitMarksUnopenedItemAsOpenedAndPieceInherits() {
+        InventoryItem item = item(HOUSEHOLD, FRIDGE_ID);
+        item.setCustomName("Bloem");
+        when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item));
+        when(inventory.save(any(InventoryItem.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(locations.findById(FRIDGE_ID))
+                .thenReturn(Optional.of(location(FRIDGE_ID, HOUSEHOLD, LocationType.IJSKAST)));
+
+        ItemDto piece = service.split(HOUSEHOLD, ITEM_ID,
+                new SplitRequest("750 g", "250 g", null, null));
+
+        // Splitsen = aangebroken (v0.1.30): origineel per definitie geopend.
+        assertThat(item.getOpenedAt()).isEqualTo(LocalDate.now());
+        // Het stuk is hetzelfde product → erft dezelfde geopend-datum.
+        assertThat(piece.openedAt()).isEqualTo(LocalDate.now());
+    }
+
+    @Test
+    void splitKeepsExistingOpenedDate() {
+        InventoryItem item = item(HOUSEHOLD, FRIDGE_ID);
+        item.setOpenedAt(LocalDate.now().minusDays(3));
+        when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item));
+        when(inventory.save(any(InventoryItem.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(locations.findById(FRIDGE_ID))
+                .thenReturn(Optional.of(location(FRIDGE_ID, HOUSEHOLD, LocationType.IJSKAST)));
+
+        ItemDto piece = service.split(HOUSEHOLD, ITEM_ID,
+                new SplitRequest("750 g", "250 g", null, null));
+
+        // De eerste openingsdatum blijft staan (geen reset naar vandaag).
+        assertThat(item.getOpenedAt()).isEqualTo(LocalDate.now().minusDays(3));
+        assertThat(piece.openedAt()).isEqualTo(LocalDate.now().minusDays(3));
     }
 
     @Test

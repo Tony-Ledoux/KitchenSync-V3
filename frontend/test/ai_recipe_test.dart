@@ -38,7 +38,7 @@ http.Response _json(int status, Object body) => http.Response(
 const Map<String, dynamic> kProposal = {
   'name': 'Schnelle kip met bouillon',
   'description': 'Vlot restjes-recept.',
-  'category': 'hoofdmaaltijd',
+  'category': 'hoofdgerechten',
   'portions': 2,
   'prepMinutes': 10,
   'cookMinutes': 15,
@@ -144,7 +144,7 @@ void main() {
     final p = RecipeProposal.fromJson(
         Map<String, dynamic>.from(kProposal));
     expect(p.name, 'Schnelle kip met bouillon');
-    expect(p.category, 'hoofdmaaltijd');
+    expect(p.category, 'hoofdgerechten');
     expect(p.portions, 2);
     expect(p.ingredients, hasLength(2));
     expect(p.ingredients[0].productId, 'p-kip');
@@ -225,7 +225,7 @@ void main() {
     expect(find.text('Dit is een voorstel — niets is nog opgeslagen.'),
         findsOneWidget);
     expect(find.text('Schnelle kip met bouillon'), findsOneWidget);
-    expect(find.textContaining('Hoofdmaaltijd'), findsOneWidget);
+    expect(find.textContaining('Hoofdgerechten'), findsOneWidget);
     expect(find.text('Kip'), findsOneWidget);
     expect(find.text('Bouillonblokken'), findsWidgets);
     expect(find.text('Kip snijden.'), findsOneWidget);
@@ -270,7 +270,7 @@ void main() {
           'global': false,
           'householdId': 'h1',
           'name': 'Schnelle kip met bouillon',
-          'category': 'hoofdmaaltijd',
+          'category': 'hoofdgerechten',
           'portions': 2,
         });
       }
@@ -313,7 +313,7 @@ void main() {
     // (geen customName); het bestaande product behoudt zijn id.
     final recipeBody = jsonDecode(recipeRequest!.body) as Map<String, dynamic>;
     expect(recipeBody['name'], 'Schnelle kip met bouillon');
-    expect(recipeBody['category'], 'hoofdmaaltijd');
+    expect(recipeBody['category'], 'hoofdgerechten');
     final ingredients =
         (recipeBody['ingredients'] as List<dynamic>).cast<Map>();
     expect(ingredients, hasLength(2));

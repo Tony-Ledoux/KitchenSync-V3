@@ -5,7 +5,7 @@ import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Unit-tests op de catalogus-foto-lijst (API.md §4): 32 unieke slugs,
+ * Unit-tests op de catalogus-foto-lijst (API.md §4): 40 unieke slugs,
  * geen lege labels, deterministische kleuren.
  *
  * <p>De sync met recipe-service ({@code ProductCatalog}) wordt hier alleen
@@ -15,8 +15,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 class CatalogPhotosTest {
 
     @Test
-    void thirtyTwoPhotos() {
-        assertThat(CatalogPhotos.PHOTOS).hasSize(32);
+    void fortyPhotos() {
+        assertThat(CatalogPhotos.PHOTOS).hasSize(40);
     }
 
     @Test

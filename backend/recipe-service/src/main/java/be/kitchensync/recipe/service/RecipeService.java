@@ -135,48 +135,6 @@ public class RecipeService {
         return RecipeDto.from(repository.save(r));
     }
 
-    /**
-     * Globaal recept kopiëren naar het huishouden
-     * ({@code POST /recipes/{id}/fork}): nieuw id, {@code originRecipeId} =
-     * bron, foto-refs overgenomen ( dezelfe file-refs — foto's zijn
-     * ongewijzigde, alleen-lezen resources). Alleen <b>globale</b> recepten
-     * zijn te forken; niet-globaal of niet-bestaand → 404 (anti-lek).
-     */
-    public RecipeDto fork(String id, String householdId) {
-        requireHousehold(householdId);
-        Recipe source = repository.findById(id)
-                .filter(r -> r.getHouseholdId() == null)
-                .orElseThrow(() -> notFound());
-
-        Recipe copy = new Recipe();
-        copy.setId(UUID.randomUUID().toString());
-        copy.setHouseholdId(householdId);
-        copy.setName(source.getName());
-        copy.setDescription(source.getDescription());
-        copy.setCategory(source.getCategory());
-        copy.setPhotoRefs(source.getPhotoRefs() == null
-                ? List.of()
-                : source.getPhotoRefs().stream()
-                        .map(p -> new Recipe.PhotoRef(p.getRef(), p.getCreatedAt()))
-                        .toList());
-        copy.setMainPhotoRef(source.getMainPhotoRef());
-        copy.setIngredients(source.getIngredients() == null
-                ? List.of()
-                : source.getIngredients().stream()
-                        .map(i -> new Recipe.Ingredient(i.getProductId(), i.getCustomName(),
-                                i.getQuantity(), i.getUnit()))
-                        .toList());
-        copy.setSteps(source.getSteps() == null ? List.of() : List.copyOf(source.getSteps()));
-        copy.setPortions(source.getPortions());
-        copy.setPrepMinutes(source.getPrepMinutes());
-        copy.setCookMinutes(source.getCookMinutes());
-        copy.setOriginRecipeId(id);
-        Instant now = Instant.now();
-        copy.setCreatedAt(now);
-        copy.setUpdatedAt(now);
-        return RecipeDto.from(repository.save(copy));
-    }
-
     public RecipeDto update(String id, String householdId, UpdateRecipeRequest req) {
         requireHousehold(householdId);
         Recipe r = repository.findById(id)

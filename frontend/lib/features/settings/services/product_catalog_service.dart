@@ -123,7 +123,7 @@ class ProductCatalogService {
 
   List<ProductCategory>? _categories;
 
-  /// Categorie-masterlist voor de filter-chips (cache per sessie).
+  /// Categorie-masterlist voor de filter-dropdowns (cache per sessie).
   Future<List<ProductCategory>> listCategories() async {
     final cached = _categories;
     if (cached != null) return cached;
@@ -184,10 +184,14 @@ class ProductCatalogService {
   /// (andermans blijft uit — tenancy, API.md §4). Voor pickers waarin
   /// beide bronnen samengaan (bv. de ingrediënt-picker op recepten).
   /// [search] wordt server-side over alle productnamen geëvalueerd.
+  /// [scope] (`global` of `household`, API.md §4): zonder = beide samen;
+  /// `household` = alleen de eigen huishoud-producten (de globale
+  /// catalogus wordt server-side weggefilterd — paginatie correct).
   Future<ProductPage> listProducts({
     int page = 0,
     String? search,
     String? categoryId,
+    String? scope,
     int size = pageSize,
   }) async {
     final params = <String, String>{
@@ -201,9 +205,13 @@ class ProductCatalogService {
     if (categoryId != null && categoryId.isNotEmpty) {
       params['category'] = categoryId;
     }
+    final trimmedScope = scope?.trim();
+    if (trimmedScope != null && trimmedScope.isNotEmpty) {
+      params['scope'] = trimmedScope;
+    }
     final query = Uri(queryParameters: params).query;
     final key = _pageKey(
-      scope: 'mixed',
+      scope: trimmedScope ?? 'mixed',
       page: page,
       search: search,
       categoryId: categoryId,

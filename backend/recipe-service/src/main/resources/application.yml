@@ -12,6 +12,9 @@ spring:
 recipe:
   # Default portion size shown when a recipe does not specify one
   default-portions: 2
+  # auth-service base-url: ratings "namens kind" verifiëren de kindprofielen
+  # (GET /auth/households/{id}/children) — v0.1.31
+  auth-base-url: ${AUTH_BASE_URL:http://localhost:8081}
 
 management:
   endpoints:

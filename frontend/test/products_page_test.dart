@@ -409,11 +409,16 @@ void main() {
       expect(find.text('Geef het product een naam.'), findsNothing);
       expect(find.text('Kies een categorie uit de masterlist.'), findsOneWidget);
 
-      // Categorie kiezen → de volgende fout is de eenheid.
-      await tester.tap(
-          find.widgetWithText(DropdownButtonFormField<String?>, 'Categorie'));
+      // Categorie kiezen → de volgende fout is de eenheid. De pagina
+      // heeft óók een 'Categorie'-dropdown → de finder scopen op het
+      // formulier.
+      final categorie = find.descendant(
+          of: find.byType(ProductFormSheet),
+          matching: find.widgetWithText(
+              DropdownButtonFormField<String?>, 'Categorie'));
+      await tester.tap(categorie);
       await tester.pumpAndSettle();
-      // Het menu-item, niet de categorie-chip op de pagina erachter.
+      // Het menu-item, niet de dropdown op de pagina erachter.
       await tester.tap(find.widgetWithText(DropdownMenuItem<String?>, 'Zuivel'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, 'Toevoegen'));
@@ -465,14 +470,17 @@ void main() {
       await tester.enterText(find.widgetWithText(AppTextField, 'Naam'), 'Mozzarella');
       await tester.enterText(find.widgetWithText(AppTextField, 'Eenheid'), 'stuk');
 
-      // Categorie uit de masterlist-dialoog kiezen.
-      final categorie =
-          find.widgetWithText(DropdownButtonFormField<String?>, 'Categorie');
+      // Categorie uit de masterlist-dialoog kiezen. De pagina heeft
+      // óók een 'Categorie'-dropdown → de finder scopen op het formulier.
+      final categorie = find.descendant(
+          of: find.byType(ProductFormSheet),
+          matching: find.widgetWithText(
+              DropdownButtonFormField<String?>, 'Categorie'));
       await tester.ensureVisible(categorie);
       await tester.pumpAndSettle();
       await tester.tap(categorie);
       await tester.pumpAndSettle();
-      // Het menu-item, niet de categorie-chip op de pagina erachter.
+      // Het menu-item, niet de dropdown op de pagina erachter.
       await tester.tap(find.widgetWithText(DropdownMenuItem<String?>, 'Zuivel'));
       await tester.pumpAndSettle();
 
@@ -528,12 +536,14 @@ void main() {
       await tester.enterText(find.widgetWithText(AppTextField, 'Naam'), 'Brie');
       await tester.enterText(
           find.widgetWithText(AppTextField, 'Eenheid'), 'stuk');
-      final categorie =
-          find.widgetWithText(DropdownButtonFormField<String?>, 'Categorie');
+      final categorie = find.descendant(
+          of: find.byType(ProductFormSheet),
+          matching: find.widgetWithText(
+              DropdownButtonFormField<String?>, 'Categorie'));
       await tester.pumpAndSettle();
       await tester.tap(categorie);
       await tester.pumpAndSettle();
-      // Het menu-item, niet de categorie-chip op de pagina erachter.
+      // Het menu-item, niet de dropdown op de pagina erachter.
       await tester.tap(find.widgetWithText(DropdownMenuItem<String?>, 'Zuivel'));
       await tester.pumpAndSettle();
 
@@ -581,12 +591,14 @@ void main() {
           .enterText(find.widgetWithText(AppTextField, 'Naam'), 'Roomkaas');
       await tester.enterText(
           find.widgetWithText(AppTextField, 'Eenheid'), 'gram');
-      final categorie =
-          find.widgetWithText(DropdownButtonFormField<String?>, 'Categorie');
+      final categorie = find.descendant(
+          of: find.byType(ProductFormSheet),
+          matching: find.widgetWithText(
+              DropdownButtonFormField<String?>, 'Categorie'));
       await tester.pumpAndSettle();
       await tester.tap(categorie);
       await tester.pumpAndSettle();
-      // Het menu-item, niet de categorie-chip op de pagina erachter.
+      // Het menu-item, niet de dropdown op de pagina erachter.
       await tester.tap(find.widgetWithText(DropdownMenuItem<String?>, 'Zuivel'));
       await tester.pumpAndSettle();
 
@@ -806,6 +818,11 @@ void main() {
           if (cat != null && cat.isNotEmpty) {
             items = items.where((p) => p['category'] == cat).toList();
           }
+          // "Persoonlijk"-filter (API.md §4): alleen eigen producten.
+          final scope = url.queryParameters['scope'];
+          if (scope == 'household') {
+            items = items.where((p) => p['global'] == false).toList();
+          }
           return _json(200, _page(items));
         }
         if (request.method == 'GET' &&
@@ -839,25 +856,48 @@ void main() {
       expect(find.text('Mozzarella'), findsNothing);
       expect(find.text('Rijst'), findsNothing);
 
-      // Categorie-chip: server-side op de masterlist-id.
-      await tester.tap(find.widgetWithText(FilterChip, 'Bakkerij'));
+      // Categorie via de dropdown (Alle + masterlist): server-side op
+      // de masterlist-id.
+      await tester.tap(find.widgetWithText(
+          DropdownButtonFormField<String?>, 'Categorie'));
+      await tester.pumpAndSettle();
+      // Het menu-item, niet iets op de pagina erachter.
+      await tester.tap(find.widgetWithText(DropdownMenuItem<String?>, 'Bakkerij'));
       await tester.pumpAndSettle();
       expect(queries.last.queryParameters['category'], 'bakkerij');
       // Beide filters samen: melk ∧ bakkerij = leeg (melk is zuivel).
       expect(find.text('Geen producten gevonden.'), findsOneWidget);
 
-      // Zoekterm wissen + "Alle" → onbeperkte lijst (géén params).
-      // De "ongefilterde" combi is al geladen in initState en
-      // TTL-gecacht — zonder cache-reset zou deze herladen uit de
-      // cache komen en géén request sturen.
+      // "Persoonlijk" (apart filter-chip, níét in de dropdown): de
+      // globale catalogus wordt server-side weggefilterd (API.md §4:
+      // scope=household) → alleen het eigen product blijft (met de
+      // andere filters teruggezet, want die combineren server-side).
       CacheConfig.resetForTests();
       await tester.enterText(find.widgetWithText(AppTextField, 'Zoeken'), '');
       await tester.pump(const Duration(milliseconds: 400));
-      await tester.tap(find.widgetWithText(FilterChip, 'Alle'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(
+          DropdownButtonFormField<String?>, 'Categorie'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(DropdownMenuItem<String?>, 'Alle'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilterChip, 'Persoonlijk'));
+      await tester.pumpAndSettle();
+      expect(queries.last.queryParameters['scope'], 'household');
+      expect(queries.last.queryParameters.containsKey('category'), isFalse);
+      expect(find.text('Mozzarella'), findsOneWidget);
+      expect(find.text('Melk'), findsNothing);
+      expect(find.text('Rijst'), findsNothing);
+
+      // Terug naar de onbeperkte lijst: "Persoonlijk" uit → géén
+      // search/category/scope-params.
+      CacheConfig.resetForTests();
+      await tester.tap(find.widgetWithText(FilterChip, 'Persoonlijk'));
       await tester.pumpAndSettle();
       final last = queries.last;
       expect(last.queryParameters.containsKey('search'), isFalse);
       expect(last.queryParameters.containsKey('category'), isFalse);
+      expect(last.queryParameters.containsKey('scope'), isFalse);
       expect(find.text('Melk'), findsOneWidget);
       expect(find.text('Rijst'), findsOneWidget);
       expect(find.text('Mozzarella'), findsOneWidget);

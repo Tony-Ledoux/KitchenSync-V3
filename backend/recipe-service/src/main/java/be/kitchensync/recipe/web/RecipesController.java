@@ -1,9 +1,13 @@
 package be.kitchensync.recipe.web;
 
+import be.kitchensync.recipe.service.RecipeRatingService;
 import be.kitchensync.recipe.service.RecipeService;
 import be.kitchensync.recipe.web.dto.CreateRecipeRequest;
 import be.kitchensync.recipe.web.dto.PageResponse;
+import be.kitchensync.recipe.web.dto.RateRecipeRequest;
+import be.kitchensync.recipe.web.dto.RatingAverageDto;
 import be.kitchensync.recipe.web.dto.RecipeDto;
+import be.kitchensync.recipe.web.dto.RecipeRatingDto;
 import be.kitchensync.recipe.web.dto.UpdateRecipePhotosRequest;
 import be.kitchensync.recipe.web.dto.UpdateRecipeRequest;
 import jakarta.validation.Valid;
@@ -20,6 +24,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
+
 /**
  * Recepten (API.md §4): huishoud-recepten (CRUD) + globale receptencatalogus
  * + foto-galerij (refs naar file-service, scope {@code recipes}).
@@ -29,15 +35,21 @@ import org.springframework.web.bind.annotation.RestController;
  * Schrijf-endpoints zijn <b>lid-only</b>: zonder {@code X-Household-Id}
  * → {@code 401 UNAUTHENTICATED}. Globale recepten zijn alleen-lezen:
  * {@code PATCH}/{@code DELETE}/{@code PUT photos} → {@code 404} (anti-lek).
+ *
+ * <p>Ratings (v0.1.31): huishoudensvoorkeur per recept —
+ * {@code POST /recipes/{id}/ratings} (upsert per profiel, óók "namens
+ * kind"), {@code GET .../ratings} en {@code GET .../ratings/average}.
  */
 @RestController
 @RequestMapping("/recipes")
 public class RecipesController {
 
     private final RecipeService service;
+    private final RecipeRatingService ratingService;
 
-    public RecipesController(RecipeService service) {
+    public RecipesController(RecipeService service, RecipeRatingService ratingService) {
         this.service = service;
+        this.ratingService = ratingService;
     }
 
     /**
@@ -96,18 +108,6 @@ public class RecipesController {
     }
 
     /**
-     * Globaal recept kopiëren naar het huishouden (lid): nieuw id,
-     * {@code originRecipeId} = bron. Niet-globaal of niet-bestaand → 404.
-     */
-    @PostMapping("/{id}/fork")
-    public RecipeDto fork(
-            @RequestHeader("X-User-Id") String userId,
-            @RequestHeader("X-Household-Id") String householdId,
-            @PathVariable String id) {
-        return service.fork(id, householdId);
-    }
-
-    /**
      * Wijzigen (lid, <b>eigen</b> recept; globaal → 404). Tri-state:
      * {@code null} = ongewijzigd, {@code ""} = wissen (strings), leeg
      * lijst = wissen alle, {@code 0} = wissen (minuten).
@@ -147,5 +147,54 @@ public class RecipesController {
             @PathVariable String id,
             @Valid @RequestBody UpdateRecipePhotosRequest req) {
         return service.updatePhotos(id, householdId, req);
+    }
+
+    // ── Ratings (v0.1.31) ──────────────────────────────────────────────
+
+    /**
+     * Rating (lid) zetten of bijwerken — upsert per profiel
+     * (huishouden + recept + profiel). {@code forProfileId} = id van een
+     * kindprofiel van dit huishouden (ouders raten vóór de kinderen) of
+     * leeg = vóór de aanroeper zelf.
+     */
+    @PostMapping("/{id}/ratings")
+    public RecipeRatingDto rate(
+            @RequestHeader("X-User-Id") String userId,
+            @RequestHeader("X-Household-Id") String householdId,
+            @PathVariable String id,
+            @Valid @RequestBody RateRecipeRequest req) {
+        return ratingService.upsert(id, userId, householdId, req);
+    }
+
+    /** Alle ratings van dit recept in het huishouden (lid). */
+    @GetMapping("/{id}/ratings")
+    public List<RecipeRatingDto> ratings(
+            @RequestHeader("X-User-Id") String userId,
+            @RequestHeader("X-Household-Id") String householdId,
+            @PathVariable String id) {
+        return ratingService.list(id, userId, householdId);
+    }
+
+    /** Gemiddelde + aantal ratings in het huishouden (lid). */
+    @GetMapping("/{id}/ratings/average")
+    public RatingAverageDto ratingAverage(
+            @RequestHeader("X-User-Id") String userId,
+            @RequestHeader("X-Household-Id") String householdId,
+            @PathVariable String id) {
+        return ratingService.average(id, userId, householdId);
+    }
+
+    /**
+     * Eigen rating wissen (lid): {@code ?profileId=kindId} voor de rating
+     * namens dat kind; anders de eigen. Niet-bestaand → 404.
+     */
+    @DeleteMapping("/{id}/ratings")
+    public ResponseEntity<Void> deleteRating(
+            @RequestHeader("X-User-Id") String userId,
+            @RequestHeader("X-Household-Id") String householdId,
+            @PathVariable String id,
+            @RequestParam(required = false) String profileId) {
+        ratingService.delete(id, userId, householdId, profileId);
+        return ResponseEntity.noContent().build();
     }
 }

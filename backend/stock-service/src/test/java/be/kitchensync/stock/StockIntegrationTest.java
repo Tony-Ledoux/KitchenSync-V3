@@ -487,6 +487,45 @@ class StockIntegrationTest {
                 "/stock/inventory?locationId=" + vriezer.get("id").asString()).get(0);
         assertThat(origineel.get("quantityText").asString()).isEqualTo("750 g");
         assertThat(origineel.get("thawed").asBoolean()).isFalse();
+
+        // Splitsen = aangebroken (v0.1.30): beide stukken per definitie
+        // geopend, op dezelfde dag.
+        assertThat(stuk.get("openedAt").asString()).isEqualTo(LocalDate.now().toString());
+        assertThat(origineel.get("openedAt").asString()).isEqualTo(LocalDate.now().toString());
+    }
+
+    @Test
+    void patchPartialMoveMarksUnopenedItemOpened() {
+        HttpHeaders headers = tenant("u-1", "h-1");
+        JsonNode koelkast = createLocation(headers, "IJSKAST", "IJskast", "keuken");
+        JsonNode kast = createLocation(headers, "KAST", "Kast", "keuken");
+        JsonNode bloem = createItem(headers, koelkast.get("id").asString(),
+                "Bloem", "1 kg", null);
+
+        // Deels verplaatsen (locatie-wissel + nieuwe hoeveelheid) =
+        // per definitie aangebroken (v0.1.30).
+        ResponseEntity<String> patched = rest.exchange(
+                "http://localhost:" + port + "/stock/inventory/" + bloem.get("id").asString(),
+                HttpMethod.PATCH,
+                new HttpEntity<>(Map.of("locationId", kast.get("id").asString(),
+                        "quantityText", "750 g"), headers),
+                String.class);
+        assertThat(patched.getStatusCode().value()).isEqualTo(200);
+        JsonNode result = json.readTree(patched.getBody());
+        assertThat(result.get("locationId").asString()).isEqualTo(kast.get("id").asString());
+        assertThat(result.get("quantityText").asString()).isEqualTo("750 g");
+        assertThat(result.get("openedAt").asString()).isEqualTo(LocalDate.now().toString());
+
+        // Volledige verplaatsing (zonder hoeveelheid) raakt de status níét aan.
+        ResponseEntity<String> geheel = rest.exchange(
+                "http://localhost:" + port + "/stock/inventory/" + bloem.get("id").asString(),
+                HttpMethod.PATCH,
+                new HttpEntity<>(Map.of("locationId", koelkast.get("id").asString()), headers),
+                String.class);
+        assertThat(geheel.getStatusCode().value()).isEqualTo(200);
+        // De (vandaag ingestelde) openingsdatum blijft gewoon staan.
+        assertThat(json.readTree(geheel.getBody()).get("openedAt").asString())
+                .isEqualTo(LocalDate.now().toString());
     }
 
     @Test

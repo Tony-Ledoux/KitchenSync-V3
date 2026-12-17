@@ -1,7 +1,6 @@
 package be.kitchensync.recipe.service;
 
 import be.kitchensync.recipe.domain.Category;
-import be.kitchensync.recipe.domain.LocationType;
 import be.kitchensync.recipe.domain.Product;
 import be.kitchensync.recipe.repository.CategoryRepository;
 import be.kitchensync.recipe.repository.ProductRepository;
@@ -14,12 +13,11 @@ import org.springframework.stereotype.Component;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 /**
- * Seedt de productcatalogus bij opstarten (API.md §4: "ge-seed: 32 producten /
- * 10 categorieën"). Idempotent (zelfde conventie als {@link AllergenSeed}):
+ * Seedt de productcatalogus bij opstarten (API.md §4: "ge-seed: 40 producten /
+ * 8 categorieën" sinds v0.1.31). Idempotent (zelfde conventie als {@link AllergenSeed}):
  * alleen ontbrekende documenten worden aangemaakt; bestaande (eventueel
  * aangepaste) blijven onaangetast.
  *

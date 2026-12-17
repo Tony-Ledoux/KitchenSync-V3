@@ -11,8 +11,7 @@ import java.util.List;
  * <p>Volgorde/structuur volgt het {@code Recipe}-domeinmodel.
  * Optionele delen ({@code description}, {@code category}, {@code photoRefs},
  * {@code mainPhotoRef}, {@code portions}, {@code prepMinutes},
- * {@code cookMinutes}, {@code originRecipeId}) zijn {@code null}
- * wanneer afwezig.
+ * {@code cookMinutes}) zijn {@code null} wanneer afwezig.
  */
 public record RecipeDto(
         String id,
@@ -28,7 +27,6 @@ public record RecipeDto(
         Integer portions,
         Integer prepMinutes,
         Integer cookMinutes,
-        String originRecipeId,
         Instant createdAt,
         Instant updatedAt
 ) {
@@ -67,7 +65,6 @@ public record RecipeDto(
                 r.getPortions(),
                 r.getPrepMinutes(),
                 r.getCookMinutes(),
-                r.getOriginRecipeId(),
                 r.getCreatedAt(),
                 r.getUpdatedAt());
     }

@@ -9,6 +9,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 
+import java.io.IOException;
 import java.io.InputStream;
 
 /**
@@ -43,6 +44,13 @@ public class RecipePhotoSeed implements ApplicationRunner {
     private static final Logger log = LoggerFactory.getLogger(RecipePhotoSeed.class);
     private static final String CONTENT_TYPE = "image/png";
 
+    /** Aantal pogingen bij een transient classpath-lezen (bijv. AV-scan). */
+    private static final int MAX_ATTEMPTS = 10;
+    /** Basis-wachtlijn (ms) voor de lineaire backoff tussen pogingen. */
+    private static final long BACKOFF_MS = 400L;
+    /** Max-wachtlijn (ms) per pauze, om de totale retry-duur begrensd te houden. */
+    private static final long BACKOFF_CAP_MS = 1500L;
+
     private final MediaStore store;
 
     public RecipePhotoSeed(MediaStore store) {
@@ -74,21 +82,64 @@ public class RecipePhotoSeed implements ApplicationRunner {
     }
 
     /**
-     * De gegenereerde afbeelding vanaf de classpath; bij afwezigheid de
-     * deterministische tegel (zelfde uitval-patroon als de catalogus).
+     * De gegenereerde afbeelding vanaf de classpath; bij afwezigheid of een
+     * niet-hersteld transient-lezen de deterministische tegel (zelfde
+     * uitval-patroon als de catalogus).
      */
-    private static byte[] generated(String slug, String label) throws java.io.IOException {
-        ClassPathResource resource = new ClassPathResource(RecipePhotos.resourceFor(slug));
-        if (resource.exists()) {
-            try (InputStream in = resource.getInputStream()) {
-                byte[] bytes = in.readAllBytes();
+    private static byte[] generated(String slug, String label) {
+        String resourcePath = RecipePhotos.resourceFor(slug);
+        if (new ClassPathResource(resourcePath).exists()) {
+            try {
+                byte[] bytes = readClasspathResource(resourcePath);
                 if (bytes.length > 0) {
                     return bytes;
                 }
+                log.warn("Recept-afbeelding {} is leeg — val terug op een tegel", resourcePath);
+            } catch (IOException e) {
+                log.warn("Recept-afbeelding {} niet leesbaar na {} pogingen — val terug op een tegel: {}",
+                        resourcePath, MAX_ATTEMPTS, e.getMessage());
             }
-            log.warn("Recept-afbeelding {} is leeg — val terug op een tegel",
-                    RecipePhotos.resourceFor(slug));
         }
         return PngGenerator.tile(label, CatalogPhotos.colorFor(slug));
+    }
+
+    /**
+     * Lees een classpath-bron met beperkte retry: een transient
+     * {@code FileNotFoundException} (bijv. Windows Defender/AV die een bestand
+     * kort niet opent tijdens het scannen van een reeks grote PNG's) mag de
+     * read niet laten mislukken — poos en probeer opnieuw. Package-private
+     * zodat de seed-tests exact dezelfde (herstelde) bytes kunnen lezen.
+     */
+    /**
+     * Tolerante variant: {@code null} als het na alle pogingen nog steeds
+     * niet leesbaar is (bv. een transient AV-scan die het bestand niet opent).
+     * Package-private voor de seed-tests.
+     */
+    static byte[] tryReadClasspathResource(String path) {
+        try {
+            return readClasspathResource(path);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    static byte[] readClasspathResource(String path) throws IOException {
+        IOException last = null;
+        for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+            try (InputStream in = new ClassPathResource(path).getInputStream()) {
+                return in.readAllBytes();
+            } catch (IOException e) {
+                last = e;
+            }
+            if (attempt < MAX_ATTEMPTS) {
+                try {
+                    Thread.sleep(Math.min(BACKOFF_MS * attempt, BACKOFF_CAP_MS));
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+        }
+        throw last;
     }
 }

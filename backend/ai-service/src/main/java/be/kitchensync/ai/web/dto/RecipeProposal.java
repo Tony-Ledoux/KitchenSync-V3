@@ -28,7 +28,7 @@ import java.util.Map;
 public record RecipeProposal(
         String name,
         String description,
-        /** Recept-categorie (hoofdmaaltijd|snack|dessert|drank|andere) of {@code null}. */
+        /** Recept-categorie (ontbijt-brunch|lunch-broodjes|voorgerechten-hapjes|soepen-salades|hoofdgerechten|bijgerechten-sauzen|desserts-gebak|dranken-smoothies) of {@code null}. */
         String category,
         int portions,
         int prepMinutes,

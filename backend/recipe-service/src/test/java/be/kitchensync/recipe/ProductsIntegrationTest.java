@@ -27,10 +27,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Integratie (Testcontainers, echte MongoDB) voor de productcatalogus
  * uit API.md §4:
  *
- * - seed 32 globale producten + 10 categorieën bij opstart;
+ * - seed 40 globale producten + 8 categorieën bij opstart;
  * - {@code GET /recipes/products}: globaal + eigen huishouden, filters,
  *   paginatie ({@code content/totalElements/...});
- * - {@code GET /recipes/product-categories}: 10 categorieën;
+ * - {@code GET /recipes/product-categories}: 8 categorieën;
  * - {@code POST /recipes/products}: huishoud-product, categorie-validatie;
  * - {@code PATCH}/{@code DELETE}: alleen eigen; globaal → 404 (anti-lek);
  * - soft-delete: na DELETE niet meer in lijst, wél nog oplosbaar;
@@ -67,8 +67,8 @@ class ProductsIntegrationTest {
     void setUp() {
         // Isolatie: tests in deze klasse delen één MongoDB en JUnit garandeert
         // de testvolgorde niet — wis vóór elke test alle huishoud-producten
-        // zodat elke test start met alleen de 32 ge-seedde globale producten
-        // (anders telt bv. seeds32GlobalProducts ook producten van eerdere tests).
+        // zodat elke test start met alleen de 40 ge-seedde globale producten
+        // (anders telt bv. seeds40GlobalProducts ook producten van eerdere tests).
         mongo.remove(new org.springframework.data.mongodb.core.query.Query(
                         new org.springframework.data.mongodb.core.query.Criteria()
                                 .and("householdId").ne(null)),
@@ -86,9 +86,9 @@ class ProductsIntegrationTest {
     // ── Seed + categorieën ──────────────────────────────────────────────
 
     @Test
-    void seeds32GlobalProducts() {
+    void seeds40GlobalProducts() {
         JsonNode root = jsonNode(get("/recipes/products?size=100", auth(HOUSEHOLD)));
-        assertThat(root.get("totalElements").asLong()).isEqualTo(32);
+        assertThat(root.get("totalElements").asLong()).isEqualTo(40);
         assertThat(root.get("content").isArray()).isTrue();
 
         for (JsonNode p : root.get("content")) {
@@ -104,10 +104,10 @@ class ProductsIntegrationTest {
     }
 
     @Test
-    void productCategoriesReturns10() {
+    void productCategoriesReturns8() {
         JsonNode root = jsonNode(get("/recipes/product-categories", auth(HOUSEHOLD)));
         assertThat(root.isArray()).isTrue();
-        assertThat(root).hasSize(10);
+        assertThat(root).hasSize(8);
         for (JsonNode c : root) {
             assertThat(c.get("id").asString()).isNotBlank();
             assertThat(c.get("name").asString()).isNotBlank();
@@ -122,7 +122,7 @@ class ProductsIntegrationTest {
 
     @Test
     void listWithoutHouseholdOnlyReturnsGlobals() {
-        String createdId = createProduct(HOUSEHOLD, "Eigene banaan", "fruit");
+        String createdId = createProduct(HOUSEHOLD, "Eigene banaan", "groenten-fruit");
 
         JsonNode root = jsonNode(get("/recipes/products?search=baan", authNoHousehold(USER)));
         for (JsonNode p : root.get("content")) {
@@ -132,13 +132,13 @@ class ProductsIntegrationTest {
 
     @Test
     void scopeGlobalAndHouseholdFilterCleanly() {
-        createProduct(HOUSEHOLD, "Eigene peer", "fruit");
+        createProduct(HOUSEHOLD, "Eigene peer", "groenten-fruit");
 
-        // scope=global: alleen de 32 ge-seedde globalen; eigen product uit,
+        // scope=global: alleen de 40 ge-seedde globalen; eigen product uit,
         // en de tellers zijn correct (het doel van de scope-param:
         // paginatie m.b.t. de globale subset).
         JsonNode global = jsonNode(get("/recipes/products?scope=global&size=100", auth(HOUSEHOLD)));
-        assertThat(global.get("totalElements").asLong()).isEqualTo(32);
+        assertThat(global.get("totalElements").asLong()).isEqualTo(40);
         for (JsonNode p : global.get("content")) {
             assertThat(p.get("global").asBoolean()).isTrue();
         }
@@ -164,7 +164,7 @@ class ProductsIntegrationTest {
         // Regresstest: scope=global mocht de search-filter laten vallen
         // (applyScope bouwde een nieuw where-blok → zoekterm verdween).
         // De profiel-picker (frontend) stuurt altijd scope=global + search.
-        createProduct(HOUSEHOLD, "Eigene banaan", "fruit");
+        createProduct(HOUSEHOLD, "Eigene banaan", "groenten-fruit");
 
         JsonNode global = jsonNode(get("/recipes/products?scope=global&search=baan", auth(HOUSEHOLD)));
         for (JsonNode p : global.get("content")) {
@@ -194,7 +194,7 @@ class ProductsIntegrationTest {
 
     @Test
     void categoryFilterReturnsOnlyThatCategory() {
-        String zuivelId = ProductCatalog.categoryIdFor("zuivel").toString();
+        String zuivelId = ProductCatalog.categoryIdFor("zuivel-kaas-eieren").toString();
         JsonNode root = jsonNode(get("/recipes/products?category=" + zuivelId, auth(HOUSEHOLD)));
         assertThat(root.get("content")).isNotEmpty();
         for (JsonNode p : root.get("content")) {
@@ -206,7 +206,7 @@ class ProductsIntegrationTest {
 
     @Test
     void createThenGetOwnProduct() {
-        String id = createProduct(HOUSEHOLD, "Eigene sojaschil", "pantry");
+        String id = createProduct(HOUSEHOLD, "Eigene sojaschil", "conserven-sauzen-kruiden");
 
         JsonNode fetched = jsonNode(get("/recipes/products/" + id, auth(HOUSEHOLD)));
         assertThat(fetched.get("id").asString()).isEqualTo(id);
@@ -234,7 +234,7 @@ class ProductsIntegrationTest {
         HttpHeaders h = authNoHousehold(USER);
         h.setContentType(MediaType.APPLICATION_JSON);
         String body = """
-                {"name":"X","category":"pantry","unit":"gram"}
+                {"name":"X","category":"conserven-sauzen-kruiden","unit":"gram"}
                 """;
         JsonNode root = jsonNode(exchange("/recipes/products", HttpMethod.POST,
                 new HttpEntity<>(body, h)).getBody());
@@ -243,7 +243,7 @@ class ProductsIntegrationTest {
 
     @Test
     void otherHouseholdReadReturns404() {
-        String id = createProduct(HOUSEHOLD, "Privé", "pantry");
+        String id = createProduct(HOUSEHOLD, "Privé", "conserven-sauzen-kruiden");
         JsonNode root = jsonNode(get("/recipes/products/" + id, auth(OTHER_HOUSEHOLD)));
         assertThat(root.get("code").asString()).isEqualTo("RESOURCE_NOT_FOUND");
     }
@@ -271,7 +271,7 @@ class ProductsIntegrationTest {
 
     @Test
     void deleteOwnProductIsSoftAndHidesFromList() {
-        String id = createProduct(HOUSEHOLD, "Te verwijderen", "pantry");
+        String id = createProduct(HOUSEHOLD, "Te verwijderen", "conserven-sauzen-kruiden");
 
         String delBody = exchange("/recipes/products/" + id, HttpMethod.DELETE,
                 new HttpEntity<>(auth(HOUSEHOLD))).getBody();
@@ -287,7 +287,7 @@ class ProductsIntegrationTest {
 
     @Test
     void deleteOwnProductOtherHouseholdReturns404() {
-        String id = createProduct(HOUSEHOLD, "Privé2", "pantry");
+        String id = createProduct(HOUSEHOLD, "Privé2", "conserven-sauzen-kruiden");
         JsonNode root = jsonNode(exchange("/recipes/products/" + id, HttpMethod.DELETE,
                 new HttpEntity<>(auth(OTHER_HOUSEHOLD))).getBody());
         assertThat(root.get("code").asString()).isEqualTo("RESOURCE_NOT_FOUND");

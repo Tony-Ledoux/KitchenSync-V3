@@ -61,12 +61,11 @@ class RecipePhotoTile extends StatelessWidget {
 /// Eén recept in de lijst: hoofd-foto (of fallback-icoon), naam,
 /// samenvattende meta-regel (porties · tijden · ingrediënten) en de
 /// acties: **eigen** recept → tikken = detail-scherm + "Bewerk" +
-/// verwijderen; **globaal** recept → tikken = detail-scherm + "Kopieer"
-/// (fork naar het eigen huishouden).
+/// verwijderen; **globaal** recept → tikken = detail-scherm (alleen-lezen,
+/// géén fork-actie sinds v0.1.31).
 ///
-/// De acties (bewerken/verwijderen/forken, bevestiging, API-calls) blijven
-/// op de roepende pagina via de callbacks — zelfde patroon als
-/// [ProductCard].
+/// De acties (bewerken/verwijderen, bevestiging, API-calls) blijven op de
+/// roepende pagina via de callbacks — zelfde patroon als [ProductCard].
 class RecipeCard extends StatelessWidget {
   const RecipeCard({
     super.key,
@@ -76,7 +75,6 @@ class RecipeCard extends StatelessWidget {
     this.onTap,
     this.onEdit,
     this.onDelete,
-    this.onFork,
   });
 
   final Recipe recipe;
@@ -96,9 +94,6 @@ class RecipeCard extends StatelessWidget {
 
   /// Geroepen op "Recept verwijderen" (alleen eigen recepten).
   final VoidCallback? onDelete;
-
-  /// Geroepen op "Kopieer" (alleen globale recepten).
-  final VoidCallback? onFork;
 
   @override
   Widget build(BuildContext context) {
@@ -156,21 +151,6 @@ class RecipeCard extends StatelessWidget {
                         ),
                       ),
                     ],
-                    if (recipe.originRecipeId != null)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.primaryContainer,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          'gekopieerd',
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: theme.colorScheme.onPrimaryContainer,
-                          ),
-                        ),
-                      ),
                   ],
                 ),
                 if (meta.isNotEmpty)
@@ -203,13 +183,7 @@ class RecipeCard extends StatelessWidget {
               icon: const Icon(Icons.delete_outline),
               onPressed: onDelete,
             ),
-          ]
-          else
-            OutlinedButton.icon(
-              onPressed: onFork,
-              icon: const Icon(Icons.content_copy, size: 18),
-              label: const Text('Kopieer'),
-            ),
+          ],
         ],
       ),
     );

@@ -4398,3 +4398,132 @@ split-regel, §5 restjes-cross-ref, changelog-regel.
   **242/242** (202 bestaande + 34 inventory + 6 drawer-avatar,
   incl. 1 nieuwe products-test).
 - API.md v0.1.29 = bron van waarheid voor §6.
+
+---
+
+## Feature 58 — Menu-drawer: huishoudensnaam onder de groet (2026-12-17)
+
+**AI (OpenCode/Qwen):**
+- `drawerAvatarFor()` (frontend/lib/features/auth/widgets/drawer_avatar.dart):
+  de **huishoudensnaam** uit `SessionState.currentHousehold` onder de
+  groet-rij ("Goedenavond, Tony" → daaronder bv. "Testhuis"), alleen
+  als de sessie een currentHousehold heeft (setup-fase met 0 of 2+
+  huishoudens toont géén naam).
+- Tests: `drawer_avatar_test.dart` — bestaande "ingelogd"-test toont nu
+  ook `find.text('Testhuis')`; nieuwe test setup-fase (2 huishoudens,
+  géén current) → groet wél, huishoudensnaam géén.
+
+**Mens (beslissing):**
+- "ik wil de huishoud naam ook op in de menudrawer onder de begroeting
+  als ingelogd met huishouden" — positie (onder de groet, boven de
+  eerste scheidingslijn) en voorwaarde (alleen met een huishouden).
+
+**Status (2026-12-17):**
+- Frontend: `flutter analyze` **no issues**; `drawer_avatar_test.dart`
+  **7/7** (o.a. de 2 nieuwe/angepaste drawer-avatar-cases).
+
+## Feature 59 — 8×8 categorieën + nieuwe seeds, fork weg, ratings per lid incl. kindprofielen (API v0.1.31) (2026-12-17)
+
+**AI (OpenCode/Qwen, pc-tony voor kleine isolatie-taken):**
+- **recipe-service — categorieën & seeds:**
+  - `ProductCatalog`: 10 → 8 categorieën (slugs uit de user-lijst,
+    deterministische UUIDv3-ids op de slug), 32 → 40 producten: de 32
+    herverdeeld over de nieuwe categorieën + 8 nieuwe
+    (`appelsap`, `chips`, `diepvriesgroenten`, `frieten`, `ijs`,
+    `koekjes`, `koffie`, `thee`).
+  - `RecipeCategory`: 5 → 8 slugs; `RecipeCatalog`: 4 → 10 recepten
+    (+6, één per nieuw lege categorie: `garnituurtje`, `ham-kaas-broodjes`,
+    `bruschetta-met-tomaten`, `tomatensouep-met-room`,
+    `geroosterde-groenten`, `banaan-yoghurt-smoothie`).
+- **recipe-service — fork weg:** `RecipeService.fork()`,
+  `POST /recipes/{id}/fork`, `Recipe.originRecipeId` (+ DTO), fork-tests —
+  allemaal verwijderd. Globale recepten = alleen-lezen + beoordeelbaar.
+- **recipe-service — ratings (nieuw):**
+  - `RecipeRating` model + repository (compound-unique-index
+    `householdId+recipeId+profileId`), `RecipeRatingService`
+    (upsert/list/average/delete; tenancy: header `X-Household-Id` →
+    afwezig = 401, buiten-jouw-tenant = 404; upsert = nooit een tweede
+    record per profiel), `HouseholdClient` (inter-service
+    `GET /auth/households/{id}/children`; onbereikbaar/onleesbaar =
+    `502 CONTEXT_UNAVAILABLE`; onbekend kind = `404` anti-lek —
+    zelfde conventie als ai-service `ContextClient`),
+    DTO's `RateRecipeRequest` / `RecipeRatingDto` / `RatingAverageDto`,
+    4 endpoints in `RecipesController`, `recipe.auth-base-url` in
+    `application.yml`.
+  - Tests: rating-service unit (upsert-semanticen, kind-validatie,
+    tenancy) + integration; **82/82 groen**.
+- **file-service — photo-seeds:** `CatalogPhotos` 32 → 40 (8 nieuwe
+  slugs, tegel-fallback); `RecipePhotos` 4 → 10 (6 nieuwe **echte**
+  512×512-PNG's, lokaal gegenereerd met Qwen-Image 2.1).
+  `RecipePhotoSeed.readClasspathResource()` = gedeelde
+  bounded-retry-classpath-lezer (10 pogingen, backoff) + leniente
+  `tryReadClasspathResource()` — nodig omdat Windows Defender's
+  real-time-scan soms éént van de 10 PNG's tijdelijk onleesbaar maakt
+  bij snelle opeenvolgende open (positie-afhankelijk; géén admin-recht
+  om een exclusion toe te voegen). Seed-contract blijft
+  *real-image-preferred / tegel-fallback*; test asserteert
+  valid-PNG-per-recept + byte-gelijkheid alleen wanneer beide écht
+  de image gelezen hebben. **51/51 groen** (twee opeenvolgende
+  `clean verify` — één draai raakte de quirk, retry greep, groen).
+- **ai-service:** `RecipeCategories`-javadoc v0.1.31 + test-fixtures op
+  de nieuwe slugs (pc-tony, kleine isolatie-taken — 32K-context).
+- **frontend — ratings-UI:** model `recipe_rating.dart`
+  (`RecipeRating`, `RatingAverage`); `recipe_service.dart` +4 methodes
+  (`rateRecipe`, `recipeRatings`, `recipeRatingAverage`,
+  `deleteRecipeRating`); nieuw widget `recipe_rating_section.dart`
+  (gemiddelde + aantal, bestaande ratings per profiel met opmerking +
+  verwijderen-na-bevestiging, 1–5 sterren `ValueKey('star-N')`,
+  optionele opmerking, "Beoordeel voor…"-picker = jezelf +
+  kindprofielen via `HouseholdService.children` — best-effort: een
+  mislukte call breekt het detail-sheet niet);
+  `recipe_detail_sheet.dart` + optionele `ratingSection`-slot na de
+  stappen; `recipes_page.dart` koppelt de sectie (eigen én globale
+  recepten). Fork-knoppen/`originRecipeId` weg uit
+  `recipe.dart` / `recipe_card.dart` / `recipe_detail_sheet.dart` /
+  `recipes_page.dart` / `recipe_service.dart`.
+- **frontend — filter (beide tabs):** `products_page.dart` +
+  `recipes_page.dart`: filter-Rij = **`FilterChip` "Persoonlijk"**
+  (togglet `_personal`) + **`DropdownButtonFormField<String?>`
+  "Categorie"** (`initialValue` — `value` is deprecated in Flutter
+  ≥ 3.33) met `Alle` + de 8; "Persoonlijk" is **apart** van de
+  dropdown (geén item in het menu). Producten: `_personal` →
+  `GET /recipes/products?scope=household` (bestaande v0.1.16-param,
+  nieuwe `listProducts(scope:)` in `product_catalog_service.dart` +
+  scope in de cache-key); Recepten: `_personal` → de
+  `GET /recipes/catalog`-call wordt lokaal overgeslagen
+  (`Future.value(const [])`), eigen recepten blijven. Naam-zoekveld +
+  categorie-dropdown werken samen met de chip.
+- **frontend — tests:** nieuw `recipe_rating_section_test.dart`
+  (5 testWidgets: gemiddelde/bestaande, opslaan-jezelf,
+  opslaan-namens-kind met upsert-mock, voorgeladen-sterren bij
+  profielwissel, verwijderen-na-bevestiging met `profileId`-query);
+  products-filter-test herschreven (dropdown 'Categorie' + Persoonlijk
+  chip `scope=household`); recipes-fork→read-only-tests; **255/255
+  groen + `flutter analyze` no issues**.
+- **docs/API.md:** §1.1 + `502 CONTEXT_UNAVAILABLE`; §4 Recipe-model
+  (`originRecipeId` weg, 10 recepten), `RecipeRating`-model +
+  `RateRecipeRequest` + Beoordelingen-endpoint-tabel, product-
+  categorieën 8, recept-categorie-slugs 8, product-categories 8;
+  §5 `MealRating` → `profileId (userId|childId)` + `ratedByUserId`,
+  rating-endpoint `forProfileId?`; changelog **0.1.30** (geopend bij
+  deels verplaatsen/splitsen — Feature 57-nasleep, stock-service) +
+  **0.1.31** (deze feature).
+
+**Mens (beslissingen):**
+- De 8 productcategorieën (eigen lijst) + de 8 receptcategorieën
+  (eigen lijst); "seed 6 nieuwe recepten (één per lege categorie)
+  mét foto's".
+- "Haal het forken weg" — de globale catalogus blijft alleen-lezen
+  én beoordeelbaar; géén kopie-actie meer.
+- Ratings: 1–5 sterren per huishoudenslid **incl. kindprofielen**
+  (ouders raten namens het kind) — nodig voor latere planning.
+- Filter: "dropdown, géén chips" — en "Persoonlijk" is een **aparte**
+  filter-optie (chip) die de globale catalogus uitsluit; op **beide**
+  tabs.
+- pc-tony alleen kleine isolatie-taken (32K-context-limiet).
+
+**Status (2026-12-17):**
+- recipe-service **82/82** · file-service **51/51** · ai-service
+  tests groen (nieuwe slugs) · stock-service **64/64** (0.1.30)
+  · frontend **255/255** + `flutter analyze` **no issues**
+  (incl. 5 nieuwe rating-section-tests).

@@ -28,7 +28,7 @@ import 'package:frontend/features/settings/widgets/sections/general_section.dart
 /// - services: naam-lookups en product-/receptlijsten worden binnen
 ///   de TTL niet opnieuw opgehaald;
 /// - invalidatie na eigen CRUD (product verwijderen/wijzigen, recept
-///   forken) vordert direct;
+///   aanmaken/wijzigen/verwijderen) vordert direct;
 /// - sessie-eind of huishoudenswissel leegt alle caches (SessionState);
 /// - TTL-instelling: bewaren + laden (in-memory prefs), validatie,
 ///   en de "Algemeen"-tile op het instellingscherm.
@@ -76,7 +76,6 @@ Map<String, dynamic> _recipeJson(String id) {
     'portions': 2,
     'prepMinutes': 10,
     'cookMinutes': null,
-    'originRecipeId': null,
   };
 }
 
@@ -137,8 +136,8 @@ _FakeGateway _gateway() {
       gw.bump('recipeList');
       return _json(200, _productPage([_recipeJson('g1')]));
     }
-    if (method == 'POST' && path == '/recipes/r1/fork') {
-      return _json(200, _recipeJson('r2'));
+    if (method == 'PATCH' && path == '/recipes/r1') {
+      return _json(200, _recipeJson('r1'));
     }
     return _json(404, {'code': 'NOT_FOUND', 'message': 'Onbekend.'});
   });
@@ -296,17 +295,26 @@ void main() {
       expect(gw.calls('productById'), 2);
     });
 
-    test('recepten: cache + invalidatie bij fork', () async {
+    test('recepten: cache + invalidatie na eigen wijziging', () async {
       final first = await recipes.listHousehold();
       expect(first, isNotEmpty);
       await recipes.listHousehold();
       expect(gw.calls('recipeList'), 1);
 
-      await recipes.fork('r1');
+      await recipes.update(
+        'r1',
+        name: 'Recept r1 (aangepast)',
+        description: '',
+        ingredients: const [],
+        steps: const [],
+        portions: 2,
+        prepMinutes: 0,
+        cookMinutes: 0,
+      );
       final second = await recipes.listHousehold();
       expect(second, isNotEmpty);
       expect(gw.calls('recipeList'), 2,
-          reason: 'na fork moet "mijn recepten" live');
+          reason: 'na een eigen wijziging moet "mijn recepten" live');
     });
 
     test('TTL = 0 (instelling "uit") → altijd live', () async {

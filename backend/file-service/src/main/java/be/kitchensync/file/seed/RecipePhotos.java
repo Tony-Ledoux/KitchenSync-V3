@@ -3,13 +3,13 @@ package be.kitchensync.file.seed;
 import java.util.List;
 
 /**
- * De 4 recepten van de globale receptencatalogus (API.md §4), gereduceerd
+ * De 10 recepten van de globale receptencatalogus (API.md §4), gereduceerd
  * tot wat de foto-seed nodig heeft: de pad-<b>slug</b> (identiek aan de
  * recept-slug in recipe-service's {@code RecipeCatalog}) + een toonbaar
  * <b>label</b> voor de tegel-fallback.
  *
  * <p><b>LET OP (sync):</b> deze slugs moeten 1-op-1 overeenkomen met
- * {@code RecipeCatalog.RECIPES} in recipe-service — zelfde 4 recepten,
+ * {@code RecipeCatalog.RECIPES} in recipe-service — zelfde 10 recepten,
  * zelfde slugs. recipe-service slaat per recept de {@code photoRef}
  * {@code files/public/recipes/{slug}.png} op; deze seed legt exact op die
  * key een afbeelding (zelfde conventie als {@link CatalogPhotos}).
@@ -33,7 +33,13 @@ public final class RecipePhotos {
             new Photo("kipstoofpot", "Kipstoofpot"),
             new Photo("pasta-tomaten-kaas", "Pasta in tomaten-kaas"),
             new Photo("gebakten-zalm-met-groenten", "Gebakte zalm met groenten"),
-            new Photo("appeltaart-met-amandelen", "Appeltaart met amandelen")
+            new Photo("appeltaart-met-amandelen", "Appeltaart met amandelen"),
+            new Photo("garnituurtje", "Garnituurtje"),
+            new Photo("ham-kaas-broodjes", "Ham-kaasbroodjes"),
+            new Photo("bruschetta-met-tomaten", "Bruschetta met tomaten"),
+            new Photo("tomatensoep-met-room", "Tomatensoep met room"),
+            new Photo("geroosterde-groenten", "Geroosterde groenten"),
+            new Photo("banaan-yoghurt-smoothie", "Banaan-yoghurt smoothie")
     );
 
     /** Classpath-pad van de gegenereerde afbeelding voor een slug. */

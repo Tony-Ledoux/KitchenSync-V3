@@ -19,7 +19,9 @@ public record GenerateRecipeRequest(
 
         /**
          * Wenselijke categorie — één van de vaste recept-categorie-slags
-         * (API.md §4: hoofdmaaltijd, snack, dessert, drank, andere);
+         * (API.md §4: ontbijt-brunch, lunch-broodjes, voorgerechten-hapjes,
+         * soepen-salades, hoofdgerechten, bijgerechten-sauzen, desserts-gebak,
+         * dranken-smoothies);
          * {@code null} = "overal geschikt".
          */
         String category,

@@ -24,7 +24,8 @@ import 'package:frontend/features/settings/widgets/avatar_picker_sheet.dart';
 ///   catalogus + stappen),
 /// - foto-galerij: upload (scope=recipes), hoofd-foto-kies,
 ///   `PUT /recipes/{id}/photos` (volledige vervanging),
-/// - catalogus: globale recepten + forken (`POST /recipes/{id}/fork`),
+/// - catalogus: globale recepten, puur alleen-lezen (sinds v0.1.31
+///   géén fork-actie meer),
 /// - wijzigen: het formulier stuurt alle velden expliciet (tri-state:
 ///   `''` = beschrijving wissen, `0` = minuten wissen).
 ///
@@ -89,7 +90,6 @@ Map<String, dynamic> _recipe({String id = 'r1', String name = 'Kipstoofpot'}) =>
       'portions': 4,
       'prepMinutes': 20,
       'cookMinutes': 90,
-      'originRecipeId': null,
     };
 
 Widget _app(Widget page) => MaterialApp(
@@ -242,7 +242,6 @@ void main() {
             ...body,
             'photoRefs': <dynamic>[],
             'mainPhotoRef': null,
-            'originRecipeId': null,
           });
           return _json(201, db.last);
         }
@@ -330,7 +329,6 @@ void main() {
             ...body,
             'photoRefs': <dynamic>[],
             'mainPhotoRef': null,
-            'originRecipeId': null,
           });
           return _json(201, db.last);
         }
@@ -552,10 +550,9 @@ void main() {
     });
   });
 
-  group('Catalogus (globale recepten + forken)', () {
-    testWidgets('toont globale recepten; Kopieer → fork → eigen recept',
-        (tester) async {
-      List<Map<String, dynamic>> db = [];
+  group('Catalogus (globale recepten, alleen-lezen)', () {
+    testWidgets('toont globale recepten; géén schrijf-acties (sinds v0.1.31 '
+        'géén fork meer)', (tester) async {
       final Map<String, dynamic> global = {
         'id': 'g1',
         'global': true,
@@ -571,31 +568,19 @@ void main() {
         'portions': 1,
         'prepMinutes': null,
         'cookMinutes': null,
-        'originRecipeId': null,
       };
       final calls = <http.Request>[];
       final auth = _auth(MockClient((request) async {
         calls.add(request);
         final path = request.url.path;
         if (request.method == 'GET' && path == '/recipes') {
-          return _json(200, _page(db));
+          return _json(200, _page(<Map<String, dynamic>>[]));
         }
         if (request.method == 'GET' && path == '/recipes/catalog') {
           return _json(200, _page([global]));
         }
         if (request.method == 'GET' && path == '/recipes/products') {
           return _json(200, _page([_kip()]));
-        }
-        if (request.method == 'POST' && path == '/recipes/g1/fork') {
-          final copy = {
-            ...global,
-            'id': 'r-copy',
-            'global': false,
-            'householdId': 'h1',
-            'originRecipeId': 'g1',
-          };
-          db.add(copy);
-          return _json(201, copy);
         }
         return _json(404, {'code': 'NOT_FOUND', 'message': 'Onbekend.'});
       }));
@@ -606,27 +591,21 @@ void main() {
       // Gecombineerde lijst: het globale recept staat direct in de lijst
       // (geén segment-separatie meer).
       expect(find.text('Broodje kaas'), findsOneWidget);
-      // Globaal recept: géén delete, wél "Kopieer".
+      // Globaal recept: géén delete en géén fork-"Kopieer" (sinds
+      // v0.1.31 alleen-lezen).
       expect(find.byTooltip('Recept verwijderen'), findsNothing);
-      expect(find.widgetWithText(OutlinedButton, 'Kopieer'), findsOneWidget);
+      expect(find.widgetWithText(OutlinedButton, 'Kopieer'), findsNothing);
 
-      // Forken.
-      await tester.tap(find.widgetWithText(OutlinedButton, 'Kopieer'));
-      await tester.pumpAndSettle();
-
-      expect(
-          calls.where((c) =>
-              c.method == 'POST' && c.url.path == '/recipes/g1/fork'),
-          hasLength(1));
-      // De kopie staat nu in de gecombineerde lijst, met de
-      // "gekopieerd"-markering en is nu zelf te verwijderen; het
-      // globale origineel blijft er (alleen-lezen).
-      expect(find.text('Broodje kaas'), findsNWidgets(2));
-      expect(find.text('gekopieerd'), findsOneWidget);
-      expect(find.byTooltip('Recept verwijderen'), findsOneWidget);
+      // De "Recept toevoegen"-FAB blijft er staan (huishoud-actie).
       expect(
           find.widgetWithText(FloatingActionButton, 'Recept toevoegen'),
           findsOneWidget);
+
+      // Geen enkele schrijf-call naar de server (noch een fork).
+      expect(
+          calls.where((c) => c.method == 'POST' || c.method == 'PATCH'),
+          isEmpty,
+          reason: 'globale recepten zijn alleen-lezen');
     });
 
     testWidgets(
@@ -649,7 +628,6 @@ void main() {
         'portions': 2,
         'prepMinutes': 5,
         'cookMinutes': null,
-        'originRecipeId': null,
       };
       final auth = _auth(MockClient((request) async {
         final path = request.url.path;
@@ -705,10 +683,11 @@ void main() {
       expect(find.text('Smur de brie.'), findsOneWidget);
       expect(find.text('Serveer met roggenbrood.'), findsOneWidget);
 
-      // De enige toegestane actie blijft forken.
+      // Globale recepten zijn alleen-lezen (sinds v0.1.31 géén fork-
+      // actie meer).
       expect(
           find.widgetWithText(FilledButton, 'Kopieer naar mijn recepten'),
-          findsOneWidget);
+          findsNothing);
 
       // Foto is geladen (1×1-PNG), kaart én detail.
       expect(find.byType(Image), findsWidgets);
@@ -883,14 +862,14 @@ void main() {
     });
   });
 
-  group('Filters (naam + categorie, server-side)', () {
+  group('Filters (naam + categorie + Persoonlijk)', () {
     // De recepten-lijstcache is statisch (per isolate) — tussen tests
     // resetten, anders levert een vorige "ongefilterde" load hier de
     // stale lijst.
     setUp(() => CacheConfig.resetForTests());
 
     testWidgets(
-        'zoekveld + categorie-chip filteren server-side in beide segmenten',
+        'zoekveld + categorie-dropdown + Persoonlijk-chip filteren',
         (tester) async {
       // Eén recept (eigen of globaal) met [category]-slug.
       Map<String, dynamic> rec(
@@ -909,7 +888,6 @@ void main() {
             'portions': 2,
             'prepMinutes': null,
             'cookMinutes': null,
-            'originRecipeId': null,
           };
 
       final mineQueries = <Uri>[];
@@ -921,8 +899,8 @@ void main() {
           // De mock-gateway "is" de server: zelfde filter-logica
           // (naam-match + categorie-slug, API.md §4).
           var items = <Map<String, dynamic>>[
-            rec('m1', 'Kipstoofpot', 'hoofdmaaltijd'),
-            rec('m2', 'Melkshake', 'drank'),
+            rec('m1', 'Kipstoofpot', 'hoofdgerechten'),
+            rec('m2', 'Melkshake', 'dranken-smoothies'),
           ];
           final search =
               (url.queryParameters['search'] ?? '').toLowerCase();
@@ -941,8 +919,8 @@ void main() {
         if (request.method == 'GET' && url.path == '/recipes/catalog') {
           catalogQueries.add(url);
           var items = <Map<String, dynamic>>[
-            rec('g1', 'Broodje kaas', 'snack', global: true),
-            rec('g2', 'Citroenshake', 'drank', global: true),
+            rec('g1', 'Broodje kaas', 'lunch-broodjes', global: true),
+            rec('g2', 'Citroenshake', 'dranken-smoothies', global: true),
           ];
           final search =
               (url.queryParameters['search'] ?? '').toLowerCase();
@@ -984,23 +962,50 @@ void main() {
       expect(find.text('Kipstoofpot'), findsNothing);
       expect(find.text('Broodje kaas'), findsNothing);
 
-      // Categorie-chip (slug, API.md §4): shake ∧ drank = beide shakes.
-      await tester.tap(find.widgetWithText(FilterChip, 'Drank'));
+      // Categorie via de dropdown (Alle + de 8 slugs, API.md §4):
+      // dranken-smoothies = beide shakes.
+      await tester.tap(find.widgetWithText(
+          DropdownButtonFormField<String?>, 'Categorie'));
       await tester.pumpAndSettle();
-      expect(mineQueries.last.queryParameters['category'], 'drank');
-      expect(catalogQueries.last.queryParameters['category'], 'drank');
+      // Het menu-item, niet iets op de pagina erachter.
+      await tester.tap(find.widgetWithText(
+          DropdownMenuItem<String?>, 'Dranken & Smoothies'));
+      await tester.pumpAndSettle();
+      expect(mineQueries.last.queryParameters['category'], 'dranken-smoothies');
+      expect(catalogQueries.last.queryParameters['category'],
+          'dranken-smoothies');
       expect(find.text('Melkshake'), findsOneWidget);
       expect(find.text('Citroenshake'), findsOneWidget);
       expect(find.text('Broodje kaas'), findsNothing);
 
-      // Alles wissen: zoekterm + "Alle" → onbeperkte lijst (géén
-      // search/category-params). De "ongefilterde" combi is al
-      // geladen in initState en TTL-gecacht — zonder cache-reset zou
-      // deze herladen uit de cache komen en géén request sturen.
+      // "Persoonlijk" (apart filter-chip, níét in de dropdown): de
+      // globale recepten verdwijnen en de catalogus-call wordt
+      // overgeslagen.
+      final catalogCallsBefore = catalogQueries.length;
+      await tester.tap(find.widgetWithText(FilterChip, 'Persoonlijk'));
+      await tester.pumpAndSettle();
+      expect(catalogQueries.length, catalogCallsBefore,
+          reason: 'Persoonlijk: de catalogus mag níét opgehaald worden');
+      expect(find.text('Melkshake'), findsOneWidget);
+      expect(find.text('Broodje kaas'), findsNothing);
+      expect(find.text('Citroenshake'), findsNothing);
+
+      // Alles wissen: Persoonlijk uit, zoekterm leeg + dropdown "Alle"
+      // → onbeperkte lijst (géén search/category-params). De
+      // "ongefilterde" combi is al geladen in initState en TTL-gecacht
+      // — zonder cache-reset zou deze herladen uit de cache komen en
+      // géén request sturen.
       CacheConfig.resetForTests();
+      await tester.tap(find.widgetWithText(FilterChip, 'Persoonlijk'));
+      await tester.pumpAndSettle();
       await tester.enterText(find.widgetWithText(AppTextField, 'Zoeken'), '');
       await tester.pump(const Duration(milliseconds: 400));
-      await tester.tap(find.widgetWithText(FilterChip, 'Alle'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(
+          DropdownButtonFormField<String?>, 'Categorie'));
+      await tester.pumpAndSettle();
+      await tester
+          .tap(find.widgetWithText(DropdownMenuItem<String?>, 'Alle'));
       await tester.pumpAndSettle();
       final last = catalogQueries.last;
       expect(last.queryParameters.containsKey('search'), isFalse);

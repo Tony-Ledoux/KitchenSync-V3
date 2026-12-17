@@ -37,8 +37,6 @@ import static org.assertj.core.api.Assertions.assertThat;
  * - {@code PATCH /recipes/{id}}: tri-state (null/""/leeg/0); globaal of
  *   andermans → 404 (anti-lek);
  * - {@code DELETE /recipes/{id}}: hard-delete; globaal/andermans → 404;
- * - {@code POST /recipes/{id}/fork}: globaal → kopie met nieuw id +
- *   originRecipeId; eigen recept → 404;
  * - {@code PUT /recipes/{id}/photos}: volledige galerij-vervanging,
  *   mainPhotoRef moet in de lijst staan;
  * - {@code GET /recipes/catalog}: globale catalogus (auth-only);
@@ -182,16 +180,16 @@ class RecipesIntegrationTest {
         // Hoofdletters + spatie → moet normaliseren naar de lowercase-slug.
         String body = """
                 {"name":"Kaasfondue","portions":2,
-                 "category":"Hoofdmaaltijd",
+                 "category":"Hoofdgerechten",
                  "ingredients":[{"customName":"Kaas","quantity":100,"unit":"gram"}],
                  "steps":["Ras de kaas."]}
                 """;
         JsonNode created = jsonNode(exchange("/recipes", HttpMethod.POST,
                 new HttpEntity<>(body, h)).getBody());
-        assertThat(created.get("category").asString()).isEqualTo("hoofdmaaltijd");
+        assertThat(created.get("category").asString()).isEqualTo("hoofdgerechten");
 
         JsonNode fetched = jsonNode(get("/recipes/" + created.get("id").asString(), auth(HOUSEHOLD)));
-        assertThat(fetched.get("category").asString()).isEqualTo("hoofdmaaltijd");
+        assertThat(fetched.get("category").asString()).isEqualTo("hoofdgerechten");
     }
 
     @Test
@@ -258,16 +256,16 @@ class RecipesIntegrationTest {
 
     @Test
     void listCategoryFilterReturnsOnlyThatCategory() {
-        createRecipeWithCategory(HOUSEHOLD, "Soep van de dag", "hoofdmaaltijd");
-        createRecipeWithCategory(HOUSEHOLD, "Kokosmelkshake", "drank");
+        createRecipeWithCategory(HOUSEHOLD, "Soep van de dag", "hoofdgerechten");
+        createRecipeWithCategory(HOUSEHOLD, "Kokosmelkshake", "dranken-smoothies");
         createRecipe(HOUSEHOLD, "Ongecategoriseerd");
 
-        JsonNode root = jsonNode(get("/recipes?category=drank", auth(HOUSEHOLD)));
+        JsonNode root = jsonNode(get("/recipes?category=dranken-smoothies", auth(HOUSEHOLD)));
         assertThat(root.get("totalElements").asLong()).isEqualTo(1);
         assertThat(root.get("content").get(0).get("name").asString()).isEqualTo("Kokosmelkshake");
 
         // Slug-match is case-insensitief (zelfde conventie als het schrijven).
-        JsonNode upper = jsonNode(get("/recipes?category=DRANK", auth(HOUSEHOLD)));
+        JsonNode upper = jsonNode(get("/recipes?category=DRANKEN-SMOOTHIES", auth(HOUSEHOLD)));
         assertThat(upper.get("totalElements").asLong()).isEqualTo(1);
     }
 
@@ -407,39 +405,6 @@ class RecipesIntegrationTest {
         assertThat(root.get("code").asString()).isEqualTo("RESOURCE_NOT_FOUND");
     }
 
-    // ── Fork ────────────────────────────────────────────────────────────
-
-    @Test
-    void forkGlobalRecipeCreatesHouseholdCopy() {
-        String globalId = seedGlobalRecipe("Broodje", "files/" + HOUSEHOLD + "/recipes/x/b.jpg");
-
-        String responseBody = exchange("/recipes/" + globalId + "/fork", HttpMethod.POST,
-                new HttpEntity<>(auth(HOUSEHOLD))).getBody();
-        JsonNode copy = jsonNode(responseBody);
-        assertThat(copy.get("id").asString()).isNotEqualTo(globalId);
-        assertThat(copy.get("global").asBoolean()).isFalse();
-        assertThat(copy.get("householdId").asString()).isEqualTo(HOUSEHOLD);
-        assertThat(copy.get("originRecipeId").asString()).isEqualTo(globalId);
-        assertThat(copy.get("name").asString()).isEqualTo("Broodje");
-        assertThat(copy.get("ingredients")).hasSize(1);
-        assertThat(copy.get("photoRefs")).hasSize(1);
-        assertThat(copy.get("mainPhotoRef").asString())
-                .isEqualTo("files/" + HOUSEHOLD + "/recipes/x/b.jpg");
-
-        // Bron blijft ongewijzigd (globaal, géén huishouden, géén origin-link).
-        JsonNode source = jsonNode(get("/recipes/" + globalId, auth(HOUSEHOLD)));
-        assertThat(source.get("householdId").isNull()).isTrue();
-        assertThat(source.hasNonNull("originRecipeId")).isFalse();
-    }
-
-    @Test
-    void forkOwnRecipeReturns404() {
-        String id = createRecipe(HOUSEHOLD, "Eigen");
-        JsonNode root = jsonNode(exchange("/recipes/" + id + "/fork", HttpMethod.POST,
-                new HttpEntity<>(auth(HOUSEHOLD))).getBody());
-        assertThat(root.get("code").asString()).isEqualTo("RESOURCE_NOT_FOUND");
-    }
-
     // ── Photos (PUT = volledige vervanging) ─────────────────────────────
 
     @Test
@@ -505,7 +470,7 @@ class RecipesIntegrationTest {
     be.kitchensync.recipe.service.RecipeSeed recipeSeed;
 
     @Test
-    void seedsFourGlobalRecipesReferencingCatalogProducts() {
+    void seedsTenGlobalRecipesReferencingCatalogProducts() {
         // setUp() wis de collectie; de seed draait hier handmatig (zelfde
         // effect als bij opstart van de app).
         recipeSeed.run(null);
@@ -546,7 +511,7 @@ class RecipesIntegrationTest {
         // Idempotent: een tweede run voegt niets toe.
         recipeSeed.run(null);
         JsonNode again = jsonNode(get("/recipes/catalog", auth(HOUSEHOLD)));
-        assertThat(again.get("totalElements").asLong()).isEqualTo(4);
+        assertThat(again.get("totalElements").asLong()).isEqualTo(10);
     }
 
     // ── Catalogus ───────────────────────────────────────────────────────
@@ -580,11 +545,11 @@ class RecipesIntegrationTest {
 
     @Test
     void catalogCategoryFilterReturnsOnlyThatCategory() {
-        seedGlobalRecipeWithCategory("Hoofdgerecht uit de seed", "hoofdmaaltijd");
-        seedGlobalRecipeWithCategory("Zomerse melkshake", "drank");
+        seedGlobalRecipeWithCategory("Hoofdgerecht uit de seed", "hoofdgerechten");
+        seedGlobalRecipeWithCategory("Zomerse melkshake", "dranken-smoothies");
         seedGlobalRecipe("Ongecategoriseerd globaal", null);
 
-        JsonNode root = jsonNode(get("/recipes/catalog?category=drank", auth(HOUSEHOLD)));
+        JsonNode root = jsonNode(get("/recipes/catalog?category=dranken-smoothies", auth(HOUSEHOLD)));
         assertThat(root.get("totalElements").asLong()).isEqualTo(1);
         assertThat(root.get("content").get(0).get("name").asString()).isEqualTo("Zomerse melkshake");
     }

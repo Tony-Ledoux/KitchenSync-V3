@@ -15,12 +15,12 @@ import 'recipe_card.dart';
 /// hoeveelheid + eenheid) en de bereidingsstappen.
 ///
 /// Ontstaat bij het tikken op een kaart van [RecipesPage] (zowel
-/// "Mijn recepten" als "Catalogus"). De acties blijven op de roepende
-/// pagina: een **globaal** recept → [onFork] (`POST /recipes/{id}/fork`,
-/// zelfde callback als de "Kopieer"-knop op [RecipeCard]); een
-/// **eigen** recept → [onEdit] (het bewerkingsformulier). Ingrediënt-
-/// labels komen uit [productNames] (best-effort; onoplosbare ids tonen
-/// de id zelf — zelfde conventie als [RecipeCard]).
+/// "Mijn recepten" als "Catalogus"). Een **eigen** recept → [onEdit]
+/// (het bewerkingsformulier); een **globaal** recept is puur
+/// alleen-lezen (sinds v0.1.31 is het forken van catalogus-recepten
+/// verwijderd). Ingrediënt-labels komen uit [productNames]
+/// (best-effort; onoplosbare ids tonen de id zelf — zelfde conventie
+/// als [RecipeCard]).
 class RecipeDetailSheet extends StatelessWidget {
   const RecipeDetailSheet({
     super.key,
@@ -29,8 +29,8 @@ class RecipeDetailSheet extends StatelessWidget {
     required this.productNames,
     this.allergens = const <String>[],
     this.allergenNames = const <String, String>{},
-    this.onFork,
     this.onEdit,
+    this.ratingSection,
   });
 
   final Recipe recipe;
@@ -50,11 +50,13 @@ class RecipeDetailSheet extends StatelessWidget {
   /// ontbrekende naam toont de slug zelf).
   final Map<String, String> allergenNames;
 
-  /// Geroepen op "Kopieer" (alleen globale recepten; `null` = géén actie).
-  final VoidCallback? onFork;
-
   /// Geroepen op "Bewerk" (alleen eigen recepten; `null` = géén actie).
   final VoidCallback? onEdit;
+
+  /// Optionele **Beoordelingen**-sectie (API.md §4, v0.1.31), gerenderd
+  /// onder de bereidingsstappen — bijv. een [RecipeRatingSection] uit
+  /// [RecipesPage]. `null` = geen sectie (bv. in tests).
+  final Widget? ratingSection;
 
   @override
   Widget build(BuildContext context) {
@@ -86,21 +88,6 @@ class RecipeDetailSheet extends StatelessWidget {
                             ?.copyWith(fontWeight: FontWeight.w700),
                       ),
                     ),
-                    if (r.originRecipeId != null)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.primaryContainer,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          'gekopieerd',
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: theme.colorScheme.onPrimaryContainer,
-                          ),
-                        ),
-                      ),
                   ],
                 ),
                 if (r.description != null && r.description!.isNotEmpty) ...[
@@ -196,29 +183,25 @@ class RecipeDetailSheet extends StatelessWidget {
                       ],
                     ),
                   ],
+                // Beoordelingen-sectie (API.md §4, v0.1.31), indien geleverd.
+                if (ratingSection != null) ...[
+                  const SizedBox(height: 20),
+                  ratingSection!,
+                ],
               ],
             ),
           ),
-          // Eigen recept → "Bewerk"; globaal recept → "Kopieer" (fork).
-          // Ze sluiten elkaar uit (een recept is of het eigen of globaal).
-          if (onFork != null || onEdit != null)
+          // Alleen eigen recepten hebben een actie: "Bewerk". Globale
+          // (catalogus) recepten zijn puur alleen-lezen sinds v0.1.31.
+          if (onEdit != null)
             SafeArea(
               top: false,
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                 child: FilledButton.icon(
-                  onPressed: onFork ?? onEdit,
-                  icon: Icon(
-                    onFork != null
-                        ? Icons.content_copy
-                        : Icons.edit_outlined,
-                    size: 18,
-                  ),
-                  label: Text(
-                    onFork != null
-                        ? 'Kopieer naar mijn recepten'
-                        : 'Bewerk recept',
-                  ),
+                  onPressed: onEdit,
+                  icon: const Icon(Icons.edit_outlined, size: 18),
+                  label: const Text('Bewerk recept'),
                 ),
               ),
             ),

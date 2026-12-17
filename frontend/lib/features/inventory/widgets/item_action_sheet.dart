@@ -9,6 +9,7 @@ import 'package:frontend/core/widgets/app_text_field.dart';
 import 'package:frontend/features/inventory/models/inventory_item.dart';
 import 'package:frontend/features/inventory/services/inventory_service.dart';
 import 'package:frontend/features/inventory/widgets/location_picker_sheet.dart';
+import 'package:frontend/features/inventory/widgets/refreeze_guard.dart';
 import 'package:frontend/features/settings/models/storage_location.dart';
 
 /// Actie-sheet voor één voorraaditem (API.md §6, v0.1.29), in **vier tabs**
@@ -130,7 +131,9 @@ class _ItemActionSheetState extends State<ItemActionSheet> {
 
   /// Wijziging met de **refreeze-guard** (v0.1.29): eerste poging; bij
   /// `REFREEZE_CONFIRMATION_REQUIRED` → bevestigingsdialoog → retry met
-  /// `confirmRefreeze: true`. [call] krijgt `false`/`true` mee.
+  /// `confirmRefreeze: true` (de dialoog komt uit [attemptWithRefreeze],
+  /// dezelfde helper als de quick-actions). [call] krijgt
+  /// `false`/`true` mee.
   Future<void> _mutateWithRefreeze(
     Future Function(bool confirmRefreeze) call, {
     required String successMessage,
@@ -138,26 +141,8 @@ class _ItemActionSheetState extends State<ItemActionSheet> {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      try {
-        await call(false);
-      } on ApiException catch (e) {
-        if (!InventoryService.isRefreezeRequired(e)) rethrow;
-        if (!mounted) rethrow;
-        final ok = await AppConfirmDialog.show(
-          context,
-          title: 'Ontdooide product invriezen?',
-          message:
-              'Dit item is ontdooide. Herinvriezen wordt uit '
-              'voedselveiligheidsoogpunt niet aangeraden — '
-              'kwaliteit en bacteriegroei. Wil je het toch in de '
-              'diepvriezer zetten?',
-          confirmLabel: 'Toch invriezen',
-          cancelLabel: 'Annuleren',
-          danger: true,
-        );
-        if (!ok) return;
-        await call(true);
-      }
+      final done = await attemptWithRefreeze(context, call);
+      if (!done) return; // herinvriezing geannuleerd — sheet blijft open
       if (!mounted) return;
       AppSnackbar.showSuccess(context, successMessage);
       widget.onChanged();

@@ -18,8 +18,10 @@ import 'package:frontend/features/inventory/models/inventory_item.dart';
 import 'package:frontend/features/inventory/pages/inventory_page.dart';
 import 'package:frontend/features/inventory/services/inventory_service.dart';
 import 'package:frontend/features/inventory/widgets/add_item_sheet.dart';
+import 'package:frontend/features/inventory/widgets/consume_sheet.dart';
 import 'package:frontend/features/inventory/widgets/item_action_sheet.dart';
 import 'package:frontend/features/inventory/widgets/location_picker_sheet.dart';
+import 'package:frontend/features/inventory/widgets/split_sheet.dart';
 
 /// Tests voor de Inventaris-feature (API.md §6 stock-service, v0.1.29):
 ///
@@ -830,8 +832,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(ItemActionSheet), findsOneWidget);
 
-      // Tab-layout: eerst de "Verplaatsen"-tab kiezen.
-      await tester.tap(find.text('Verplaatsen'));
+      // Tab-layout: eerst de "Verplaatsen"-tab kiezen (gescoped op de
+      // tab-balk — de quick-action-knop op de kaart heet ook zo).
+      // NB: `byType` vergelijkt runtimeType → de generics moeten kloppen.
+      await tester.tap(find.descendant(
+        of: find.byType(SegmentedButton<int>),
+        matching: find.text('Verplaatsen'),
+      ));
       await tester.pumpAndSettle();
       // readOnly-AppTextField: de tap op de label-tekst landt op het
       // Editable van het veld zelf (daardoor de warnIfMissed-aanduiding);
@@ -896,8 +903,13 @@ void main() {
 
       await tester.tap(find.text('Kip'));
       await tester.pumpAndSettle();
-      // Tab-layout: eerst de "Verplaatsen"-tab kiezen.
-      await tester.tap(find.text('Verplaatsen'));
+      // Tab-layout: eerst de "Verplaatsen"-tab kiezen (gescoped op de
+      // tab-balk — de quick-action-knop op de kaart heet ook zo).
+      // NB: `byType` vergelijkt runtimeType → de generics moeten kloppen.
+      await tester.tap(find.descendant(
+        of: find.byType(SegmentedButton<int>),
+        matching: find.text('Verplaatsen'),
+      ));
       await tester.pumpAndSettle();
       // readOnly-AppTextField: de tap op de label-tekst landt op het
       // Editable van het veld zelf (daardoor de warnIfMissed-aanduiding);
@@ -953,8 +965,12 @@ void main() {
       expect(find.byType(ItemActionSheet), findsOneWidget);
 
       // De ontdooide-switch staat in de "Verplaatsen"-tab (tab-layout):
-      // eerst tab kiezen.
-      await tester.tap(find.text('Verplaatsen'));
+      // eerst tab kiezen (gescoped op de tab-balk — de quick-action-knop
+      // op de kaart heet ook zo). `byType` = runtimeType → generics meenemen.
+      await tester.tap(find.descendant(
+        of: find.byType(SegmentedButton<int>),
+        matching: find.text('Verplaatsen'),
+      ));
       await tester.pumpAndSettle();
 
       // De ontdooide-switch toeren (was uit → nu aan). De nearest
@@ -1094,6 +1110,282 @@ void main() {
       // De optionele receptlink-rij is er.
       expect(_field('Recept (optioneel)'), findsOneWidget);
       expect(find.text('Geen recept gekoppeld.'), findsOneWidget);
+    });
+
+    // ── Quick-actions (v0.1.30) ─────────────────────────────────────────
+
+    testWidgets('quick-acties: Verbruiken/Verplaatsen/Splitsen op de kaart',
+        (tester) async {
+      final auth = _auth(MockClient((request) async {
+        if (request.url.path == '/stock/inventory') {
+          return _json(200, [_item(id: 'i1', customName: 'Melk')]);
+        }
+        if (request.url.path == '/stock/locations') {
+          return _json(200, [_location('loc-k', 'IJSKAST', 'Koelkast')]);
+        }
+        return _json(404, {});
+      }));
+      await tester.pumpWidget(_app(InventoryPage(auth: auth)));
+      await tester.pumpAndSettle();
+
+      // De drie quick-actieknoppen op de item-kaart.
+      expect(find.widgetWithText(TextButton, 'Verbruiken'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, 'Verplaatsen'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, 'Splitsen'), findsOneWidget);
+    });
+
+    testWidgets('quick Verbruiken → alles → bevestig → 204 → verdwenen',
+        (tester) async {
+      var consumed = false;
+      final auth = _auth(MockClient((request) async {
+        if (request.url.path == '/stock/inventory') {
+          return _json(200, consumed
+              ? <dynamic>[]
+              : [_item(id: 'i1', customName: 'Melk')]);
+        }
+        if (request.url.path == '/stock/locations') {
+          return _json(200, [_location('loc-k', 'IJSKAST', 'Koelkast')]);
+        }
+        if (request.method == 'POST' &&
+            request.url.path == '/stock/inventory/i1/consume') {
+          expect(request.bodyBytes, isEmpty,
+              reason: 'volledig verbruiken stuurt géén body');
+          consumed = true;
+          return http.Response('', 204);
+        }
+        return _json(404, {});
+      }));
+      await tester.pumpWidget(_app(InventoryPage(auth: auth)));
+      await tester.pumpAndSettle();
+
+      // Quick-actie "Verbruiken" → de modal.
+      await tester.tap(find.text('Verbruiken'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ConsumeSheet), findsOneWidget);
+      // De modal toont "alles" én het invulveld voor de overgebleven
+      // hoeveelheid.
+      expect(find.widgetWithText(FilledButton, 'Alles gebruiken'),
+          findsOneWidget);
+      expect(_field('Wat is er dan over? (van 1 kg)'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Alles gebruiken'));
+      await tester.pumpAndSettle();
+      expect(find.text('Alles gebruiken?'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Gebruiken'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('"Melk" volledig gebruikt.'), findsOneWidget);
+      expect(find.byType(ConsumeSheet), findsNothing);
+      // changed-signaal → de lijst toont het lege state.
+      expect(find.text('Nog geen voorraad.'), findsOneWidget);
+    });
+
+    testWidgets(
+        'quick Verbruiken → deels: "wat is er over?" → body quantityText',
+        (tester) async {
+      Map<String, dynamic>? body;
+      final auth = _auth(MockClient((request) async {
+        if (request.method == 'POST' &&
+            request.url.path == '/stock/inventory/i1/consume') {
+          body = _bodyOf(request);
+          return _json(
+              200, _item(id: 'i1', customName: 'Melk', quantityText: '750 g'));
+        }
+        if (request.url.path == '/stock/inventory') {
+          return _json(200, [_item(id: 'i1', customName: 'Melk')]);
+        }
+        if (request.url.path == '/stock/locations') {
+          return _json(200, [_location('loc-k', 'IJSKAST', 'Koelkast')]);
+        }
+        return _json(404, {});
+      }));
+      await tester.pumpWidget(_app(InventoryPage(auth: auth)));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Verbruiken'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(_field('Wat is er dan over? (van 1 kg)'), '750 g');
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Deels gebruiken'));
+      await tester.pumpAndSettle();
+
+      expect(body, {'quantityText': '750 g'},
+          reason: 'het veld = de overgebleven hoeveelheid');
+      expect(find.text('Deels gebruikt — over: 750 g.'), findsOneWidget);
+      expect(find.byType(ConsumeSheet), findsNothing);
+    });
+
+    testWidgets('quick Verplaatsen → picker → PATCH locationId',
+        (tester) async {
+      Map<String, dynamic>? body;
+      final auth = _auth(MockClient((request) async {
+        if (request.method == 'PATCH' &&
+            request.url.path == '/stock/inventory/i1') {
+          body = _bodyOf(request);
+          return _json(200,
+              _item(id: 'i1', customName: 'Kip', locationId: 'loc-v'));
+        }
+        if (request.url.path == '/stock/inventory') {
+          return _json(200, [_item(id: 'i1', customName: 'Kip')]);
+        }
+        if (request.url.path == '/stock/locations') {
+          return _json(200, [
+            _location('loc-k', 'IJSKAST', 'Koelkast'),
+            _location('loc-v', 'DIEPVRIEZER', 'Vriezer'),
+          ]);
+        }
+        return _json(404, {});
+      }));
+      await tester.pumpWidget(_app(InventoryPage(auth: auth)));
+      await tester.pumpAndSettle();
+
+      // Quick-actie "Verplaatsen" → directe locatie-picker (geen
+      // tussen-sheet).
+      await tester.tap(find.widgetWithText(TextButton, 'Verplaatsen'));
+      await tester.pumpAndSettle();
+      expect(find.byType(LocationPickerSheet), findsOneWidget);
+
+      // De Vriezer-rij kiezen (gescoped — de pagina toont ook secties).
+      await tester.tap(find.descendant(
+        of: find.byType(LocationPickerSheet),
+        matching: find.text('Vriezer'),
+      ));
+      await tester.pumpAndSettle();
+
+      expect(body, {'locationId': 'loc-v'});
+      expect(find.text('Verplaatst naar Vriezer.'), findsOneWidget);
+    });
+
+    testWidgets(
+        'quick Verplaatsen: refreeze-guard 409 → "Toch invriezen" → retry',
+        (tester) async {
+      final patches = <Map<String, dynamic>?>[];
+      final auth = _auth(MockClient((request) async {
+        if (request.method == 'PATCH' &&
+            request.url.path == '/stock/inventory/i1') {
+          final body = _bodyOf(request);
+          patches.add(body);
+          if (body?['confirmRefreeze'] != true) {
+            return _json(409, {
+              'code': 'REFREEZE_CONFIRMATION_REQUIRED',
+              'message':
+                  'Dit item is ontdooide — herinvriezen niet aangeraden.',
+            });
+          }
+          return _json(200, _item(id: 'i1', locationId: 'loc-v'));
+        }
+        if (request.url.path == '/stock/inventory') {
+          return _json(200, [_item(id: 'i1', customName: 'Kip', thawed: true)]);
+        }
+        if (request.url.path == '/stock/locations') {
+          return _json(200, [
+            _location('loc-k', 'IJSKAST', 'Koelkast'),
+            _location('loc-v', 'DIEPVRIEZER', 'Vriezer'),
+          ]);
+        }
+        return _json(404, {});
+      }));
+      await tester.pumpWidget(_app(InventoryPage(auth: auth)));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.widgetWithText(TextButton, 'Verplaatsen'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.descendant(
+        of: find.byType(LocationPickerSheet),
+        matching: find.text('Vriezer'),
+      ));
+      await tester.pumpAndSettle();
+
+      // De 409 is afgevangen → bevestigingsdialoog.
+      expect(find.text('Ontdooide product invriezen?'), findsOneWidget);
+
+      await tester.tap(find.text('Toch invriezen'));
+      await tester.pumpAndSettle();
+
+      expect(patches, hasLength(2));
+      expect(patches[0]?['confirmRefreeze'], isNot(isTrue),
+          reason: 'eerste poging zonder bevestiging');
+      expect(patches[1]?['confirmRefreeze'], isTrue,
+          reason: 'retry met de expliciete bevestiging');
+      expect(find.text('Verplaatst naar Vriezer.'), findsOneWidget);
+    });
+
+    testWidgets('quick Splitsen → beide hoeveelheden → POST split',
+        (tester) async {
+      Map<String, dynamic>? body;
+      final auth = _auth(MockClient((request) async {
+        if (request.method == 'POST' &&
+            request.url.path == '/stock/inventory/i1/split') {
+          body = _bodyOf(request);
+          return _json(
+              201, _item(id: 'nieuw', customName: 'Kip', quantityText: '250 g'));
+        }
+        if (request.url.path == '/stock/inventory') {
+          return _json(200, [_item(id: 'i1', customName: 'Kip')]);
+        }
+        if (request.url.path == '/stock/locations') {
+          return _json(200, [_location('loc-k', 'IJSKAST', 'Koelkast')]);
+        }
+        return _json(404, {});
+      }));
+      await tester.pumpWidget(_app(InventoryPage(auth: auth)));
+      await tester.pumpAndSettle();
+
+      // Quick-actie "Splitsen" → de splits-form.
+      await tester.tap(find.widgetWithText(TextButton, 'Splitsen'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SplitSheet), findsOneWidget);
+
+      // Beide velden verplicht.
+      await tester.enterText(_field('Hoeveelheid nieuw item'), '250 g');
+      await tester.enterText(
+          _field('Hoeveelheid origineel (overblijft)'), '750 g');
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Splitsen'));
+      await tester.pumpAndSettle();
+
+      // Default-doel = Inname → géén locationId in de body.
+      expect(body, {
+        'originalQuantityText': '750 g',
+        'splitQuantityText': '250 g',
+      });
+      expect(find.text('Gesplitst — nieuw item van 250 g in Inname.'),
+          findsOneWidget);
+      expect(find.byType(SplitSheet), findsNothing);
+    });
+
+    testWidgets('quick Splitsen: lege velden → warning, géén call',
+        (tester) async {
+      var splitCalled = false;
+      final auth = _auth(MockClient((request) async {
+        if (request.method == 'POST' &&
+            request.url.path == '/stock/inventory/i1/split') {
+          splitCalled = true;
+          return _json(201, _item(id: 'nieuw'));
+        }
+        if (request.url.path == '/stock/inventory') {
+          return _json(200, [_item(id: 'i1', customName: 'Kip')]);
+        }
+        if (request.url.path == '/stock/locations') {
+          return _json(200, [_location('loc-k', 'IJSKAST', 'Koelkast')]);
+        }
+        return _json(404, {});
+      }));
+      await tester.pumpWidget(_app(InventoryPage(auth: auth)));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.widgetWithText(TextButton, 'Splitsen'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Splitsen'));
+      await tester.pumpAndSettle();
+
+      expect(splitCalled, isFalse, reason: 'validatie vóór de call');
+      expect(
+          find.textContaining('Vul beide hoeveelheden in'), findsOneWidget);
+      expect(find.byType(SplitSheet), findsOneWidget,
+          reason: 'de form blijft open bij een ongeldige invoer');
     });
   });
 }

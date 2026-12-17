@@ -3,10 +3,11 @@ import 'package:frontend/core/data/cache_config.dart';
 import 'package:frontend/core/data/ttl_cache.dart';
 
 import '../models/recipe.dart';
+import '../models/recipe_rating.dart';
 
 /// Recepten (API.md §4): huishoud-recepten (CRUD) + de globale
-/// receptencatalogus (alleen-lezen, met forken) + de foto-galerij
-/// (refs naar de file-service, scope `recipes`).
+/// receptencatalogus (alleen-lezen; sinds v0.1.31 géén fork meer) + de
+/// foto-galerij (refs naar de file-service, scope `recipes`).
 ///
 /// De tenant-context (`householdId`) komt uitsluitend uit de
 /// gateway-headers (AGENTS.md) — geen enkele body hieronder bevat die.
@@ -14,8 +15,7 @@ import '../models/recipe.dart';
 /// **Schrijf-pad voor de galerij** is uitsluitend [updatePhotos]
 /// (`PUT /recipes/{id}/photos` = volledige vervanging); de foto's zelf
 /// worden vóóraf geüpload via de file-service (API.md §7,
-/// scope `recipes`). `originRecipeId` ontbreekt in de create/update-body —
-/// die staat alleen op een recept dat [fork] heeft gekopieerd.
+/// scope `recipes`).
 class RecipeService {
   RecipeService(this._api);
 
@@ -24,7 +24,7 @@ class RecipeService {
   /// Beide receptenlijsten (eigen + catalogus) in één **TTL-cache**
   /// (standaard 3 min, instelbaar; [CacheConfig]) — de gateway is
   /// rate-limited en de tab-pagina's haalden anders bij elke wissel
-  /// opnieuw op. Elke eigen CRUD/fork invalideert de cache direct
+  /// opnieuw op. Elke eigen CRUD-instructie invalideert de cache direct
   /// ([invalidateRecipes]); logout/huishoudenswissel leegt hem via
   /// `SessionState`.
   static final TtlCache<List<Recipe>> _listCache = _registerCache(
@@ -37,8 +37,8 @@ class RecipeService {
   }
 
   /// Na een eigen recept-wijziging: eigen lijst én catalogus verversen
-  /// (een fork telt voor "mijn recepten"; de catalogus tonen we liever
-  /// vers). De cache dekt beide queries, één `clear()` volstaat.
+  /// (de catalogus tonen we liever vers). De cache dekt beide queries,
+  /// één `clear()` volstaat.
   static void invalidateRecipes() => _listCache.clear();
 
   /// `GET /recipes?search=&category=&sort=` — alle eigen huishoud-recepten
@@ -175,17 +175,6 @@ class RecipeService {
     invalidateRecipes(); // het recept verdwijnt uit "mijn recepten"
   }
 
-  /// `POST /recipes/{id}/fork` — een <b>globaal</b> recept kopiëren naar
-  /// het eigen huishouden (nieuw id, `originRecipeId` = bron). Niet-
-  /// globaal of niet-bestaand → `404` (anti-lek).
-  Future<Recipe> fork(String id) async {
-    final json = await _api.call('POST', '/recipes/$id/fork')
-        as Map<String, dynamic>?;
-    final recipe = Recipe.fromJson(json ?? const {});
-    invalidateRecipes(); // de kopie verschijnt in "mijn recepten"
-    return recipe;
-  }
-
   /// `PUT /recipes/{id}/photos` — **volledige** vervanging van de
   /// galerij. [mainPhotoRef] moet één van [photoRefs] zijn (server-check,
   /// `400 VALIDATION_ERROR`); `null` = géén hoofd-foto.
@@ -205,6 +194,60 @@ class RecipeService {
     final recipe = Recipe.fromJson(json ?? const {});
     invalidateRecipes(); // de foto-galerij van het recept is vervangen
     return recipe;
+  }
+
+  // ── Ratings (API.md §4, v0.1.31) ─────────────────────────────────────
+  // Huishoudens-ratings op recepten (eigen én catalogus). De tenant-context
+  // komt uitsluitend uit de gateway-headers; [forProfileId] in de body is
+  // alleen het profiel (kindprofiel-id) vóór wie gerateerd wordt.
+
+  /// `POST /recipes/{id}/ratings` — rating zetten of bijwerken (upsert per
+  /// huishouden + recept + profiel). [value] = 1..5 sterren; [comment]
+  /// optioneel (leeg/`null` = geen opmerking); [forProfileId] = kindprofiel-id
+  /// (ouder rateert vóór het kind) of `null` = vóór de aanroeper zelf.
+  Future<RecipeRating> rateRecipe(
+    String recipeId, {
+    required int value,
+    String? comment,
+    String? forProfileId,
+  }) async {
+    final trimmed = comment?.trim();
+    final json = await _api.call('POST', '/recipes/$recipeId/ratings', body: {
+      'value': value,
+      'comment': (trimmed == null || trimmed.isEmpty) ? null : trimmed,
+      'forProfileId': forProfileId,
+    }) as Map<String, dynamic>?;
+    return RecipeRating.fromJson(json ?? const {});
+  }
+
+  /// `GET /recipes/{id}/ratings` — alle ratings van dit recept in het
+  /// huishouden (één per profiel: jezelf + de kinderen).
+  Future<List<RecipeRating>> recipeRatings(String recipeId) async {
+    final json = await _api.call('GET', '/recipes/$recipeId/ratings');
+    final list = json is List<dynamic> ? json : const <dynamic>[];
+    return list
+        .whereType<Map<String, dynamic>>()
+        .map(RecipeRating.fromJson)
+        .toList();
+  }
+
+  /// `GET /recipes/{id}/ratings/average` — gemiddelde (1 decimaal) + aantal
+  /// ratings in het huishouden; `average == 0` = nog niemand heeft gerateerd.
+  Future<RatingAverage> recipeRatingAverage(String recipeId) async {
+    final json = await _api.call('GET', '/recipes/$recipeId/ratings/average')
+        as Map<String, dynamic>?;
+    return RatingAverage.fromJson(json ?? const {});
+  }
+
+  /// `DELETE /recipes/{id}/ratings` (204) — de rating van [profileId]
+  /// (kindprofiel-id = namens dat kind, anders de eigen) wissen;
+  /// niet-bestaand → `404`.
+  Future<void> deleteRecipeRating(String recipeId,
+      {required String profileId}) async {
+    await _api.call(
+      'DELETE',
+      '/recipes/$recipeId/ratings?profileId=${Uri.encodeQueryComponent(profileId)}',
+    );
   }
 
   List<Map<String, dynamic>> _ingredientBodies(List<RecipeIngredient> items) =>

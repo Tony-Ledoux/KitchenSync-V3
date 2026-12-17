@@ -50,6 +50,11 @@ import java.util.UUID;
  *   <li><b>Geopend / in opslag</b> — {@code openedAt} (user-actie) en
  *       {@code placedAt} (automatisch bij elke locatie-wissel) worden
  *       meegeleverd in het item.</li>
+ *   <li><b>Geopend bij splitsen (v0.1.30)</b> — {@code split} (deels
+ *       verplaatsen) is per definitie aangebroken: het originele item
+ *       krijgt {@code openedAt = vandaag} als het nog níét geopend was
+ *       (de eerste openingsdatum blijft staan); het nieuwe stuk erfde die
+ *       status.</li>
  * </ul>
  */
 @Service
@@ -176,12 +181,23 @@ public class InventoryService {
         return ItemDto.from(inventory.save(item));
     }
 
+    /**
+     * PATCH (API.md §6): alleen de meegegeven velden.
+     *
+     * <p>Geopend (v0.1.30): <b>deels verplaatsen</b> is per definitie
+     * aangebroken — een locatie-wissel (<i>ook</i> terug naar de Inname)
+     * mét een nieuwe {@code quantityText} betekent dat een deel weg is
+     * genomen: het item krijgt {@code openedAt = vandaag} als het nog níét
+     * geopend was (de eerste openingsdatum blijft staan). Een volledige
+     * verplaatsing (zonder hoeveelheid) raakt de status níét aan.
+     */
     public ItemDto patch(String householdId, String id, PatchItemRequest req) {
         InventoryItem item = find(householdId, id);
 
         StorageLocation current = currentLocation(householdId, item.getLocationId());
         boolean currentlyFreezer = current != null && current.getType() == LocationType.DIEPVRIEZER;
 
+        boolean locationChanged = false;
         if (Boolean.TRUE.equals(req.staged())) {
             // Terug naar de Inname = het item verlaat (mogelijk) de vriezer.
             if (currentlyFreezer) {
@@ -189,6 +205,7 @@ public class InventoryService {
             }
             item.setLocationId(null);
             item.setPlacedAt(Instant.now());
+            locationChanged = true;
         } else if (req.locationId() != null && !req.locationId().isBlank()
                 && !req.locationId().equals(item.getLocationId())) {
             StorageLocation target = requireLocationInTenant(householdId, req.locationId());
@@ -198,6 +215,7 @@ public class InventoryService {
             requireRefreezeAllowed(target, item.isThawed(), req.confirmRefreeze());
             item.setLocationId(req.locationId());
             item.setPlacedAt(Instant.now());
+            locationChanged = true;
         }
         if (req.thawed() != null) {
             // User-override wint van de automatische regel.
@@ -205,6 +223,14 @@ public class InventoryService {
         }
         if (req.openedAt() != null) {
             item.setOpenedAt(req.openedAt());
+        }
+        // Geopend (v0.1.30): locatie-wissel + nieuwe hoeveelheid = deels
+        // verplaatst = aangebroken. De eerste openingsdatum blijft staan.
+        if (locationChanged && req.openedAt() == null
+                && req.quantityText() != null && !req.quantityText().isBlank()) {
+            if (item.getOpenedAt() == null) {
+                item.setOpenedAt(LocalDate.now());
+            }
         }
         if (req.quantityText() != null && !req.quantityText().isBlank()) {
             item.setQuantityText(req.quantityText().trim());
@@ -232,6 +258,12 @@ public class InventoryService {
      * al was, óf het stuk uit een vriezer gehaald is en níét terug in een
      * vriezer gaat. De refreeze-regel geldt ook voor de plaatsing van het
      * nieuwe item.
+     *
+     * <p>Geopend (v0.1.30): splitsen (deels verplaatsen) is per definitie
+     * <b>aangebroken</b> — het originele item krijgt {@code openedAt =
+     * vandaag} als het nog níét geopend was; de eerste openingsdatum blijft
+     * staan. Het nieuwe stuk is hetzelfde product en erfde die
+     * geopend-status (zelfde datum).
      */
     public ItemDto split(String householdId, String id, SplitRequest req) {
         InventoryItem item = find(householdId, id);
@@ -256,6 +288,13 @@ public class InventoryService {
         boolean newThawed = item.isThawed() || (currentlyFreezer && !targetIsFreezer);
         if (target != null) {
             requireRefreezeAllowed(target, newThawed, req.confirmRefreeze());
+        }
+
+        // Geopend (v0.1.30): splitsen = aangebroken. De eerste
+        // openingsdatum blijft staan; het stuk (hetzelfde product) erfde
+        // die status via de kopie hieronder.
+        if (item.getOpenedAt() == null) {
+            item.setOpenedAt(LocalDate.now());
         }
 
         InventoryItem piece = new InventoryItem(

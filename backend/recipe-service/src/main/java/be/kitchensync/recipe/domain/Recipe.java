@@ -12,8 +12,8 @@ import java.util.List;
  * <p>Beide eigenaarschappen in één collectie (zelfde patroon als {@link Product}):
  * <ul>
  *   <li>{@code householdId == null} → <b>globaal</b>: alleen-lezen voor de app
- *       (PATCH/DELETE → 404); te <b>forken</b> naar een huishouden
- *       ({@code POST /recipes/{id}/fork} → nieuw id, {@code originRecipeId} = bron).</li>
+ *       (PATCH/DELETE → 404); géén fork-mogelijkheid (v0.1.31: fork-actie
+ *       verwijderd — globale recepten blijven alleen-lezen te bekijken).</li>
  *   <li>{@code householdId != null} → <b>huishoud-eigen</b>: door dat huishouden
  *       edit/deletable; verwijderen is <b>hard</b> — foto's blijven in de
  *       file-storage staan tot GC (contract §4: "foto's blijven in storage tot GC").</li>
@@ -71,9 +71,6 @@ public class Recipe {
 
     /** Kook-/bak-tijd in minuten (optioneel). */
     private Integer cookMinutes;
-
-    /** Herkomstlink bij fork van een globaal recept (id van de bron). */
-    private String originRecipeId;
 
     private Instant createdAt;
     private Instant updatedAt;
@@ -265,14 +262,6 @@ public class Recipe {
 
     public void setCookMinutes(Integer cookMinutes) {
         this.cookMinutes = cookMinutes;
-    }
-
-    public String getOriginRecipeId() {
-        return originRecipeId;
-    }
-
-    public void setOriginRecipeId(String originRecipeId) {
-        this.originRecipeId = originRecipeId;
     }
 
     public Instant getCreatedAt() {

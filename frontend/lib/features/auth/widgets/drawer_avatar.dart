@@ -18,7 +18,10 @@ String greetingFor(DateTime time) {
 
 /// Avatar-slot voor de hamburgermenu ([AppShell.drawerAvatar]): de foto of
 /// initialen van de ingelogde user, met daaronder de groet + voornaam
-/// (bv. "Goedenavond, Tony"), gecentreerd boven de eerste scheidingslijn.
+/// (bv. "Goedenavond, Tony") en, als de sessie een huishouden heeft
+/// ([SessionState.currentHousehold] ≠ null — dus géén setup-fase met
+/// 0 of 2+ huishoudens), de huishoudensnaam, gecentreerd boven de
+/// eerste scheidingslijn.
 ///
 /// `null` als er géén sessie is (anonieme schermen: login, reset, …) —
 /// dan toont [AppShell] geen avatar en geen scheidingslijn.
@@ -31,6 +34,7 @@ Widget? drawerAvatarFor(AuthService auth) {
   if (user == null) return null;
   final files = FileService(auth.api);
   final firstName = user.displayName.trim().split(RegExp(r'\s+')).first;
+  final household = auth.session.currentHousehold;
   return Center(
     child: Padding(
       padding: const EdgeInsets.only(top: 4, bottom: 12),
@@ -52,6 +56,17 @@ Widget? drawerAvatarFor(AuthService auth) {
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
           ),
+          // Huishoudensnaam onder de groet (alleen met een
+          // huishoudens-sessie; setup-fase toont géén naam).
+          if (household != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              household.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 13),
+            ),
+          ],
         ],
       ),
     ),

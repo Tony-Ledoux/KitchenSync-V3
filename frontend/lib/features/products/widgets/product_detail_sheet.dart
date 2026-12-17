@@ -17,7 +17,8 @@ import 'package:frontend/features/settings/widgets/allergen_icon.dart';
 /// eigen product heeft daaronder een [onEdit]-knop (het bewerkings-
 /// formulier); een globaal product is volledig alleen-lezen
 /// (PATCH/DELETE op globale producten → `404`, API.md §4) — zelfde
-/// conventie als [RecipeDetailSheet] (eigen → "Bewerk", globaal → "Kopieer").
+/// conventie als [RecipeDetailSheet] (eigen → "Bewerk", globaal →
+/// alleen-lezen).
 class ProductDetailSheet extends StatelessWidget {
   const ProductDetailSheet({
     super.key,

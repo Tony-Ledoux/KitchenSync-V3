@@ -11,8 +11,8 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Unit-tests op de canonieke seed-data (API.md §4): 32 producten,
- * 10 categorieën, allergenen = geldige EU-14-slugs, storage-keys =
+ * Unit-tests op de canonieke seed-data (API.md §4): 40 producten,
+ * 8 categorieën, allergenen = geldige EU-14-slugs, storage-keys =
  * geldige LocationType's, deterministische ids.
  */
 class ProductCatalogTest {
@@ -23,12 +23,12 @@ class ProductCatalogTest {
 
     @Test
     void productsTotal32() {
-        assertThat(ProductCatalog.PRODUCTS).hasSize(32);
+        assertThat(ProductCatalog.PRODUCTS).hasSize(40);
     }
 
     @Test
     void categoriesTotal10() {
-        assertThat(ProductCatalog.CATEGORIES).hasSize(10);
+        assertThat(ProductCatalog.CATEGORIES).hasSize(8);
     }
 
     @Test

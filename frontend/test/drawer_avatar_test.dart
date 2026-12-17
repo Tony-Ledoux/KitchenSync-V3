@@ -79,7 +79,7 @@ void main() {
   group('drawerAvatarFor() — avatar-rij in het menu', () {
     setUp(() => ApiConfig.resetForTests());
 
-    testWidgets('ingelogd: avatar + "Groet, Tony" boven de eerste scheidingslijn',
+    testWidgets('ingelogd: avatar + "Groet, Tony" + huishoudensnaam',
         (tester) async {
       final auth = _auth(MockClient((_) async => _json(404, {})));
       await tester.pumpWidget(
@@ -104,6 +104,55 @@ void main() {
       final text = tester.widget<Text>(greeting).data!;
       expect(text,
           matches(RegExp(r'^(Goedemorgen|Goedemiddag|Goedenavond|Goedenacht), Tony$')));
+
+      // Huishoudensnaam van de current-sessie onder de groet.
+      expect(find.text('Testhuis'), findsOneWidget);
+    });
+
+    testWidgets('setup-fase (geen currentHousehold): géén huishoudensnaam',
+        (tester) async {
+      final auth = _auth(MockClient((_) async => _json(404, {})));
+      auth.session.apply(LoginResult(
+        user: const User(
+          id: 'u1',
+          email: 'tonyl@voorbeeld.be',
+          name: 'Tony Lievens',
+        ),
+        // Twee huishoudens, géén current → setup-fase (huishouden kiezen).
+        households: const [
+          Household(
+            id: 'h1',
+            name: 'Testhuis',
+            role: HouseholdRole.owner,
+            isCurrent: false,
+          ),
+          Household(
+            id: 'h2',
+            name: 'Andershuis',
+            role: HouseholdRole.member,
+            isCurrent: false,
+          ),
+        ],
+      ));
+      await tester.pumpWidget(
+        MaterialApp(
+          debugShowCheckedModeBanner: false,
+          home: AppShell(
+            pageTitle: 'Testpagina',
+            drawerAvatar: drawerAvatarFor(auth),
+            onSettings: () {},
+            body: const SizedBox.expand(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await openMenu(tester);
+
+      // Groet staat wél, huishoudensnaam niet.
+      expect(find.textContaining('Tony'), findsOneWidget);
+      expect(find.text('Testhuis'), findsNothing);
+      expect(find.text('Andershuis'), findsNothing);
     });
 
     testWidgets('anoniem (geen sessie): geen avatar-rij', (tester) async {

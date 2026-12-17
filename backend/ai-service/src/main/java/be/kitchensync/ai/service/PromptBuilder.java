@@ -30,7 +30,7 @@ final class PromptBuilder {
                 {
                   "name": "naam van het recept",
                   "description": "korte omschrijving (max 2 zinnen)",
-                  "category": "hoofdmaaltijd | snack | dessert | drank | andere",
+                  "category": "ontbijt-brunch | lunch-broodjes | voorgerechten-hapjes | soepen-salades | hoofdgerechten | bijgerechten-sauzen | desserts-gebak | dranken-smoothies",
                   "portions": 4,
                   "prepMinutes": 20,
                   "cookMinutes": 30,
@@ -66,7 +66,7 @@ final class PromptBuilder {
                 geen enkel ingrediënt mag een van die allergenen bevatten.
                 6. Kies een recept dat NIET overlapt met de bestaande recepten, maar \
                 gebruik wel de beschikbare producten waar dat kan.
-                7. category: kies de best passende van de vijf; portions: respecteer \
+                7. category: kies de best passende van de acht; portions: respecteer \
                 de gevraagde porties (standaard 2); tijden in hele minuten.
                 """;
     }

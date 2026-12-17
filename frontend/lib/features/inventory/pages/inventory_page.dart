@@ -7,12 +7,17 @@ import 'package:frontend/core/widgets/app_card.dart';
 import 'package:frontend/core/widgets/app_empty_state.dart';
 import 'package:frontend/core/widgets/app_error_retry.dart';
 import 'package:frontend/core/widgets/app_loading_view.dart';
+import 'package:frontend/core/widgets/app_snackbar.dart';
 import 'package:frontend/core/widgets/app_text_field.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
 import 'package:frontend/features/inventory/models/inventory_item.dart';
 import 'package:frontend/features/inventory/services/inventory_service.dart';
 import 'package:frontend/features/inventory/widgets/add_item_sheet.dart';
+import 'package:frontend/features/inventory/widgets/consume_sheet.dart';
 import 'package:frontend/features/inventory/widgets/item_action_sheet.dart';
+import 'package:frontend/features/inventory/widgets/location_picker_sheet.dart';
+import 'package:frontend/features/inventory/widgets/refreeze_guard.dart';
+import 'package:frontend/features/inventory/widgets/split_sheet.dart';
 import 'package:frontend/features/recipes/services/recipe_service.dart';
 import 'package:frontend/features/settings/models/storage_location.dart';
 import 'package:frontend/features/settings/services/product_catalog_service.dart';
@@ -218,8 +223,11 @@ class _InventoryPageState extends State<InventoryPage> {
     return item.customName ?? 'Product';
   }
 
-  StorageLocation? _location(InventoryItem item) {
-    final id = item.locationId;
+  StorageLocation? _location(InventoryItem item) =>
+      _locationById(item.locationId);
+
+  /// Locatie opzoeken op id (`null` = Inname → `null`).
+  StorageLocation? _locationById(String? id) {
     if (id == null) return null;
     for (final loc in _locations) {
       if (loc.id == id) return loc;
@@ -258,6 +266,79 @@ class _InventoryPageState extends State<InventoryPage> {
       locations: _locations,
       onChanged: () {},
     );
+  }
+
+  // ── Quick-actions (v0.1.30) ───────────────────────────────────────────
+  //
+  // Rechtstreeks vanaf de item-kaart, zonder de volledige actiesheet te
+  // openen: **Verbruiken** (modal: alles / "wat is er over?"),
+  // **Verplaatsen** (directe locatie-picker) en **Splitsen** (compacte
+  // splits-form). Dezelfde contract-calls als de tabs in [ItemActionSheet]
+  // (die blijft op tikken op de kaart: status, verwijderen, …).
+
+  /// Verbruiken — de modal met "alles" of het invulveld voor de
+  /// overgebleven hoeveelheid.
+  Future<void> _quickConsume(InventoryItem item) async {
+    await ConsumeSheet.show(context, item: item, inventory: _inventory);
+  }
+
+  /// Verplaatsen — directe locatie-picker; verplaatsen is deels verplaatsen
+  /// → de geopend-regel hoort bij splitsen, de locatie-wissel zelf is
+  /// simpelweg `PATCH locationId` (met de refreeze-guard).
+  Future<void> _quickMove(InventoryItem item) async {
+    final picked = await LocationPickerSheet.show(
+      context,
+      locations: _locations,
+      currentLocationId: item.locationId,
+    );
+    if (picked == null || !mounted) return; // geannuleerd (swipe weg)
+    final newId = picked.isEmpty ? null : picked;
+    if (newId == item.locationId) return; // geen verandering
+    final label = newId == null
+        ? 'Inname'
+        : (_locationById(newId)?.name ?? 'Onbekende locatie');
+    await _guarded(
+      (confirm) => _inventory.patch(
+        item.id,
+        locationId: newId,
+        confirmRefreeze: confirm ? true : null,
+      ),
+      success: 'Verplaatst naar $label.',
+    );
+  }
+
+  /// Splitsen — de compacte splits-form (beide hoeveelheden + doel).
+  Future<void> _quickSplit(InventoryItem item) async {
+    await SplitSheet.show(
+      context,
+      item: item,
+      inventory: _inventory,
+      locations: _locations,
+    );
+  }
+
+  /// Mutatie met de refreeze-guard (409 → dialoog → retry met
+  /// [confirmRefreeze]) + succes-/fout-snackbars. `false` = de
+  /// herinvriezing is geannuleerd (géén melding — de user keert rustig
+  /// terug); andere fouten worden afgevangen en gemeld.
+  Future<bool> _guarded(
+    Future Function(bool confirmRefreeze) call, {
+    required String success,
+  }) async {
+    try {
+      final done = await attemptWithRefreeze(context, call);
+      if (done && mounted) AppSnackbar.showSuccess(context, success);
+      return done;
+    } on ApiException catch (e) {
+      if (mounted) AppSnackbar.showError(context, e.message);
+      return false;
+    } catch (_) {
+      if (mounted) {
+        AppSnackbar.showError(
+            context, 'Actie mislukte. Probeer het opnieuw.');
+      }
+      return false;
+    }
   }
 
   Future<void> _openAdd() async {
@@ -299,26 +380,81 @@ class _InventoryPageState extends State<InventoryPage> {
     return AppCard(
       margin: const EdgeInsets.only(bottom: 8),
       onTap: () => _openActions(item),
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-        leading: Icon(_leadingIcon(item)),
-        title: Text(_displayName(item)),
-        subtitle: Text(
-          '${item.quantityText} · $locationLabel · $expiryText',
-          style: theme.textTheme.bodySmall?.copyWith(color: expiryColor),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+            leading: Icon(_leadingIcon(item)),
+            title: Text(_displayName(item)),
+            subtitle: Text(
+              '${item.quantityText} · $locationLabel · $expiryText',
+              style: theme.textTheme.bodySmall?.copyWith(color: expiryColor),
+            ),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (item.thawed)
+                  Icon(Icons.ac_unit,
+                      size: 18, color: theme.colorScheme.tertiary),
+                if (item.openedAt != null)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 4),
+                    child: Icon(Icons.open_with,
+                        size: 18, color: theme.colorScheme.primary),
+                  ),
+              ],
+            ),
+          ),
+          // Quick-actions (v0.1.30): de meest gebruikte acties direct vanaf
+          // de kaart. De knoppen vangen de taps af (deepest-inkwell-wins),
+          // dus de kaart-tap (= volledige actiesheet) blijft op de rest.
+          const Divider(height: 1),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 0),
+            child: Row(
+              children: [
+                _quickAction(
+                  'Verbruiken',
+                  Icons.check_circle_outline,
+                  () => _quickConsume(item),
+                ),
+                _quickAction(
+                  'Verplaatsen',
+                  Icons.swap_vert,
+                  () => _quickMove(item),
+                ),
+                _quickAction(
+                  'Splitsen',
+                  Icons.call_split,
+                  () => _quickSplit(item),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Eén quick-actieknop (icoon + label), even verdeeld over de rij.
+  Widget _quickAction(String label, IconData icon, VoidCallback onTap) {
+    final theme = Theme.of(context);
+    return Expanded(
+      child: TextButton(
+        onPressed: onTap,
+        style: TextButton.styleFrom(
+          minimumSize: Size.zero,
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),
-        trailing: Row(
+        child: Row(
           mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            if (item.thawed)
-              Icon(Icons.ac_unit,
-                  size: 18, color: theme.colorScheme.tertiary),
-            if (item.openedAt != null)
-              Padding(
-                padding: const EdgeInsets.only(left: 4),
-                child: Icon(Icons.open_with,
-                    size: 18, color: theme.colorScheme.primary),
-              ),
+            Icon(icon, size: 16),
+            const SizedBox(width: 4),
+            Text(label, style: theme.textTheme.labelSmall),
           ],
         ),
       ),

@@ -77,17 +77,24 @@ class _ProductsPageState extends State<ProductsPage> {
 
   Timer? _searchTimer;
 
-  /// Geselecteerde categorie-id (masterlist); `null` = "Alle".
+  /// Geselecteerde categorie-id in de dropdown (masterlist);
+  /// `null` = "Alle".
   String? _categoryId;
 
-  /// Categorie-masterlist (best-effort — bij een laadfout blijven de
-  /// chips verborgen; het filter zelf blijft beschikbaar via de API).
+  /// Apart filter-item "Persoonlijk": alleen de eigen huishoud-producten —
+  /// de globale catalogus wordt server-side weggefilterd (API.md §4:
+  /// `scope=household`; de paginatie-tellers blijven correct).
+  bool _personal = false;
+
+  /// Categorie-masterlist (best-effort — bij een laadfout blijft de
+  /// dropdown verborgen; het filter zelf blijft beschikbaar via de API).
   List<ProductCategory> _categories = const [];
 
-  /// `true` als er een naam- of categorie-filter actief is — voor de
-  /// leeg-state-boodschap ("geen resultaten" i.p.v. "nog geen producten").
+  /// `true` als er een naam-, categorie- of scope-filter actief is —
+  /// voor de leeg-state-boodschap ("geen resultaten" i.p.v.
+  /// "nog geen producten").
   bool get _filtering =>
-      _search.text.trim().isNotEmpty || _categoryId != null;
+      _search.text.trim().isNotEmpty || _categoryId != null || _personal;
 
   static const Duration _searchDebounce = Duration(milliseconds: 350);
 
@@ -122,12 +129,17 @@ class _ProductsPageState extends State<ProductsPage> {
     _searchTimer = Timer(_searchDebounce, _load);
   }
 
-  /// Categorie-chip: opnieuw-tikken op de actieve chip (of op "Alle")
-  /// schakelt het filter uit.
-  void _toggleCategory(String id) {
-    setState(() {
-      _categoryId = _categoryId == id ? null : id;
-    });
+  /// Dropdown-selectie (categorie of "Alle") — `null` = "Alle"
+  /// (geen filter).
+  void _onCategoryChanged(String? value) {
+    setState(() => _categoryId = value);
+    _load();
+  }
+
+  /// "Persoonlijk"-chip (apart filter-item, níét in de dropdown):
+  /// togt de scope-filter aan/uit — globale catalogus weggefilterd.
+  void _togglePersonal() {
+    setState(() => _personal = !_personal);
     _load();
   }
 
@@ -146,10 +158,13 @@ class _ProductsPageState extends State<ProductsPage> {
     }
   }
 
-  /// `GET /recipes/products?search=&category=` **zonder** `scope`
-  /// (API.md §4): globale (ge-seedde) producten + eigen huishoud-
-  /// producten in één pagina (size 100 = server-max), plus de
-  /// categorie-masterlist voor de chips (best-effort). `true` = gelukt.
+  /// `GET /recipes/products?search=&category=` (API.md §4), standaard
+  /// **zonder** `scope`: globale (ge-seedde) producten + eigen huishoud-
+  /// producten in één pagina (size 100 = server-max). Met het aparte
+  /// "Persoonlijk"-filter-chip wél: `scope=household` filtert de globale
+  /// catalogus server-side weg (de paginatie-tellers blijven correct).
+  /// Plus de categorie-masterlist voor de dropdown (best-effort).
+  /// `true` = gelukt.
   Future<bool> _load() async {
     setState(() {
       _loading = true;
@@ -157,7 +172,11 @@ class _ProductsPageState extends State<ProductsPage> {
     });
     try {
       final results = await Future.wait([
-        _catalog.listProducts(size: 100, search: _search.text, categoryId: _categoryId),
+        _catalog.listProducts(
+            size: 100,
+            search: _search.text,
+            categoryId: _categoryId,
+            scope: _personal ? 'household' : null),
         _categories.isEmpty
             ? _catalog
                 .listCategories()
@@ -377,42 +396,40 @@ class _ProductsPageState extends State<ProductsPage> {
             onChanged: _searchChanged,
           ),
         ),
-        if (_categories.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 8, 0),
-            child: SizedBox(
-              height: 44,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: FilterChip(
-                      label: const Text('Alle'),
-                      selected: _categoryId == null,
-                      onSelected: (_) {
-                        // Alleen actief als er daadwerkelijk een
-                        // categorie geselecteerd is (anders is "Alle"
-                        // al de actieve staat).
-                        if (_categoryId != null) {
-                          _toggleCategory(_categoryId!);
-                        }
-                      },
-                    ),
-                  ),
-                  for (final c in _categories)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: FilterChip(
-                        label: Text(c.name),
-                        selected: _categoryId == c.id,
-                        onSelected: (_) => _toggleCategory(c.id),
-                      ),
-                    ),
-                ],
+        // Filter-rij: het aparte "Persoonlijk"-filter (chip; globale
+        // catalogus weg) links, de categorie-dropdown (Alle + masterlist)
+        // rechts.
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 8, 0),
+          child: Row(
+            children: [
+              FilterChip(
+                avatar: const Icon(Icons.person_outline, size: 18),
+                label: const Text('Persoonlijk'),
+                selected: _personal,
+                onSelected: (_) => _togglePersonal(),
               ),
-            ),
+              const SizedBox(width: 12),
+              if (_categories.isNotEmpty)
+                Expanded(
+                  child: DropdownButtonFormField<String?>(
+                    initialValue: _categoryId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                        labelText: 'Categorie'),
+                    items: [
+                      const DropdownMenuItem<String?>(
+                          value: null, child: Text('Alle')),
+                      for (final c in _categories)
+                        DropdownMenuItem<String?>(
+                            value: c.id, child: Text(c.name)),
+                    ],
+                    onChanged: _onCategoryChanged,
+                  ),
+                ),
+            ],
           ),
+        ),
         Expanded(
           child: Stack(
             children: [

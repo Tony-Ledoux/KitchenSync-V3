@@ -13,13 +13,13 @@ import java.util.List;
 
 /**
  * Seedt bij opstarten de globale receptencatalogus (API.md §4: "ge-seed:
- * 4 recepten"). Idempotent (zelfde conventie als {@link ProductSeed}):
+ * 10 recepten"). Idempotent (zelfde conventie als {@link ProductSeed}):
  * alleen ontbrekende documenten worden aangemaakt; bestaande (eventueel
  * aangepaste) blijven onaangetast.
  *
  * <p>Alle recepten zijn <b>globaal</b> ({@code householdId == null}):
- * alleen-lezen voor de app, forkbaar naar een huishouden
- * ({@code POST /recipes/{id}/fork}). Ingrediënten verwijzen uitsluitend
+ * alleen-lezen voor de app (PATCH/DELETE → 404); géén fork-mogelijkheid
+ * (v0.1.31: fork-actie verwijderd). Ingrediënten verwijzen uitsluitend
  * naar ge-seedde catalogus-producten (zodat "plan & boodschappen" ze
  * direct kan opnemen in de voorraad).
  *

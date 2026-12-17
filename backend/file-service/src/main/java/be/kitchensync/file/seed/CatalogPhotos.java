@@ -4,13 +4,13 @@ import java.awt.Color;
 import java.util.List;
 
 /**
- * De 32 producten van de globale productcatalogus (API.md §4), gereduceerd
+ * De 40 producten van de globale productcatalogus (API.md §4), gereduceerd
  * tot wat de foto-seed nodig heeft: de pad-<b>slug</b> (identiek aan de
  * product-slug in recipe-service's {@code ProductCatalog}) + een toonbaar
  * <b>label</b> voor de tegel.
  *
  * <p><b>LET OP (sync):</b> deze slugs moeten 1-op-1 overeenkomen met
- * {@code ProductCatalog.PRODUCTS} in recipe-service — zelfde 32 producten,
+ * {@code ProductCatalog.PRODUCTS} in recipe-service — zelfde 40 producten,
  * zelfde slugs. recipe-service slaat per product de {@code photoRef}
  * {@code files/public/catalog/{slug}.png} op; deze seed legt exact op die
  * key een tegel. Beide services testen hun eigen lijst; er is bewust géén
@@ -18,7 +18,7 @@ import java.util.List;
  *
  * <p>De tegel-<b>kleur</b> is géén data: die wordt deterministisch uit de
  * slug afgeleid ({@link #colorFor}) zodat er per product een stabiele,
- * onderling verschillende kleur ontstaat zonder 32 handmatige kleuren.
+ * onderling verschillende kleur ontstaat zonder 40 handmatige kleuren.
  */
 public final class CatalogPhotos {
 
@@ -61,7 +61,15 @@ public final class CatalogPhotos {
             new Photo("peper", "Peper"),
             new Photo("zout", "Zout"),
             new Photo("amandelen", "Amandelen"),
-            new Photo("chocolade", "Chocolade")
+            new Photo("chocolade", "Chocolade"),
+            new Photo("koekjes", "Koekjes"),
+            new Photo("chips", "Chips"),
+            new Photo("frieten", "Frieten (diepvries)"),
+            new Photo("diepvriesgroenten", "Groenten (diepvries)"),
+            new Photo("ijs", "IJs"),
+            new Photo("koffie", "Koffie"),
+            new Photo("thee", "Thee"),
+            new Photo("appelsap", "Appelsap")
     );
 
     /**

@@ -19,9 +19,6 @@ import java.util.List;
  * <p>De <b>foto-galerij zit niet in deze body</b>: die wordt na aanmaak
  * bijgewerkt via {@code PUT /recipes/{id}/photos} (één schrijf-pad voor de
  * galerij; de upload zelf verloopt via file-service, scope {@code recipes}).
- *
- * <p>{@code originRecipeId} ontbreekt hier eveneens — die wordt uitsluitend
- * gezet door de fork-endpoint.
  */
 public record CreateRecipeRequest(
         @NotBlank(message = "Naam is verplicht.")
@@ -30,8 +27,8 @@ public record CreateRecipeRequest(
         String description,
 
         /**
-         * Geregelde categorie (API.md §4, v0.1.26): één van de
-         * {@code RecipeCategory}-slugs (bv. {@code hoofdmaaltijd});
+         * Geregelde categorie (API.md §4, v0.1.31): één van de
+         * {@code RecipeCategory}-slugs (bv. {@code hoofdgerechten});
          * {@code null}/leeg = niet gecategoriseerd. Onbekende slug →
          * {@code 400 VALIDATION_ERROR} (service-check).
          */

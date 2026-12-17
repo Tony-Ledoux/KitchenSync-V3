@@ -37,6 +37,7 @@ bouwen beide hierop; wijzigingen alleen via dit bestand + changelog onderaan.
 | 413 | `PAYLOAD_TOO_LARGE` | Upload > 8 MB |
 | 429 | `RATE_LIMITED` | Rate limit bereikt; response-header `Retry-After` (seconden) |
 | 500 | `INTERNAL` | Onverwachte fout; géén stacktrace naar de client |
+| 502 | `CONTEXT_UNAVAILABLE` | Inter-service-context onbereikbaar/onleesbaar (ai-service: huishouden-context; v0.1.31 ook recipe-service: kindprofiel-lookup) — tijdelijk, opnieuw proberen |
 
 ## 2. Authenticatie & tenancy
 
@@ -220,10 +221,18 @@ Recipe {
   ingredients: [{productId?, customName?, quantity, unit}],   // productId → Product (§4)
   steps: [string],
   portions, prepMinutes?, cookMinutes?,
-  originRecipeId?,             // herkomstlink bij fork van globaal recept
   createdAt, updatedAt
-}                            // v0.1.23: 4 globale recepten ge-seed (alleen-lezen, forkbaar),
+}                            // v0.1.31: 10 globale recepten ge-seed (alleen-lezen —
+                               //   sinds v0.1.31 géén fork meer; vóór: 4, forkbaar),
                               //   met foto's op `files/public/recipes/{slug}.png`
+RecipeRating {               // v0.1.31: huishoudens-rating op recepten (eigen én catalogus)
+  id, householdId, recipeId,
+  profileId,                 // userId | childId — vóór wie de rating geldt
+  ratedByUserId,             // wie hem zette (ook anders bij "namens kind")
+  value: 1..5, comment?,
+  createdAt, updatedAt
+}                               // uniek per (householdId, recipeId, profileId) —
+                               //   herhaald raten = upsert (nooit een tweede record)
 Allergen { id, name, examples: [string] }   // globale masterlist (ge-seed: EU-14)
 Product {                    // productcatalogus (v0.1.15; vóór: CatalogItem in §6)
   id,                        // UUIDv4 (huishoud-eigen) — globale producten: deterministische UUID
@@ -243,7 +252,7 @@ Product {                    // productcatalogus (v0.1.15; vóór: CatalogItem i
   deleted: bool,             // soft-delete (alleen huishoud-eigen; globale producten worden niet gedeleted)
   createdAt, updatedAt
 }
-ProductCategory { id, name }   // globale masterlist (ge-seed: 10 categorieën)
+ProductCategory { id, name }   // globale masterlist (ge-seed: 8 categorieën, v0.1.31)
 ```
 
 > **Allergen-ids zijn leesbare slugs** (bv. `gluten`, `sesam`, `melk`),
@@ -252,13 +261,15 @@ ProductCategory { id, name }   // globale masterlist (ge-seed: 10 categorieën)
 > mensleesbaar in profiel- en receptdata. `examples` = voorbeelden die de
 > app als **tooltip** toont (bv. bij `noten`: "Amandel, Hazelnoot, …").
 
-> **Recept-categorieën (v0.1.26) zijn vaste slugs**:
-> `hoofdmaaltijd | snack | dessert | drank | andere` — dezelfde rationale
-> als de allergen-slugs (kleine, vaste, mensleesbare set; géén UUID).
-> Onbekende slug bij het schrijven → `400 VALIDATION_ERROR`; `null` op een
-> recept = niet gecategoriseerd. Niet te verwarren met de
-> **product**-categorieën (`ProductCategory`, UUIDs) — die is de 10-tal
-> ge-seedde masterlist voor producten.
+> **Recept-categorieën zijn vaste slugs (v0.1.31: 8 hoofdcategorieën;
+> vóór: 5, v0.1.26)**:
+> `ontbijt-brunch | lunch-broodjes | voorgerechten-hapjes | soepen-salades |
+> hoofdgerechten | bijgerechten-sauzen | desserts-gebak | dranken-smoothies`
+> — dezelfde rationale als de allergen-slugs (kleine, vaste, mensleesbare
+> set; géén UUID). Onbekende slug bij het schrijven → `400 VALIDATION_ERROR`;
+> `null` op een recept = niet gecategoriseerd. Niet te verwarren met de
+> **product**-categorieën (`ProductCategory`, UUIDs) — die is de 8-tal
+> ge-seedde masterlist voor producten (v0.1.31).
 
 > **Storage-regels** (`Product.storage`, v0.1.15): `closed` = houdbaarheid
 > van het **gesloten** product per locatietype, `open` = na **openen**.
@@ -284,10 +295,22 @@ ProductCategory { id, name }   // globale masterlist (ge-seed: 10 categorieën)
 | GET | `/recipes` | (lid) Huishoudrecepten; `?search=&category=&page=&size=&sort=createdAt,name` — `category` = recept-categorie-slug (§4 note; v0.1.28), ongeldige slug → `400 VALIDATION_ERROR` (`details.category`) |
 | GET | `/recipes/{id}` | (lid; globaal ook via catalog) Recept inclusief ingredienten. |
 | POST | `/recipes` | (lid) Nieuw huishoudrecept; `category?` = recept-categorie-slug (§4 note) of weggelaten; ongeldige slug → `400 VALIDATION_ERROR`. |
-| POST | `/recipes/{id}/fork` | (lid) Globaal recept kopiëren naar huishouden → nieuw id, `originRecipeId` = bron. |
 | PATCH | `/recipes/{id}` | (lid, eigen recept) Wijzigen; tri-state: `null` = ongewijzigd, `""` = wissen (string-velden, incl. `category`), lege lijst = wissen alle elementen (`ingredients`, `steps`), `0` = wissen (`prepMinutes`, `cookMinutes`); ongeldige waarde (leeg `name`, `portions` < 1, negatieve minuten, ongeldige `category`-slug) → `400 VALIDATION_ERROR`. Globaal recept → `404` (alleen-lezen). Foto-galerij wijzigt hier **niet** — die is via `PUT /recipes/{id}/photos`. |
 | DELETE | `/recipes/{id}` | (lid, eigen recept) Verwijderen (foto's blijven in storage tot GC). |
 | PUT | `/recipes/{id}/photos` | (lid) `{photoRefs, mainPhotoRef}` galerij bijwerken (na upload via file-service). |
+
+#### Beoordelingen (v0.1.31 — eigen én globale recepten)
+
+```
+RateRecipeRequest { value: 1..5, comment?, forProfileId? }   // forProfileId = userId|childId (namens kind); weggelaten = jezelf
+```
+
+| Methode | Path | Omschrijving |
+|---|---|---|
+| POST | `/recipes/{id}/ratings` | (lid) Beoordeling zetten/updaten (eigen of globaal recept). Body `{value, comment?, forProfileId?}`; `forProfileId` = kindprofiel (gevalideerd tegen `GET /auth/households/{id}/children`, anders `404`) of weggelaten = jezelf. **Uniek per (huishouden, recept, profiel)** — herhaal = upsert. `400 VALIDATION_ERROR` op `value` buiten 1..5. |
+| GET | `/recipes/{id}/ratings` | (lid) Alle beoordelingen van dit recept in dit huishouden `[{...RecipeRating}]`. |
+| GET | `/recipes/{id}/ratings/average` | (lid) `{average (0..5, 1 decimaal), count}` — `average: 0` bij géén ratings. |
+| DELETE | `/recipes/{id}/ratings?profileId=` | (lid) Verwijderen voor het profiel → `204`; afwezig/profiel zonder rating → `404`. |
 
 #### Productcatalogus (v0.1.15; vóór: `CatalogItem` + `GET /stock/catalog` in §6)
 
@@ -302,7 +325,7 @@ ProductPage = { content: [Product], totalElements, totalPages, page, size }   //
 | GET | `/recipes/products/{id}` | (auth) Één product (globaal of eigen huishouden; andermans/niet-bestaand → `404`, anti-lek). |
 | PATCH | `/recipes/products/{id}` | (lid, **eigen** product) Wijzigen; tri-state: `null` = ongewijzigd, `""` = wissen (string-velden), lege lijst/map = wissen alle elementen. Globaal product → `404` (alleen-lezen). |
 | DELETE | `/recipes/products/{id}` | (lid, **eigen** product) **Soft-delete** (`deleted: true`; opgeslagen referenties — profiel, recepten, voorraad — drijven niet). Globaal product → `404`. |
-| GET | `/recipes/product-categories` | (auth) Categorie-masterlist `[{id, name}]` (ge-seed: 10 categorieën) — voor snelle filter/picker in de app. |
+| GET | `/recipes/product-categories` | (auth) Categorie-masterlist `[{id, name}]` (ge-seed: 8 categorieën, v0.1.31) — voor snelle filter/picker in de app. |
 
 ## 5. planning-service (`/planning`) — Postgres
 
@@ -322,7 +345,9 @@ PresenceSchedule {
   exceptions: [{date, present: bool}]     // dag-afwijkingen
 }
 MealRating {
-  id, householdId, mealId, userId, rating (1..5), comment?   // 1 per user per maaltijd
+  id, householdId, mealId,
+  profileId (userId|childId), ratedByUserId,   // v0.1.31: ook namens kind (zelfde conventie als RecipeRating, §4)
+  rating (1..5), comment?                      // uniek per (huishouden, maaltijd, profiel) — herhaal = upsert
 }
 ShoppingItem {
   id, householdId, name, quantity?, unit?, productId?,   // productId → Product (§4)
@@ -339,7 +364,7 @@ ShoppingItem {
 | GET | `/planning/suggestions?date=YYYY-MM-DD` | (lid) **Gerangschikte receptenvoorstellen** voor die dag: per recept `{recipeId, name, score?, ratedByPresent: n, warning?}`. `score` = gemiddelde ratings **alleen van aanwezige leden** die dag; `warning` bij lage score of allergenen van aanwezigen; geen data = `score: null` (neutraal). |
 | POST | `/planning/meals/{id}/start-cooking` | (lid) Status `COOKING`. |
 | POST | `/planning/meals/{id}/complete` | (lid) Status `DONE`, `completedBy/At`. |
-| POST | `/planning/meals/{id}/rating` | (lid) `{rating: 1..5, comment?}` — upsert per user. |
+| POST | `/planning/meals/{id}/rating` | (lid) `{rating: 1..5, comment?, forProfileId?}` — upsert per profiel (v0.1.31: `forProfileId` = kindprofiel of weggelaten = jezelf; kind gevalideerd tegen het rooster/huishouden). |
 | GET | `/planning/meals/{id}/ratings` | (lid) Alle ratings van die maaltijd. |
 | GET | `/planning/meals/{id}/missing-items` | (lid) Recept-ingredienten (× personen) vs. voorraad (via stock-service, incl. restjes op naam-match) → `[{needed, have, missing, productId?}]`. |
 | POST | `/planning/meals/{id}/to-shopping` | (lid) Ontbrekende items (minus al op de lijst) → `ShoppingItem[]`. |
@@ -421,6 +446,21 @@ weggezet; terugbrengen met `PATCH {staged: true}`.
   Een expliciete `expiresAt` wint altijd. Dit geldt voor álle aanmaakpaden
   (ook de interne `POST /planning/leftovers`, §5).
 
+**Geopend bij deels verplaatsen/splitsen (v0.1.30):**
+
+- Een item dat **deels verplaatst** of **gesplitst** is, is per definitie
+  **aangebroken**: het krijgt `openedAt = vandaag` als het nog níét geopend
+  was. De **eerste openingsdatum blijft staan** — een bestaande `openedAt`
+  wordt nooit overschreven of gereset.
+- **Splitsen** (`POST …/split`) geldt altijd: het originele item en het
+  nieuwe stuk (zelfde product) zijn beide geopend met dezelfde datum.
+- **Deels verplaatsen** = `PATCH` met een locatie-wissel (`locationId`
+  óf `staged: true`) **én** een nieuwe `quantityText` (een deel is
+  weggenomen). Een **volledige** verplaatsing (hoeveelheid ongewijzigd)
+  raakt de status níét aan — een verzegeld item mag verhuizen.
+- `consume` raakt `openedAt` niet aan (bestaand gedrag: verbruiken is
+  geen aanbreken; "geopend markeren" blijft een expliciete user-actie).
+
 | Methode | Path | Omschrijving |
 |---|---|---|
 | GET | `/stock/locations` | (lid) Opslaglocaties, gesorteerd op fysieke locatie, daarna naam. |
@@ -429,10 +469,10 @@ weggezet; terugbrengen met `PATCH {staged: true}`.
 | DELETE | `/stock/locations/{id}` | (lid) Verwijderen (alleen als leeg, anders `409`). |
 | GET | `/stock/inventory?locationId=&staged=&expiringWithin=&search=` | (lid) Voorraad; filters: `locationId` = items op die locatie, `staged=true\|false` = alleen Inname / alleen weggezet (v0.1.18), `expiringWithin=N` = verval binnen N dagen (ook al verlopen), `search` = tekst in `customName` of `quantityText` (case-insensitief). Sortering: snelst verlopend eerst (zonder verval achteraan), daarna nieuwste eerst. |
 | POST | `/stock/inventory` | (lid) `{locationId?, productId? \| customName?+customUnit?, quantityText, expiresAt?, source?, thawed?, openedAt?}` — `locationId` optioneel: afwezig = Inname (v0.1.18); aangegeven moet het een locatie van dit huishouden zijn, anders `404`. Exact één van `productId` óf `customName` (`400`); `customUnit` vereist `customName` (`400`). **Restjes-default (v0.1.29):** `source.type = PREPARED_MEAL` + `expiresAt` afwezig → verval = vandaag + per locatietype (koelkast/Inname +3d, vriezer +90d, kast/ander +2d). |
-| PATCH | `/stock/inventory/{id}` | (lid) Aantal/locatie/verval/thaw-status wijzigen (alleen meegegeven velden): `{locationId?, staged?, quantityText?, expiresAt?, thawed?, openedAt?, confirmRefreeze?}` — `staged: true` brengt het item terug naar de Inname (wint van `locationId`); `locationId` moet van dit huishouden zijn, anders `404`. **Thaw (v0.1.29):** verplaatsen **uit** een `DIEPVRIEZER`-locatie zet `thawed = true` (automatisch); `thawed: false` in de body = user-override (wint). Verplaatsen **naar** een `DIEPVRIEZER`-locatie met `thawed = true` en **zonder** `confirmRefreeze: true` → `409 REFREEZE_CONFIRMATION_REQUIRED` (met `confirmRefreeze: true` toegestaan). |
+| PATCH | `/stock/inventory/{id}` | (lid) Aantal/locatie/verval/thaw-status wijzigen (alleen meegegeven velden): `{locationId?, staged?, quantityText?, expiresAt?, thawed?, openedAt?, confirmRefreeze?}` — `staged: true` brengt het item terug naar de Inname (wint van `locationId`); `locationId` moet van dit huishouden zijn, anders `404`. **Thaw (v0.1.29):** verplaatsen **uit** een `DIEPVRIEZER`-locatie zet `thawed = true` (automatisch); `thawed: false` in de body = user-override (wint). Verplaatsen **naar** een `DIEPVRIEZER`-locatie met `thawed = true` en **zonder** `confirmRefreeze: true` → `409 REFREEZE_CONFIRMATION_REQUIRED` (met `confirmRefreeze: true` toegestaan). **Geopend (v0.1.30):** locatie-wissel **en** `quantityText` = deels verplaatst = aangebroken → `openedAt = vandaag` als het nog níét geopend was (bestaande `openedAt` blijft staan); volledige verplaatsing (zonder `quantityText`) raakt `openedAt` níét aan. |
 | DELETE | `/stock/inventory/{id}` | (lid) Verwijderen. |
 | POST | `/stock/inventory/{id}/consume` | (lid) `{quantityText?}` — boeking tijdens kookflow. Zonder `quantityText` = **volledig** verbruiken (item verdwijnt, `204`). Met `quantityText` = **deels** verbruiken: het veld is de <b>overgebleven</b> hoeveelheid die het item krijgt (vrije tekst — de server rekent niet) → `200` + item. Raakt `thawed` én locatie **niet** aan (v0.1.29: de rest ligt waar het al lag). |
-| POST | `/stock/inventory/{id}/split` | (lid, v0.1.29) Een deel van het item afsplitsen als **nieuw** item (bv. "250 g wegnemen uit 1 kg"): `{originalQuantityText, splitQuantityText, locationId?, confirmRefreeze?}` — beide hoeveelheden verplicht (`400`); de server rekent niet. Het originele item blijft op z'n locatie en krijgt `originalQuantityText`; het nieuwe item krijgt `splitQuantityText`, de aangegeven `locationId` (afwezig = Inname, moet van dit huishouden zijn anders `404`) en erfde naam/product/expiry/`openedAt`/`source`. **Thaw:** het stuk is `thawed` als het origineel dat al was, óf het uit een `DIEPVRIEZER`-locatie gehaald is en níét in een vriezer gaat; plaatsing in een vriezer met `thawed = true` + zonder `confirmRefreeze: true` → `409 REFREEZE_CONFIRMATION_REQUIRED`. → `200` + het **nieuwe** item. |
+| POST | `/stock/inventory/{id}/split` | (lid, v0.1.29) Een deel van het item afsplitsen als **nieuw** item (bv. "250 g wegnemen uit 1 kg"): `{originalQuantityText, splitQuantityText, locationId?, confirmRefreeze?}` — beide hoeveelheden verplicht (`400`); de server rekent niet. Het originele item blijft op z'n locatie en krijgt `originalQuantityText`; het nieuwe item krijgt `splitQuantityText`, de aangegeven `locationId` (afwezig = Inname, moet van dit huishouden zijn anders `404`) en erfde naam/product/expiry/`openedAt`/`source`. **Thaw:** het stuk is `thawed` als het origineel dat al was, óf het uit een `DIEPVRIEZER`-locatie gehaald is en níét in een vriezer gaat; plaatsing in een vriezer met `thawed = true` + zonder `confirmRefreeze: true` → `409 REFREEZE_CONFIRMATION_REQUIRED`. **Geopend (v0.1.30):** splitsen is per definitie aangebroken → het originele item krijgt `openedAt = vandaag` als het nog níét geopend was (bestaande datum blijft staan); het nieuwe stuk erfde die status (zelfde datum). → `200` + het **nieuwe** item. |
 | GET | `/stock/inventory/expiring?days=7` | (lid) Spoedig verlopend (Home-dashboard): `expiresAt` ≤ vandaag+`days`, inclusief al verlopen (die gaan het hardst weg); default `days` = `stock.expiry-warning-days` (config, dev 7). |
 | POST | `/stock/inventory` (intern, door planning-service) | Restjes-aanmaak uit planning (zelfde contract, plus `source: {type: PREPARED_MEAL, mealId, recipeId}`). |
 | DELETE | `/internal/households/{id}` (intern, door auth-service) | Cascade bij `DELETE /auth/households/{id}` (§3): al de voorraad + opslaglocaties van het huishouden. `X-User-Id`-header vereist; `204`. Níét via de gateway routeerbaar (de gateway kent alleen `/stock/**`). |
@@ -599,6 +639,94 @@ Client: bij `401` → sessie verlopen → login-scherm. Bij stream-herstel: eers
 `GET /planning/shoppinglist` om de volledige staat te syncen, daarna events verwerken.
 
 ## Changelog
+
+- **0.1.31** (2026-12-17) — **8×8 categorieën + nieuwe seeds, recept-fork weg, en ratings per huishoudenslid (incl. kindprofielen).**
+  - **Productcategorieën 10 → 8** (vaste slugs, `ProductCatalog.CATEGORIES`):
+    `groenten-fruit | vlees-vis-vervangers | zuivel-kaas-eieren |
+    brood-granen-droogwaren | conserven-sauzen-kruiden | diepvries |
+    snacks-zoet | dranken` — ids blijven deterministische UUIDv3 op de slug
+    (geen migratie nodig; de dev-DB wordt gewist).
+  - **Productcatalogus 32 → 40 globale producten:** de 32 bestaande zijn
+    over de 8 nieuwe categorieën herverdeeld (bv. `ham` →
+    `zuivel-kaas-eieren`, `rijst` → `brood-granen-droogwaren`) en er
+    komen 8 nieuwe bij: `appelsap`, `chips`, `diepvriesgroenten`,
+    `frieten`, `ijs`, `koekjes`, `koffie`, `thee` (diepvries/snacks-zoet/
+    dranken — de 3 categorieën die vóórheen géén eigen producten hadden).
+    `GET /recipes/products` en `GET /recipes/product-categories`
+    ongewijzigd in vorm.
+  - **Receptcategorieën 5 → 8** (slugs, §4 note):
+    `ontbijt-brunch | lunch-broodjes | voorgerechten-hapjes | soepen-salades |
+    hoofdgerechten | bijgerechten-sauzen | desserts-gebak | dranken-smoothies`.
+  - **Globale receptencatalogus 4 → 10** (+6, één per nieuw lege categorie:
+    `garnituurtje`, `ham-kaas-broodjes`, `bruschetta-met-tomaten`,
+    `tomatensouep-met-room`, `geroosterde-groenten`,
+    `banaan-yoghurt-smoothie`) — elk met een eigen foto op
+    `files/public/recipes/{slug}.png`. De file-service-seed is
+    **real-image-preferred met deterministische tegel-fallback**: een
+    ontbrekende/ongelezen PNG levert een 512×512-gegencodeerde tegel in
+    plaats van een gebroken seed (getest; `RecipePhotoSeedTest`).
+  - **Fork van globale recepten opgeheven:** `POST /recipes/{id}/fork`
+    verdwenen, `Recipe.originRecipeId` uit het model, "Kopieer"-knoppen en
+    `originRecipeId`-velden in de app weg. Globale recepten blijven
+    **alleen-lezen én beoordeelbaar** (de catalogus is nu de plek waar
+    ratings het meest zin hebben: gezamenlijke voorkeur over de hele
+    catalogus).
+  - **Nieuw in §4: `RecipeRating` + `RateRecipeRequest`** — één rating per
+    **huishouden + recept + profiel** (upsert, nooit een dubbel record).
+    Profiel = de aanroeper zelf (`forProfileId` weggelaten) óf een
+    **kindprofiel** (ouders raten vóór de kinderen — die hebben geen
+    account). "Namens kind" gevalideerd via auth-service
+    `GET /auth/households/{id}/children` (nieuw `HouseholdClient`,
+    zelfde conventie als ai-service `ContextClient`): onbereikbaar/onleesbaar
+    → `502 CONTEXT_UNAVAILABLE` (§1.1, nieuw in de tabel); onbekend kind →
+    `404` (anti-lek). Endpoints: `POST /recipes/{id}/ratings`,
+    `GET /recipes/{id}/ratings`, `GET /recipes/{id}/ratings/average`,
+    `DELETE /recipes/{id}/ratings?profileId=`.
+  - **§5 `MealRating` uitgebreid:** `userId` → `profileId (userId|childId)` +
+    `ratedByUserId` (zelfde conventie als `RecipeRating`) en
+    `POST /planning/meals/{id}/rating` accepteert `forProfileId?`.
+    (Planning-service zelf blijft scaffold — dit is de contractrichting
+    zodra de ratings-consumptie er komt.)
+  - **Frontend (geen contractveranderingen behalve bovenstaand):**
+    - **Categorie-filter = dropdown** ("Alle" + de 8) op de Producten- én
+      Recepten-tab, **niet** chips; "Persoonlijk" is een **aparte**
+      `FilterChip` naast de dropdown die de globale catalogus uitsluit
+      (producten: `GET /recipes/products?scope=household` — bestaande
+      v0.1.16-param; recepten: de `GET /recipes/catalog`-call wordt
+      lokaal overgeslagen).
+    - **Beoordelingen- sectie** in het receptdetail (eigen én globaal):
+      gemiddelde + aantal, bestaande ratings per profiel met
+      opmerking + verwijderen (bevestiging), 1–5 sterren + optionele
+      opmerking, "Beoordeel voor…"-picker (jezelf + kindprofielen,
+      best-effort: een mislukte children-call breekt het detail niet).
+    - `DropdownButtonFormField.value` → `initialValue` (deprecation,
+      Flutter ≥ 3.33).
+  - **Tests:** recipe-service 82/82 (rating-service unit + integration;
+    fork-tests verwijderd; seed/tests aangepast op 8/8 + 40 + 10),
+    file-service 51/51 (seed-counts + tegel-fallback), frontend 255/255
+    + `flutter analyze` clean (incl. 5 nieuwe rating-section-tests).
+  - `AI_use.md`: Feature 59-entry (zie daar).
+
+- **0.1.30** (2026-12-17) — **"Geopend" bij deels verplaatsen / splitsen (v0.1.29-vervolg).**
+  - **Rule (stock-service):** een **deels verplaatsing** (locatie-wissel
+    **en** `quantityText`) betekent aangebroken → het item krijgt
+    `openedAt = vandaag` **als het nog niet geopend was** (een bestaande
+    `openedAt` blijft staan — de eerste opening wordt behouden). Een
+    **volledige** verplaatsing (zonder `quantityText`) raakt `openedAt`
+    níét aan: het is nog netjes verpakt. `consume` raakt `openedAt` níét
+    aan (gebruiken = weg, niet "geopend").
+  - **Splitsen is per definitie aangebroken:** `POST /stock/inventory/{id}/split`
+    zet `openedAt = vandaag` op het **originele** item (als nog niet
+    geopend); het **nieuwe** stuk erft die status (zelfde datum) — het
+    nieuwe stuk is immers ook al gebruikt/aangebroken.
+  - Frontend (geen contractverandering): **snelle acties op de
+    voorraadkaart** (Gebruik / Verplaats / Splits, inline in de card,
+    niet alleen in de item-sheet), `refreeze_guard.dart` deelt de
+    `confirmRefreeze`-hersteld-na-409-flow tussen verplaatsen en
+    splitsen.
+  - **Tests:** stock-service 64/64 (unit + integration voor de
+    geopend-regels op `PATCH` en `split`).
+  - `AI_use.md`: Feature 58-entry (zie daar).
 
 - **0.1.29** (2026-12-16) — **Voedselveiligheid in de voorraad: ontdooide/thaw-status, refreeze-regel, splitsen, geopend, en restjes-default-verval.**
   - **Model `InventoryItem` uitbreiding:** `thawed` (bool, default `false`),

@@ -22,14 +22,13 @@ class Recipe {
     this.portions,
     this.prepMinutes,
     this.cookMinutes,
-    this.originRecipeId,
     this.createdAt,
     this.updatedAt,
   });
 
   final String id;
 
-  /// `true` = globaal (alleen-lezen, te forken); `false` = huishoud-eigen.
+  /// `true` = globaal (alleen-lezen); `false` = huishoud-eigen.
   final bool global;
 
   /// Huishouden-eigenaar; `null` = globaal.
@@ -38,8 +37,8 @@ class Recipe {
   final String name;
   final String? description;
 
-  /// Recept-categorie-slug (API.md §4, v0.1.26): hoofdmaaltijd | snack |
-  /// dessert | drank | andere; `null` = niet gecategoriseerd.
+  /// Recept-categorie-slug (API.md §4, v0.1.31): zie [recipeCategoryLabels];
+  /// `null` = niet gecategoriseerd.
   final String? category;
 
   /// Foto-galerij (refs + opeindigingsmoment per foto).
@@ -56,10 +55,6 @@ class Recipe {
   final int? portions;
   final int? prepMinutes;
   final int? cookMinutes;
-
-  /// `null` = niet geforkt; anders het id van het (globale) bronnecept
-  /// dat de `POST /recipes/{id}/fork`-call heeft gekopieerd.
-  final String? originRecipeId;
 
   final DateTime? createdAt;
   final DateTime? updatedAt;
@@ -87,7 +82,6 @@ class Recipe {
         portions: (json['portions'] as num?)?.toInt(),
         prepMinutes: (json['prepMinutes'] as num?)?.toInt(),
         cookMinutes: (json['cookMinutes'] as num?)?.toInt(),
-        originRecipeId: json['originRecipeId'] as String?,
         createdAt: _parse(json['createdAt']),
         updatedAt: _parse(json['updatedAt']),
       );
@@ -97,13 +91,16 @@ class Recipe {
 }
 
 /// Recept-categorie-slags met de Nederlandse weergavenaam (API.md §4,
-/// v0.1.26) — de weergavevolgorde in keuzelijsten en op kaarten.
+/// v0.1.31) — de weergavevolgorde in keuzelijsten en op kaarten.
 const Map<String, String> recipeCategoryLabels = {
-  'hoofdmaaltijd': 'Hoofdmaaltijd',
-  'snack': 'Snack',
-  'dessert': 'Dessert',
-  'drank': 'Drank',
-  'andere': 'Andere',
+  'ontbijt-brunch': 'Ontbijt & Brunch',
+  'lunch-broodjes': 'Lunch & Broodjes',
+  'voorgerechten-hapjes': 'Voorgerechten & Hapjes',
+  'soepen-salades': 'Soepen & Salades',
+  'hoofdgerechten': 'Hoofdgerechten',
+  'bijgerechten-sauzen': 'Bijgerechten & Sauzen',
+  'desserts-gebak': 'Desserts & Gebak',
+  'dranken-smoothies': 'Dranken & Smoothies',
 };
 
 /// Eén foto in de recept-galerij (API.md §4 `photoRefs[]`).
