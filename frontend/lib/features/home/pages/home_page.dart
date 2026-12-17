@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
 import 'package:frontend/features/auth/services/auth_service.dart';
-import 'package:frontend/features/home/pages/stubs/inventory_stub_page.dart';
 import 'package:frontend/features/home/pages/stubs/planning_stub_page.dart';
 import 'package:frontend/features/home/pages/stubs/shopping_stub_page.dart';
+import 'package:frontend/features/inventory/pages/inventory_page.dart';
 import 'package:frontend/features/products/pages/products_page.dart';
 import 'package:frontend/features/recipes/pages/recipes_page.dart';
 import 'package:frontend/features/home/widgets/home_content.dart';
@@ -17,13 +17,21 @@ import 'package:frontend/features/settings/pages/settings_page.dart';
 ///
 /// **Orchestrator**: het [HomeScaffold]-frame (header +
 /// hamburgermenu met de zes tabs) + de actieve tab-content:
-/// - **Home** → [HomeContent] (actief huishouden / eenmalige keuze);
+/// - **Home** → [HomeContent] (actief huishouden / eenmalige keuze +
+///   voorraad-stats, v0.1.29);
+/// - **Inventaris** → [InventoryPage] (voorraad + voedselveiligheid,
+///   v0.1.29);
 /// - **Recepten** → [RecipesPage] (persoonlijke recepten + catalogus);
 /// - **Producten** → [ProductsPage] (huishoud-producten);
-/// - **Inventaris, Planning, Boodschappen** → stubs ("binnenkort",
+/// - **Planning, Boodschappen** → stubs ("binnenkort",
 ///   nog géén feature-code);
 /// - **Instellingen** → menu-item dat [SettingsPage] pusht (geen
 ///   tab-wissel — de selectieindex blijft op de actieve tab staan).
+///
+/// **Deep-link** (v0.1.29): de Home-stats-kaart ("spoedig verlopend" /
+/// "in de Inname") roept [openInventory] → tab 1 + de bijbehorende
+/// filter-chip. [inventoryFilterVersion] verhoogt per deep-link, zodat
+/// ook een herhaalde deep-link met dezelfde filter herkend wordt.
 class HomePage extends StatefulWidget {
   const HomePage({super.key, required this.auth});
 
@@ -39,6 +47,23 @@ class _HomePageState extends State<HomePage> {
   /// 3 = Producten, 4 = Planning, 5 = Boodschappen. Index 6
   /// (Instellingen) wordt nooit "actief" — die pusht een scherm.
   int _tab = 0;
+
+  /// Deep-link-filter voor de Inventaris-tab (v0.1.29): `null` = geen
+  /// deep-link, `'verlopend'` of `'inname'`.
+  String? _inventoryFilter;
+
+  /// Verhoogt bij elke deep-link (zie klas-documentatie).
+  int _inventoryFilterVersion = 0;
+
+  /// Vanuit de Home-stats-kaart naar de Inventaris-tab met de
+  /// bijbehorende filter-chip.
+  void _openInventory(String filter) {
+    setState(() {
+      _inventoryFilter = filter;
+      _inventoryFilterVersion++;
+      _tab = 1;
+    });
+  }
 
   void _openSettings() {
     Navigator.of(context).push(
@@ -59,8 +84,15 @@ class _HomePageState extends State<HomePage> {
         setState(() => _tab = index);
       },
       body: switch (_tab) {
-        0 => HomeContent(auth: widget.auth),
-        1 => const InventoryStubPage(),
+        0 => HomeContent(
+            auth: widget.auth,
+            onOpenInventory: _openInventory,
+          ),
+        1 => InventoryPage(
+            auth: widget.auth,
+            filter: _inventoryFilter,
+            filterVersion: _inventoryFilterVersion,
+          ),
         2 => RecipesPage(auth: widget.auth),
         3 => ProductsPage(auth: widget.auth),
         4 => const PlanningStubPage(),

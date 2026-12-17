@@ -21,7 +21,10 @@ public record ItemDto(
         String quantityText,
         LocalDate expiresAt,
         ItemSource source,
-        Instant createdAt
+        Instant createdAt,
+        boolean thawed,
+        LocalDate openedAt,
+        Instant placedAt
 ) {
     public static ItemDto from(InventoryItem i) {
         return new ItemDto(
@@ -35,6 +38,9 @@ public record ItemDto(
                 i.getExpiresAt(),
                 i.getSourceType() == null ? null
                         : new ItemSource(i.getSourceType(), i.getSourceMealId(), i.getSourceRecipeId()),
-                i.getCreatedAt());
+                i.getCreatedAt(),
+                i.isThawed(),
+                i.getOpenedAt(),
+                i.getPlacedAt());
     }
 }

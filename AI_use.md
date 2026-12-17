@@ -4218,3 +4218,183 @@ staat als **laatste item onderaan** het menu en vraagt
 Frontend-only; API-contract ongewijzigd. De "Sessie"-uitlog-knop in
 de instellingen blijft (dekt de anonieme/gedeelde-flow) en gebruikt
 dezelfde `logoutWithFeedback`.
+
+---
+
+## Feature 57 — Voorraad (inventaris) + voedselveiligheid (v0.1.29) (2026-12-16 → 2026-12-17)
+
+Gebruikerstaak: de "Inventaris"-stub vervangen door een echte voorraad-flow
+met voedselveiligheidsregels: ontdooid-producten mogen niet (zonder
+bevestiging) terug in de diepvriezer, restjes krijgen een standaard
+vervaldatum, "geopend sinds X dagen", hoeveel tijd een item op zijn
+huidige plek ligt, splitsen, en op het dashboard zowel "spoedig
+verlopend" als een **Inname-teller** (items in staging). Plus (in deze
+sessie toegevoegd): avatar + tijds-groet in het hamburgermenu.
+
+**Backend (AI) — stock-service:**
+- `InventoryItem`: +`thawed` (bool, default `false`, user-writable
+  override; automatisch `true` zodra het item een DIEPVRIEZER-locatie
+  verlaat), +`openedAt` (LocalDate, nullable), +`placedAt` (Instant,
+  automatisch geüpdatet bij elke locatieverandering).
+- `InventoryService` herschreven: ontdooid-regels,
+  **refreeze-guard** (verplaatsen naar DIEPVRIEZER met `thawed=true`
+  → `409 REFREEZE_CONFIRMATION_REQUIRED`; toegestaan met
+  `confirmRefreeze: true`), `consume` raakt `thawed` niet aan,
+  restjes-standaardverval per locatietype (config
+  `stock.leftovers-default-days.<TYPE>`: IJSKAST 3 / DIEPVRIEZER 90 /
+  KAST 2 / ANDER 2 dagen), `placedAt`-maintenance.
+- **Nieuw endpoint** `POST /stock/inventory/{id}/split`
+  (`SplitRequest`: `originalQuantityText`, `splitQuantityText`,
+    `locationId?`, `confirmRefreeze?`) — origineel blijft op z'n plek,
+    nieuw item op de doellocatie; Inname-doel van een diepvriezer-locatie
+    = ontdooid.
+- DTO's: `ItemDto` (+3 velden), `CreateItemRequest` (+`thawed`,
+  `openedAt`), `PatchItemRequest` herschreven (+`thawed`,
+  `confirmRefreeze`), `SplitRequest` (nieuw).
+- Tests: 29 unit (`InventoryServiceTest`) + 4 v0.1.29-end-to-end
+  (ontdooi-/refreeze/split/restjes) in `StockIntegrationTest`.
+
+**API-contract (AI):** `docs/API.md` v0.1.29 — versie-header (2026-12-16),
+§1.1 +`REFREEZE_CONFIRMATION_REQUIRED`, §6-model (+3 velden,
+voedselveiligheidsblok), create/PATCH/consume-regels aangepast,
+split-regel, §5 restjes-cross-ref, changelog-regel.
+
+**Frontend (AI) — features/inventory/** (nieuw):
+- `models/inventory_item.dart` — model + helpers: `formatOpenedAgo`,
+  `daysUntilExpiry`, `expiryLabel`, `hoursInStaging`,
+  `formatDisplay`.
+- `services/inventory_service.dart` — list/expiring/create/patch/delete/
+  consume/split + `isRefreezeRequired(ApiException)`-helper +
+  `changed` ValueNotifier (Home + Inventaris refreshen hierop);
+  query-params als strings (`.toString()`).
+- `widgets/location_picker_sheet.dart` — kiesdialoog met Inname-sentinel
+  + 3-niveaus-hints uit `Product.storage`.
+- `widgets/add_item_sheet.dart` — 3 modi (Product / Eigen item /
+  **Restje**); restjes-modus met optionele recept-koppeling en de
+  standaardverval-hint ("Standaard voor restjes: +3 dagen").
+  Product-picker: de rij-subtitle toont nu de **categorienaam** uit
+  de masterlist (i.p.v. de ruwe id — een UUID); de gekozen productnaam
+  is de **waarde** van het "Product"-veld (niet de hint) met een "X"
+  om te wissen — selectiestaat altijd zichtbaar; +`initialProduct`
+  -parameter (sheet opent met het product al toegepast: naam,
+  "1 <eenheid>", voorkeurslocatie).
+- **Producten-pagina** (`products_page.dart` + `product_card.dart`):
+  kaart-actie "In de voorraad zetten" (ook voor globale
+  catalogus-producten — die wél voorraad-items mogen zijn) →
+  `AddItemSheet.show(..., initialProduct:)`; locaties best-effort
+  geladen (de sheet kan altijd nog op de Inname).
+- `widgets/item_action_sheet.dart` — **4 tabs** (vervraagt door de
+  gebruiker: "verdeelt over verbruiken, verplaatsen, splitsen en
+  verwijderen"): Verbruiken (volledig/deels + status-na-gebruik),
+  Verplaatsen (locatiekiesdialoog + ontdooide-toegifte), Splitsen
+  (twee hoeveelheden + doellocatie, standaard Inname), Verwijderen
+  (bevestiging). Refreeze-flow: `409 REFREEZE_CONFIRMATION_REQUIRED`
+  vangen → `AppConfirmDialog` → herproberen met `confirmRefreeze: true`.
+- `pages/inventory_page.dart` — gegroepeerd per locatie (Inname
+  eerst), filter-chips (Alle / Inname / Verlopend) + **locatie-dropdown**
+  (server-side `?locationId=`, items "naam · ruimte", gesorteerd op
+  fysieke ruimte en daarin op naam), zoeken, badges (vervaldatum,
+  ontdooid, "geopend sinds X", "X uur in Inname"), tap item →
+  ItemActionSheet.
+- **Home-dashboard** (`home_content.dart`): `_InventoryStatsCard` —
+  (a) "Spoedig verlopend" (top 3 + teller, deep-link → Inventaris
+  "Verlopend"-filter) en (b) **Inname-teller** ("In de Inname — nog
+  niet weggelaten" via `GET /stock/inventory?staged=true`). Beide
+  best-effort (kaart verzwijgt bij fout).
+- `home_page.dart`: Inventaris-tab aangekoppeld + deep-link-mechanisme
+  (`filter` + `filterVersion`).
+
+**Avatar + groet in het hamburgermenu (AI):**
+- `core/widgets/app_shell.dart`: +`Widget? drawerAvatar`-parameter —
+  boven de eerste scheidingslijn in de drawer, alleen als
+  meegegeven (anonieme schermen: `null` → géén avatar). Core blijft
+  model-onafhankelijk.
+- `features/auth/widgets/drawer_avatar.dart` (nieuw):
+  `drawerAvatarFor(AuthService)` (avatar 72px + "Groet, Voornaam") en
+  `greetingFor(DateTime)` — 04:00–11:59 Goedemorgen, 12:00–17:59
+  Goedemiddag, 18:00–22:59 Goedenavond, 23:00–03:59 Goedenacht.
+  Voornaam = eerste token van `displayName`.
+- Alle 8 ingelogde AppShell-call-sites aangekoppeld
+  (HomeScaffold, settings, profile, ai_settings, storage_locations,
+  members, child_profiles).
+
+**Bug fixes (AI):**
+- **Header verdween** (gebruiker: "my header is gone"): `Flexible`
+  binnen de AppBar-title-Row — de AppBar geeft de title-slot
+  *ongeëindigde* breedte, dus `RenderFlex children have non-zero flex
+  but incoming width constraints are unbounded` → hele header crashte.
+  Fix: `ConstrainedBox(maxWidth: 242)` rond de tekst-kolom,
+  `maxLines: 1` + ellipsis (keuze van de gebruiker: "Overflow-safe
+  maken" i.p.v. het oude ontwerp).
+- ItemActionSheet: status-patches (geopend, vervaldatum, ontdooide)
+  laten de sheet **open** (item in-place refresht); mutaties
+  (gebruiken, verplaatsen, splitsen, verwijderen) sluiten hem.
+- Splits naar Inname vanaf DIEPVRIEZER: target == `null` betekent
+  "verlaat de diepvriezer" → `thawed: true` op het nieuwe item.
+- `test/test_helpers.dart`: `_phoneSurface` — de default test-oppervlakte
+  (800×600) is te kort voor de drawer (inhoud + vaste footer
+  Instellingen/Uitloggen > 600px) waardoor het laatste tab-item
+  deels buiten de clip-rect zat en niet te tikken was; helper stelt nu
+  800×1200 in (zelfde profiel als `profile_page_test.dart`),
+  hersteld via `addTearDown(tester.view.reset)`.
+
+**Tests (AI):**
+- `test/inventory_page_test.dart` (nieuw, **34 tests**): lege-staat,
+  filters (incl. locatie-dropdown → `locationId` + sorteer-order op
+  fysieke ruimte), zoeken, toevoegen (product/eigen/restje),
+  verbruiken (volledig/deels), verplaatsen (+ontdooi-flow), splitsen
+  (+refreeze-bevestiging), status-patches, verwijderen.
+- `test/drawer_avatar_test.dart` (nieuw, **6 tests**): `greetingFor()`
+  per tijdstip (4), avatar + "Goedenavond, Tony" ingelogd, géén avatar
+  anoniem.
+- `test/home_stubs_test.dart`: Inventaris uit de stub-lijst gehaald,
+  mock-routes + Inventaris-tab-check.
+- `test/widget_test.dart`: `calls.last` → `calls.first` voor
+  `POST /auth/login` (het dashboard doet daarna voorraad-calls).
+- `test/products_page_test.dart` (+1, nu **12**): kaart-actie
+  "In de voorraad zetten" → sheet met product al toegepast
+  (naam-voorbeeld, "1 stuk", voorkeurslocatie) → POST met
+  `productId` + `locationId`.
+
+**Mens (beslissingen / review-punten):**
+- Ontdooi-regel: ontdooid mag géén (stille) terugkeer naar
+  DIEPVRIEZER; gedeeltelijk gebruik wél; **refreeze = waarschuwing +
+  bevestiging, géén harde blokkade** (gebruiker-keuze, `409` +
+  `confirmRefreeze`).
+- Restjes uit een gekookt recept zijn **van deze** feature; 3 dagen
+  koelkast standaard; optie om het recept te linken.
+- "Plaats ook op het hoofdscherm een teller van het aantal
+  inventarisitems in staging" — de Inname-teller naast "spoedig
+  verlopend".
+- "In the menu when logged on i also want the users name under the
+  avatar prepended by Goeiemorgen, goedemiddag, goede avond of goede
+  nacht afhankelijke van het tijdstip" — de exacte groet-teksten en
+  de 4-banden-indeling (incl. Goedenacht 23:00–03:59).
+- "My header is gone" → keuze **Overflow-safe maken** (nieuw ontwerp
+  behouden, geen terugval).
+- "Nu is het veel info waardoor het onoverzichtelijk is. Verdeelt het
+  over verbruiken, verplaatsen, splitsen en verwijderen" — de 4-tab
+  layout van ItemActionSheet (zelfde patroon als AddItemSheet).
+- "Ik wil in de voorraad ook nog kunnen filteren op de opslaglocatie"
+  + "ik wil dat opslaglocaties een dropdown is gesorteerd per fysieke
+  locatie" — locatie-**dropdown** (in plaats van chips) onder de
+  status-chips; items "naam · ruimte" gesorteerd op fysieke ruimte,
+  daarin op naam; server-side `?locationId=` (bestaand contract —
+  géén API-verandering).
+- Deels-gebruiken: het veld vraagt naar het **overgebleven** amount
+  ("Wat is er dan over? (van X)") — hoeveelheden zijn vrije tekst, de
+  server kan niet aftrekken, dus "verbruikt" zou dubbelzinnig zijn.
+- "er staat nog een UUID in de picker voor inventaris producten. Het
+  is ook niet duidelijk of er al een product gekozen is. misschien is
+  het ook handig om van de productpagina iets rechtstreeks in de
+  inventaris te steken" — (a) categorienaam in de rij-subtitle,
+  (b) gekozen naam als veldwaarde + "X", (c) kaart-actie
+  "In de voorraad zetten" op eigen én globale producten.
+
+**Status (2026-12-17):**
+- stock-service: `mvn verify` **BUILD SUCCESS**, **57/57 tests**
+  (29 unit + 28 integration, incl. 4 nieuwe v0.1.29 e2e).
+- Frontend: `flutter analyze` **no issues**; `flutter test`
+  **242/242** (202 bestaande + 34 inventory + 6 drawer-avatar,
+  incl. 1 nieuwe products-test).
+- API.md v0.1.29 = bron van waarheid voor §6.

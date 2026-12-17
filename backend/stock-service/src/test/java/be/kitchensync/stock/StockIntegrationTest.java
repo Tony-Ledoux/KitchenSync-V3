@@ -399,6 +399,181 @@ class StockIntegrationTest {
                 .satisfies(n -> assertThat(n.get("customName").asString()).isEqualTo("Bananen"));
     }
 
+    // ── Voedselveiligheid v0.1.29 (thaw / refreeze / split / restjes) ──
+
+    @Test
+    void thawCycleAndRefreezeGuard() {
+        HttpHeaders headers = tenant("u-1", "h-1");
+        JsonNode vriezer = createLocation(headers, "DIEPVRIEZER", "Vriezer", "keuken");
+        JsonNode koelkast = createLocation(headers, "IJSKAST", "IJskast", "keuken");
+        JsonNode bonen = createItem(headers, vriezer.get("id").asString(),
+                "Bonengras", "1 kg", null);
+
+        // Uit de vriezer → automatisch thawed = true.
+        ResponseEntity<String> uit = rest.exchange(
+                "http://localhost:" + port + "/stock/inventory/" + bonen.get("id").asString(),
+                HttpMethod.PATCH,
+                new HttpEntity<>(Map.of("locationId", koelkast.get("id").asString()), headers),
+                String.class);
+        assertThat(uit.getStatusCode().value()).isEqualTo(200);
+        JsonNode na = json.readTree(uit.getBody());
+        assertThat(na.get("thawed").asBoolean()).isTrue();
+
+        // Terug in de vriezer zonder bevestiging → 409 REFREEZE_CONFIRMATION_REQUIRED.
+        ResponseEntity<String> geweigerd = rest.exchange(
+                "http://localhost:" + port + "/stock/inventory/" + bonen.get("id").asString(),
+                HttpMethod.PATCH,
+                new HttpEntity<>(Map.of("locationId", vriezer.get("id").asString()), headers),
+                String.class);
+        assertThat(geweigerd.getStatusCode().value()).isEqualTo(409);
+        JsonNode err = json.readTree(geweigerd.getBody());
+        assertThat(err.get("code").asString()).isEqualTo("REFREEZE_CONFIRMATION_REQUIRED");
+
+        // Item blijft in de koelkast.
+        assertThat(statusBody(headers, "/stock/inventory")).first()
+                .satisfies(n -> assertThat(n.get("locationId").asString()).isEqualTo(
+                        koelkast.get("id").asString()));
+
+        // Met expliciete bevestiging → toegestaan, thawed-blanco blijft staan.
+        ResponseEntity<String> bevestigd = rest.exchange(
+                "http://localhost:" + port + "/stock/inventory/" + bonen.get("id").asString(),
+                HttpMethod.PATCH,
+                new HttpEntity<>(Map.of("locationId", vriezer.get("id").asString(),
+                        "confirmRefreeze", true), headers),
+                String.class);
+        assertThat(bevestigd.getStatusCode().value()).isEqualTo(200);
+        JsonNode terug = json.readTree(bevestigd.getBody());
+        assertThat(terug.get("locationId").asString()).isEqualTo(vriezer.get("id").asString());
+        assertThat(terug.get("thawed").asBoolean()).isTrue();
+
+        // User-override: thawed = false → herinvriezen mag weer zonder bevestiging.
+        ResponseEntity<String> override = rest.exchange(
+                "http://localhost:" + port + "/stock/inventory/" + bonen.get("id").asString(),
+                HttpMethod.PATCH,
+                new HttpEntity<>(Map.of("thawed", false), headers),
+                String.class);
+        assertThat(override.getStatusCode().value()).isEqualTo(200);
+        assertThat(json.readTree(override.getBody()).get("thawed").asBoolean()).isFalse();
+    }
+
+    @Test
+    void splitOutOfFreezerThawsOnlyThePiece() {
+        HttpHeaders headers = tenant("u-1", "h-1");
+        JsonNode vriezer = createLocation(headers, "DIEPVRIEZER", "Vriezer", "keuken");
+        JsonNode koelkast = createLocation(headers, "IJSKAST", "IJskast", "keuken");
+        JsonNode bonen = createItem(headers, vriezer.get("id").asString(),
+                "Bonengras", "1 kg", null);
+
+        ResponseEntity<String> split = rest.exchange(
+                "http://localhost:" + port + "/stock/inventory/" + bonen.get("id").asString() + "/split",
+                HttpMethod.POST,
+                new HttpEntity<>(Map.of("originalQuantityText", "750 g",
+                        "splitQuantityText", "250 g",
+                        "locationId", koelkast.get("id").asString()), headers),
+                String.class);
+        assertThat(split.getStatusCode().value()).isEqualTo(200);
+        JsonNode stuk = json.readTree(split.getBody());
+
+        // Nieuw item (andere id), in de koelkast, ontdooide.
+        assertThat(stuk.get("id").asString()).isNotEqualTo(bonen.get("id").asString());
+        assertThat(stuk.get("locationId").asString()).isEqualTo(koelkast.get("id").asString());
+        assertThat(stuk.get("quantityText").asString()).isEqualTo("250 g");
+        assertThat(stuk.get("thawed").asBoolean()).isTrue();
+        assertThat(stuk.get("customName").asString()).isEqualTo("Bonengras");
+
+        // Origineel: 750 g, nog in de vriezer, nog niet ontdooide.
+        assertThat(statusBody(headers, "/stock/inventory")).hasSize(2);
+        JsonNode origineel = statusBody(headers,
+                "/stock/inventory?locationId=" + vriezer.get("id").asString()).get(0);
+        assertThat(origineel.get("quantityText").asString()).isEqualTo("750 g");
+        assertThat(origineel.get("thawed").asBoolean()).isFalse();
+    }
+
+    @Test
+    void splitPieceIntoFreezerRespectsGuard() {
+        HttpHeaders headers = tenant("u-1", "h-1");
+        JsonNode koelkast = createLocation(headers, "IJSKAST", "IJskast", "keuken");
+        JsonNode vriezer = createLocation(headers, "DIEPVRIEZER", "Vriezer", "keuken");
+        // Ontdooide item in de koelkast (thawed = true via create).
+        var body = new java.util.LinkedHashMap<String, Object>();
+        body.put("locationId", koelkast.get("id").asString());
+        body.put("customName", "Kip");
+        body.put("quantityText", "4 stuks");
+        body.put("thawed", true);
+        ResponseEntity<String> created = rest.exchange(
+                "http://localhost:" + port + "/stock/inventory",
+                HttpMethod.POST, new HttpEntity<>(body, headers), String.class);
+        assertThat(created.getStatusCode().value()).isEqualTo(200);
+        JsonNode kip = json.readTree(created.getBody());
+
+        // Split naar de vriezer zonder bevestiging → 409.
+        ResponseEntity<String> geweigerd = rest.exchange(
+                "http://localhost:" + port + "/stock/inventory/" + kip.get("id").asString() + "/split",
+                HttpMethod.POST,
+                new HttpEntity<>(Map.of("originalQuantityText", "3 stuks",
+                        "splitQuantityText", "1 stuk",
+                        "locationId", vriezer.get("id").asString()), headers),
+                String.class);
+        assertThat(geweigerd.getStatusCode().value()).isEqualTo(409);
+        assertThat(json.readTree(geweigerd.getBody()).get("code").asString())
+                .isEqualTo("REFREEZE_CONFIRMATION_REQUIRED");
+
+        // Origineel ongewijzigd (transactie teruggezet).
+        assertThat(statusBody(headers, "/stock/inventory")).hasSize(1);
+    }
+
+    @Test
+    void leftoversGetDefaultExpiryPerLocationType() {
+        HttpHeaders headers = tenant("u-1", "h-1");
+        JsonNode koelkast = createLocation(headers, "IJSKAST", "IJskast", "keuken");
+        JsonNode vriezer = createLocation(headers, "DIEPVRIEZER", "Vriezer", "keuken");
+        JsonNode kast = createLocation(headers, "KAST", "Kast", "keuken");
+
+        // Zonder locatie (Inname) → koelkast-default (+3d).
+        JsonNode restje = leftover(headers, null, "Gekookte kip");
+        assertThat(restje.get("expiresAt").asString())
+                .isEqualTo(LocalDate.now().plusDays(3).toString());
+
+        // In de vriezer → +90d.
+        JsonNode restjeVriezer = leftover(headers, vriezer.get("id").asString(), "Gekookte kip");
+        assertThat(restjeVriezer.get("expiresAt").asString())
+                .isEqualTo(LocalDate.now().plusDays(90).toString());
+
+        // In de kast → +2d (minder dan de koelkast).
+        JsonNode restjeKast = leftover(headers, kast.get("id").asString(), "Gekookte kip");
+        assertThat(restjeKast.get("expiresAt").asString())
+                .isEqualTo(LocalDate.now().plusDays(2).toString());
+
+        // Expliciete datum wint altijd.
+        String expliciet = LocalDate.now().plusDays(1).toString();
+        ResponseEntity<String> metDatum = rest.exchange(
+                "http://localhost:" + port + "/stock/inventory",
+                HttpMethod.POST,
+                new HttpEntity<>(new java.util.LinkedHashMap<>(Map.of(
+                        "locationId", koelkast.get("id").asString(),
+                        "customName", "Gekookte kip",
+                        "quantityText", "2 porties",
+                        "expiresAt", expliciet,
+                        "source", Map.of("type", "PREPARED_MEAL"))), headers),
+                String.class);
+        assertThat(json.readTree(metDatum.getBody()).get("expiresAt").asString()).isEqualTo(expliciet);
+    }
+
+    private JsonNode leftover(HttpHeaders headers, String locationId, String name) {
+        var body = new java.util.LinkedHashMap<String, Object>();
+        if (locationId != null) {
+            body.put("locationId", locationId);
+        }
+        body.put("customName", name);
+        body.put("quantityText", "2 porties");
+        body.put("source", Map.of("type", "PREPARED_MEAL"));
+        ResponseEntity<String> created = rest.exchange(
+                "http://localhost:" + port + "/stock/inventory",
+                HttpMethod.POST, new HttpEntity<>(body, headers), String.class);
+        assertThat(created.getStatusCode().value()).isEqualTo(200);
+        return json.readTree(created.getBody());
+    }
+
     // ── Interne cascade ─────────────────────────────────────────────
 
     @Test

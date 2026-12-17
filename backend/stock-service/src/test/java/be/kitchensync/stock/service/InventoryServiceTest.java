@@ -2,6 +2,8 @@ package be.kitchensync.stock.service;
 
 import be.kitchensync.stock.domain.InventoryItem;
 import be.kitchensync.stock.domain.ItemSourceType;
+import be.kitchensync.stock.domain.LocationType;
+import be.kitchensync.stock.domain.StorageLocation;
 import be.kitchensync.stock.repository.InventoryRepository;
 import be.kitchensync.stock.repository.LocationRepository;
 import be.kitchensync.stock.web.ApiException;
@@ -10,10 +12,10 @@ import be.kitchensync.stock.web.dto.CreateItemRequest;
 import be.kitchensync.stock.web.dto.ItemDto;
 import be.kitchensync.stock.web.dto.ItemSource;
 import be.kitchensync.stock.web.dto.PatchItemRequest;
+import be.kitchensync.stock.web.dto.SplitRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -24,14 +26,15 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
  * Unit-tests voor {@link InventoryService} (Mockito): tenancy,
- * staging-flow (locationId=null ↔ PATCH), consume-semantiek en filters.
+ * staging-flow (locationId=null ↔ PATCH), consume-semantiek, filters,
+ * en de voedselveiligheidsregels v0.1.23 (thaw-status, refreeze-guard,
+ * split, restjes-default).
  */
 @ExtendWith(MockitoExtension.class)
 class InventoryServiceTest {
@@ -40,6 +43,8 @@ class InventoryServiceTest {
     private static final String OTHER_TENANT = "h-ander";
     private static final String ITEM_ID = "inv-1";
     private static final String LOCATION_ID = "loc-1";
+    private static final String FREEZER_ID = "loc-vriezer";
+    private static final String FRIDGE_ID = "loc-koelkast";
 
     @Mock
     InventoryRepository inventory;
@@ -50,7 +55,8 @@ class InventoryServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new InventoryService(inventory, locations);
+        // Defaults per locatietype: koelkast 3, vriezer 90, kast 2, ander 2.
+        service = new InventoryService(inventory, locations, 3, 90, 2, 2);
     }
 
     private static InventoryItem item(String householdId, String locationId) {
@@ -60,31 +66,38 @@ class InventoryServiceTest {
         return item;
     }
 
+    private static StorageLocation location(String id, String householdId, LocationType type) {
+        return new StorageLocation(id, householdId, type, "toestel", "keuken");
+    }
+
+    // ── Create ──────────────────────────────────────────────────────────
+
     @Test
     void createWithoutLocationLandsInStaging() {
         when(inventory.save(any(InventoryItem.class))).thenAnswer(inv -> inv.getArgument(0));
 
         ItemDto dto = service.create(HOUSEHOLD,
-                new CreateItemRequest(null, null, "Melk", "fles", "1 fles", null, null));
+                new CreateItemRequest(null, null, "Melk", "fles", "1 fles", null, null, null, null));
 
         assertThat(dto.locationId()).isNull();
         assertThat(dto.customName()).isEqualTo("Melk");
+        assertThat(dto.thawed()).isFalse();
     }
 
     @Test
     void createRequiresProductOrCustomName() {
         assertThatThrownBy(() -> service.create(HOUSEHOLD,
-                new CreateItemRequest(null, null, null, null, "1", null, null)))
+                new CreateItemRequest(null, null, null, null, "1", null, null, null, null)))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(400));
     }
 
     @Test
     void createWithForeignLocationThrows404() {
-        when(locations.existsByIdAndHouseholdId(LOCATION_ID, HOUSEHOLD)).thenReturn(false);
+        when(locations.findById(LOCATION_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.create(HOUSEHOLD,
-                new CreateItemRequest(LOCATION_ID, null, "Melk", null, "1 fles", null, null)))
+                new CreateItemRequest(LOCATION_ID, null, "Melk", null, "1 fles", null, null, null, null)))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(404));
     }
@@ -92,10 +105,11 @@ class InventoryServiceTest {
     @Test
     void createWithOwnLocationSucceeds() {
         when(inventory.save(any(InventoryItem.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(locations.existsByIdAndHouseholdId(LOCATION_ID, HOUSEHOLD)).thenReturn(true);
+        when(locations.findById(LOCATION_ID))
+                .thenReturn(Optional.of(location(LOCATION_ID, HOUSEHOLD, LocationType.IJSKAST)));
 
         ItemDto dto = service.create(HOUSEHOLD,
-                new CreateItemRequest(LOCATION_ID, null, "Melk", null, "1 fles", null, null));
+                new CreateItemRequest(LOCATION_ID, null, "Melk", null, "1 fles", null, null, null, null));
 
         assertThat(dto.locationId()).isEqualTo(LOCATION_ID);
     }
@@ -107,7 +121,8 @@ class InventoryServiceTest {
         ItemDto dto = service.create(HOUSEHOLD,
                 new CreateItemRequest(null, null, "Groente-bitterballen", "stuks", "6 stuks",
                         LocalDate.of(2026, 12, 16),
-                        new ItemSource(ItemSourceType.PREPARED_MEAL, "meal-1", "recipe-1")));
+                        new ItemSource(ItemSourceType.PREPARED_MEAL, "meal-1", "recipe-1"),
+                        null, null));
 
         assertThat(dto.source()).isNotNull();
         assertThat(dto.source().type()).isEqualTo(ItemSourceType.PREPARED_MEAL);
@@ -115,24 +130,84 @@ class InventoryServiceTest {
     }
 
     @Test
+    void leftoversWithoutExpiryGetFridgeDefault() {
+        when(inventory.save(any(InventoryItem.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        ItemDto dto = service.create(HOUSEHOLD,
+                new CreateItemRequest(null, null, "Gekookte kip", "stuks", "2 porties",
+                        null,
+                        new ItemSource(ItemSourceType.PREPARED_MEAL, null, null),
+                        null, null));
+
+        assertThat(dto.expiresAt()).isEqualTo(LocalDate.now().plusDays(3));
+    }
+
+    @Test
+    void leftoversInFreezerGetFreezerDefault() {
+        when(inventory.save(any(InventoryItem.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(locations.findById(FREEZER_ID))
+                .thenReturn(Optional.of(location(FREEZER_ID, HOUSEHOLD, LocationType.DIEPVRIEZER)));
+
+        ItemDto dto = service.create(HOUSEHOLD,
+                new CreateItemRequest(FREEZER_ID, null, "Gekookte kip", "stuks", "2 porties",
+                        null,
+                        new ItemSource(ItemSourceType.PREPARED_MEAL, null, null),
+                        null, null));
+
+        assertThat(dto.expiresAt()).isEqualTo(LocalDate.now().plusDays(90));
+    }
+
+    @Test
+    void leftoversInCabinetGetCabinetDefaultShorterThanFridge() {
+        when(inventory.save(any(InventoryItem.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(locations.findById("loc-kast"))
+                .thenReturn(Optional.of(location("loc-kast", HOUSEHOLD, LocationType.KAST)));
+
+        ItemDto dto = service.create(HOUSEHOLD,
+                new CreateItemRequest("loc-kast", null, "Gekookte kip", "stuks", "2 porties",
+                        null,
+                        new ItemSource(ItemSourceType.PREPARED_MEAL, null, null),
+                        null, null));
+
+        assertThat(dto.expiresAt()).isEqualTo(LocalDate.now().plusDays(2));
+        assertThat(dto.expiresAt()).isBefore(LocalDate.now().plusDays(3)); // < koelkast
+    }
+
+    @Test
+    void leftoversWithExplicitExpiryKeepIt() {
+        when(inventory.save(any(InventoryItem.class))).thenAnswer(inv -> inv.getArgument(0));
+        LocalDate explicit = LocalDate.now().plusDays(1);
+
+        ItemDto dto = service.create(HOUSEHOLD,
+                new CreateItemRequest(null, null, "Gekookte kip", "stuks", "2 porties",
+                        explicit,
+                        new ItemSource(ItemSourceType.PREPARED_MEAL, null, null),
+                        null, null));
+
+        assertThat(dto.expiresAt()).isEqualTo(explicit);
+    }
+
+    // ── Patch: staging + tenancy ────────────────────────────────────────
+
+    @Test
     void patchStagedTrueMovesBackToStagingEvenIfLocationGiven() {
         InventoryItem item = item(HOUSEHOLD, LOCATION_ID);
         when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item));
 
         ItemDto dto = service.patch(HOUSEHOLD, ITEM_ID,
-                new PatchItemRequest("loc-anders", true, null, null));
+                new PatchItemRequest("loc-anders", true, null, null, null, null, null));
 
         assertThat(dto.locationId()).isNull();
-        verify(locations, never()).existsByIdAndHouseholdId(anyString(), anyString());
+        verify(locations, never()).findById("loc-anders"); // doel wordt genegeerd
     }
 
     @Test
     void patchToForeignLocationThrows404() {
         when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item(HOUSEHOLD, null)));
-        when(locations.existsByIdAndHouseholdId("loc-anders", HOUSEHOLD)).thenReturn(false);
+        when(locations.findById("loc-anders")).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.patch(HOUSEHOLD, ITEM_ID,
-                new PatchItemRequest("loc-anders", null, null, null)))
+                new PatchItemRequest("loc-anders", null, null, null, null, null, null)))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(404));
     }
@@ -142,10 +217,204 @@ class InventoryServiceTest {
         when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item(OTHER_TENANT, null)));
 
         assertThatThrownBy(() -> service.patch(HOUSEHOLD, ITEM_ID,
-                new PatchItemRequest(null, null, "x", null)))
+                new PatchItemRequest(null, null, "x", null, null, null, null)))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(404));
     }
+
+    // ── Thaw-status + refreeze-regel (v0.1.23) ──────────────────────────
+
+    @Test
+    void patchOutOfFreezerSetsThawed() {
+        InventoryItem item = item(HOUSEHOLD, FREEZER_ID);
+        when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item));
+        when(locations.findById(FREEZER_ID))
+                .thenReturn(Optional.of(location(FREEZER_ID, HOUSEHOLD, LocationType.DIEPVRIEZER)));
+        when(locations.findById(FRIDGE_ID))
+                .thenReturn(Optional.of(location(FRIDGE_ID, HOUSEHOLD, LocationType.IJSKAST)));
+
+        ItemDto dto = service.patch(HOUSEHOLD, ITEM_ID,
+                new PatchItemRequest(FRIDGE_ID, null, null, null, null, null, null));
+
+        assertThat(dto.locationId()).isEqualTo(FRIDGE_ID);
+        assertThat(dto.thawed()).isTrue();
+    }
+
+    @Test
+    void patchOutOfFreezerToStagingSetsThawed() {
+        InventoryItem item = item(HOUSEHOLD, FREEZER_ID);
+        when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item));
+        when(locations.findById(FREEZER_ID))
+                .thenReturn(Optional.of(location(FREEZER_ID, HOUSEHOLD, LocationType.DIEPVRIEZER)));
+
+        ItemDto dto = service.patch(HOUSEHOLD, ITEM_ID,
+                new PatchItemRequest(null, true, null, null, null, null, null));
+
+        assertThat(dto.locationId()).isNull();
+        assertThat(dto.thawed()).isTrue();
+    }
+
+    @Test
+    void patchIntoFreezerRequiresConfirmationWhenThawed() {
+        InventoryItem item = item(HOUSEHOLD, FRIDGE_ID);
+        item.setThawed(true);
+        when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item));
+        when(locations.findById(FRIDGE_ID))
+                .thenReturn(Optional.of(location(FRIDGE_ID, HOUSEHOLD, LocationType.IJSKAST)));
+        when(locations.findById(FREEZER_ID))
+                .thenReturn(Optional.of(location(FREEZER_ID, HOUSEHOLD, LocationType.DIEPVRIEZER)));
+
+        assertThatThrownBy(() -> service.patch(HOUSEHOLD, ITEM_ID,
+                new PatchItemRequest(FREEZER_ID, null, null, null, null, null, null)))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> {
+                    ApiException api = (ApiException) ex;
+                    assertThat(api.getStatus()).isEqualTo(409);
+                    assertThat(api.getCode()).isEqualTo("REFREEZE_CONFIRMATION_REQUIRED");
+                });
+    }
+
+    @Test
+    void patchIntoFreezerAllowedWithConfirmation() {
+        InventoryItem item = item(HOUSEHOLD, FRIDGE_ID);
+        item.setThawed(true);
+        when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item));
+        when(locations.findById(FRIDGE_ID))
+                .thenReturn(Optional.of(location(FRIDGE_ID, HOUSEHOLD, LocationType.IJSKAST)));
+        when(locations.findById(FREEZER_ID))
+                .thenReturn(Optional.of(location(FREEZER_ID, HOUSEHOLD, LocationType.DIEPVRIEZER)));
+
+        ItemDto dto = service.patch(HOUSEHOLD, ITEM_ID,
+                new PatchItemRequest(FREEZER_ID, null, null, null, null, null, true));
+
+        assertThat(dto.locationId()).isEqualTo(FREEZER_ID);
+        assertThat(dto.thawed()).isTrue(); // historie blijft staan
+    }
+
+    @Test
+    void patchIntoFreezerFreshItemAllowed() {
+        InventoryItem item = item(HOUSEHOLD, FRIDGE_ID);
+        when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item));
+        when(locations.findById(FRIDGE_ID))
+                .thenReturn(Optional.of(location(FRIDGE_ID, HOUSEHOLD, LocationType.IJSKAST)));
+        when(locations.findById(FREEZER_ID))
+                .thenReturn(Optional.of(location(FREEZER_ID, HOUSEHOLD, LocationType.DIEPVRIEZER)));
+
+        ItemDto dto = service.patch(HOUSEHOLD, ITEM_ID,
+                new PatchItemRequest(FREEZER_ID, null, null, null, null, null, null));
+
+        assertThat(dto.locationId()).isEqualTo(FREEZER_ID);
+        assertThat(dto.thawed()).isFalse();
+    }
+
+    @Test
+    void patchThawedOverrideCanBeCleared() {
+        InventoryItem item = item(HOUSEHOLD, FRIDGE_ID);
+        item.setThawed(true);
+        when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item));
+
+        ItemDto dto = service.patch(HOUSEHOLD, ITEM_ID,
+                new PatchItemRequest(null, null, null, null, false, null, null));
+
+        assertThat(dto.thawed()).isFalse();
+    }
+
+    @Test
+    void patchCanSetOpenedAt() {
+        InventoryItem item = item(HOUSEHOLD, null);
+        when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item));
+
+        ItemDto dto = service.patch(HOUSEHOLD, ITEM_ID,
+                new PatchItemRequest(null, null, null, null, null, LocalDate.now(), null));
+
+        assertThat(dto.openedAt()).isEqualTo(LocalDate.now());
+    }
+
+    // ── Split (v0.1.23) ─────────────────────────────────────────────────
+
+    @Test
+    void splitOutOfFreezerThawsThePieceButNotTheOriginal() {
+        InventoryItem item = item(HOUSEHOLD, FREEZER_ID);
+        item.setCustomName("Bonengras");
+        item.setQuantityText("1 kg");
+        when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item));
+        when(inventory.save(any(InventoryItem.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(locations.findById(FREEZER_ID))
+                .thenReturn(Optional.of(location(FREEZER_ID, HOUSEHOLD, LocationType.DIEPVRIEZER)));
+        when(locations.findById(FRIDGE_ID))
+                .thenReturn(Optional.of(location(FRIDGE_ID, HOUSEHOLD, LocationType.IJSKAST)));
+
+        ItemDto piece = service.split(HOUSEHOLD, ITEM_ID,
+                new SplitRequest("750 g", "250 g", FRIDGE_ID, null));
+
+        assertThat(piece.customName()).isEqualTo("Bonengras");
+        assertThat(piece.quantityText()).isEqualTo("250 g");
+        assertThat(piece.locationId()).isEqualTo(FRIDGE_ID);
+        assertThat(piece.thawed()).isTrue(); // stuk verlaat de vriezer
+        assertThat(item.getQuantityText()).isEqualTo("750 g"); // origineel blijft in de vriezer
+        assertThat(item.isThawed()).isFalse();
+    }
+
+    @Test
+    void splitIntoFreezerOfThawedItemRequiresConfirmation() {
+        InventoryItem item = item(HOUSEHOLD, FRIDGE_ID);
+        item.setThawed(true);
+        when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item));
+        when(locations.findById(FRIDGE_ID))
+                .thenReturn(Optional.of(location(FRIDGE_ID, HOUSEHOLD, LocationType.IJSKAST)));
+        when(locations.findById(FREEZER_ID))
+                .thenReturn(Optional.of(location(FREEZER_ID, HOUSEHOLD, LocationType.DIEPVRIEZER)));
+
+        assertThatThrownBy(() -> service.split(HOUSEHOLD, ITEM_ID,
+                new SplitRequest("750 g", "250 g", FREEZER_ID, null)))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getCode()).isEqualTo(
+                        "REFREEZE_CONFIRMATION_REQUIRED"));
+    }
+
+    @Test
+    void splitOfFreshItemIntoFreezerIsAllowed() {
+        InventoryItem item = item(HOUSEHOLD, FRIDGE_ID);
+        when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item));
+        when(inventory.save(any(InventoryItem.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(locations.findById(FRIDGE_ID))
+                .thenReturn(Optional.of(location(FRIDGE_ID, HOUSEHOLD, LocationType.IJSKAST)));
+        when(locations.findById(FREEZER_ID))
+                .thenReturn(Optional.of(location(FREEZER_ID, HOUSEHOLD, LocationType.DIEPVRIEZER)));
+
+        ItemDto piece = service.split(HOUSEHOLD, ITEM_ID,
+                new SplitRequest("750 g", "250 g", FREEZER_ID, null));
+
+        assertThat(piece.locationId()).isEqualTo(FREEZER_ID);
+        assertThat(piece.thawed()).isFalse();
+    }
+
+    @Test
+    void splitWithoutLocationsKeepsPieceInStaging() {
+        InventoryItem item = item(HOUSEHOLD, FREEZER_ID);
+        when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item));
+        when(inventory.save(any(InventoryItem.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(locations.findById(FREEZER_ID))
+                .thenReturn(Optional.of(location(FREEZER_ID, HOUSEHOLD, LocationType.DIEPVRIEZER)));
+
+        ItemDto piece = service.split(HOUSEHOLD, ITEM_ID,
+                new SplitRequest("750 g", "250 g", null, null));
+
+        assertThat(piece.locationId()).isNull(); // Inname
+        assertThat(piece.thawed()).isTrue(); // uit de vriezer gehaald
+    }
+
+    @Test
+    void splitRequiresBothQuantities() {
+        when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item(HOUSEHOLD, null)));
+
+        assertThatThrownBy(() -> service.split(HOUSEHOLD, ITEM_ID,
+                new SplitRequest("750 g", " ", null, null)))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(400));
+    }
+
+    // ── Consume (thaw-status blijft onaangetast) ────────────────────────
 
     @Test
     void consumeWithoutQuantityDeletesItem() {
@@ -169,6 +438,21 @@ class InventoryServiceTest {
         assertThat(item.getQuantityText()).isEqualTo("1 stuks");
         verify(inventory, never()).delete(any());
     }
+
+    @Test
+    void consumeKeepsThawedStatusAndLocation() {
+        InventoryItem item = item(HOUSEHOLD, FRIDGE_ID);
+        item.setThawed(true);
+        when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item));
+
+        Optional<ItemDto> remaining = service.consume(HOUSEHOLD, ITEM_ID, new ConsumeRequest("750 g"));
+
+        assertThat(remaining).isPresent();
+        assertThat(remaining.get().thawed()).isTrue();
+        assertThat(remaining.get().locationId()).isEqualTo(FRIDGE_ID);
+    }
+
+    // ── Lijst: filters + sortering ──────────────────────────────────────
 
     @Test
     void listFiltersStagingSearchAndExpiry() {
@@ -220,4 +504,5 @@ class InventoryServiceTest {
         List<ItemDto> sorted = service.list(HOUSEHOLD, null, null, null, null);
         assertThat(sorted).extracting(ItemDto::customName).containsExactly("soon", "later", "none");
     }
+
 }

@@ -16,6 +16,15 @@ spring:
 stock:
   # "soon to expire" horizon for the Home dashboard (days)
   expiry-warning-days: ${EXPIRY_WARNING_DAYS:7}
+  # Gekookte restjes (PREPARED_MEAL) zonder expliciete vervaldatum krijgen
+  # per locatietype een standaard-verval (v0.1.23, days). Alleen defaults —
+  # een expliciete vervaldatum (user) wint altijd. Inname (nog geen locatie)
+  # telt mee als koelkast (het conservatieve geval — uit de koeling).
+  leftovers-default-days:
+    IJSKAST: ${LEFTOVERS_DEFAULT_DAYS_IJSKAST:3}
+    DIEPVRIEZER: ${LEFTOVERS_DEFAULT_DAYS_DIEPVRIEZER:90}
+    KAST: ${LEFTOVERS_DEFAULT_DAYS_KAST:2}
+    ANDER: ${LEFTOVERS_DEFAULT_DAYS_ANDER:2}
 
 management:
   endpoints:

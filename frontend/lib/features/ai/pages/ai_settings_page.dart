@@ -13,6 +13,7 @@ import 'package:frontend/core/widgets/app_text_field.dart';
 import 'package:frontend/core/widgets/error_box.dart';
 import 'package:frontend/features/auth/models/user.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
+import 'package:frontend/features/auth/widgets/drawer_avatar.dart';
 
 import '../models/ai_settings.dart';
 import '../services/ai_service.dart';
@@ -281,6 +282,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
       // Vanuit dit scherm: één stap terug naar het instellingenscherm.
       onSettings: () => Navigator.of(context).pop(),
       onLogout: () => SettingsNav.logout(context, widget.auth),
+      drawerAvatar: drawerAvatarFor(widget.auth),
       body: _buildBody(theme),
       bottomBar: _isOwner
           ? SafeArea(

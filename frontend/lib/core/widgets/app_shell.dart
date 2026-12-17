@@ -37,6 +37,7 @@ class AppShell extends StatelessWidget {
     this.menuItems = const [],
     this.onSettings,
     this.onLogout,
+    this.drawerAvatar,
     this.bottomBar,
     this.floatingActionButton,
     this.automaticallyImplyLeading = true,
@@ -55,6 +56,12 @@ class AppShell extends StatelessWidget {
 
   /// "Instellingen" in het menu (altijd aanwezig).
   final VoidCallback? onSettings;
+
+  /// Avatar van de ingelogde user bovenaan het menu (boven de eerste
+  /// scheidingslijn); `null` = geen avatar (anonieme schermen). De roeper
+  /// bouwt de widget zelf (bv. een `AppAvatar` met initialen + avatar-lading)
+  /// — [AppShell] blijft model-onafhankelijk.
+  final Widget? drawerAvatar;
 
   /// "Uitloggen" onderaan het menu; `null` = item niet tonen (niet
   /// ingelogd). De bevestigingsdialoog toont [AppShell] zelf.
@@ -87,37 +94,53 @@ class AppShell extends StatelessWidget {
         // Subtitel mag de volle balkbreedte vullen (ellips op te lang),
         // maar de logo-rij blijft compact.
         constraints: const BoxConstraints(maxWidth: 320),
-        child: Column(
+        child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
+            Column(
               children: [
+                SizedBox(height: 5),
                 Image.asset(
                   'assets/images/login_hero.png',
-                  width: 30,
-                  height: 30,
+                  width: 70,
+                  height: 70,
                   fit: BoxFit.contain,
                   filterQuality: FilterQuality.medium,
                 ),
-                const SizedBox(width: 8),
-                Text(
-                  'KitchenSync',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.3,
-                  ),
-                ),
               ],
             ),
-            Text(
-              pageTitle,
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+            const SizedBox(width: 8),
+            // [ConstrainedBox(maxWidth: 242)] = 320 − logo(70) − gap(8):
+            // de tekst-kolom mag nooit de balkbreedte overschrijden
+            // (met een brede test-font zou de vaste breedte anders met
+            // ~3px overlopen). GEEN [Flexible]/[Expanded] hier: de
+            // AppBar-title-spoelt onbeperkte breedte door, waar flex
+            // een harde layout-error van maakt (header verdwijnt).
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 242),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(height: 5),
+                  Text(
+                    'KitchenSync',
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.3,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Text(
+                    pageTitle,
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
@@ -148,8 +171,7 @@ class AppShell extends StatelessWidget {
             builder: (menuContext) => IconButton(
               icon: const Icon(Icons.menu),
               tooltip: 'Menu',
-              onPressed: () =>
-                  Scaffold.of(menuContext).openEndDrawer(),
+              onPressed: () => Scaffold.of(menuContext).openEndDrawer(),
             ),
           ),
         ],
@@ -159,6 +181,7 @@ class AppShell extends StatelessWidget {
         menuItems: menuItems,
         onSettings: onSettings,
         onLogout: onLogout,
+        drawerAvatar: drawerAvatar,
       ),
       bottomNavigationBar: bottomBar,
       floatingActionButton: floatingActionButton,
@@ -176,12 +199,15 @@ class _AppMenuDrawer extends StatelessWidget {
     required this.menuItems,
     required this.onSettings,
     required this.onLogout,
+    this.drawerAvatar,
   });
 
   final String pageTitle;
+
   final List<AppMenuItem> menuItems;
   final VoidCallback? onSettings;
   final Future<void> Function()? onLogout;
+  final Widget? drawerAvatar;
 
   /// Bevestigingsdialoog vóór `POST /auth/logout` (zelfde tekst als de
   /// "Sessie"-sectie in de instellingen). De drawer sluit eerst; de
@@ -228,35 +254,51 @@ class _AppMenuDrawer extends StatelessWidget {
                 ),
               ),
             ),
+            // Scrollbaar middendeel: de avatar én de navigatie-tabs.
+            // [SingleChildScrollView] + [Column] (niet [ListView]): het menu
+            // is een vaste, korte lijst en [Column] bouwt al zijn kinderen
+            // *eager* — een lazy [ListView] bouwt items ver buiten de viewport
+            // niet, waardoor items op kleine schermen uit de boom verdwenen.
+            // Scroll gedrag blijft identiek (SingleChildScrollView).
             Expanded(
-              child: ListView(
+              child: SingleChildScrollView(
                 padding: EdgeInsets.zero,
-                children: [
-                  for (final item in menuItems)
-                    ListTile(
-                      leading: Icon(item.icon),
-                      title: Text(item.label),
-                      selected: item.label == pageTitle,
-                      onTap: item.onTap == null
-                          ? null
-                          : () {
-                              Scaffold.of(context).closeEndDrawer();
-                              item.onTap!();
-                            },
-                    ),
-                  if (menuItems.isNotEmpty)
-                    const Divider(indent: 16, endIndent: 16),
-                  ListTile(
-                    leading: const Icon(Icons.settings_outlined),
-                    title: const Text('Instellingen'),
-                    selected: pageTitle == 'Instellingen',
-                    onTap: () {
-                      Scaffold.of(context).closeEndDrawer();
-                      onSettings?.call();
-                    },
-                  ),
-                ],
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (drawerAvatar != null) ...[
+                      drawerAvatar!,
+                      const Divider(indent: 16, endIndent: 16),
+                    ],
+                    for (final item in menuItems)
+                      ListTile(
+                        leading: Icon(item.icon),
+                        title: Text(item.label),
+                        selected: item.label == pageTitle,
+                        onTap: item.onTap == null
+                            ? null
+                            : () {
+                                Scaffold.of(context).closeEndDrawer();
+                                item.onTap!();
+                              },
+                      ),
+                  ],
+                ),
               ),
+            ),
+            // Instellingen: altijd zichtbaar onderaan het menu (gepind, buiten
+            // de scrollbare lijst) — op elk scherm bereikbaar, ook op kleine
+            // schermen waar de tabs erboven scrollen.
+            if (menuItems.isNotEmpty)
+              const Divider(indent: 16, endIndent: 16),
+            ListTile(
+              leading: const Icon(Icons.settings_outlined),
+              title: const Text('Instellingen'),
+              selected: pageTitle == 'Instellingen',
+              onTap: () {
+                Scaffold.of(context).closeEndDrawer();
+                onSettings?.call();
+              },
             ),
             // Uitloggen: laatste item, onderaan het menu (gepind via
             // de Column — buiten de scrollbare lijst).
@@ -266,8 +308,10 @@ class _AppMenuDrawer extends StatelessWidget {
                 padding: const EdgeInsets.only(bottom: 8),
                 child: ListTile(
                   leading: Icon(Icons.logout, color: error),
-                  title: Text('Uitloggen',
-                      style: TextStyle(color: error, fontWeight: FontWeight.w600)),
+                  title: Text(
+                    'Uitloggen',
+                    style: TextStyle(color: error, fontWeight: FontWeight.w600),
+                  ),
                   onTap: () => _confirmLogout(context),
                 ),
               ),

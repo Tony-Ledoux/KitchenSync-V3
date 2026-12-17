@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:frontend/core/widgets/app_shell.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
+import 'package:frontend/features/auth/widgets/drawer_avatar.dart';
 import 'package:frontend/features/files/services/file_service.dart';
 
 import '../widgets/sections/account_section.dart';
@@ -64,6 +65,8 @@ class _SettingsPageState extends State<SettingsPage> {
             onLogout: loggedIn
                 ? () => SettingsNav.logout(context, widget.auth)
                 : null,
+            // Avatar bovenaan het menu (alleen als er een sessie is).
+            drawerAvatar: loggedIn ? drawerAvatarFor(widget.auth) : null,
             // Terug-pijl alleen als dit scherm gepusht is (van het
             // dashboard); bij 0 huishoudens is het de root.
             automaticallyImplyLeading: Navigator.of(context).canPop(),

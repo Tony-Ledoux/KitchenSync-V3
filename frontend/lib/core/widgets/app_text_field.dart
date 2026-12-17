@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 class AppTextField extends StatelessWidget {
   const AppTextField({
     super.key,
-    required this.controller,
+    this.controller,
     required this.label,
     this.helper,
     this.error,
@@ -24,7 +24,9 @@ class AppTextField extends StatelessWidget {
     this.onChanged,
   });
 
-  final TextEditingController controller;
+  /// `null` = onbestuurd veld (alleen tonen/klikken — bv. een "Kies…"
+  /// rij die een picker opent; [onTap] doet het werk, géén invoer).
+  final TextEditingController? controller;
   final String label;
   final String? helper;
   final String? error;

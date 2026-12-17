@@ -381,7 +381,7 @@ void main() {
       // De rij toont het product + de eenheid is al ingevuld ("gram").
       final unitField = tester.widget<AppTextField>(
           find.widgetWithText(AppTextField, 'Eenheid'));
-      expect(unitField.controller.text, 'gram');
+      expect(unitField.controller!.text, 'gram');
       await tester.enterText(
           find.widgetWithText(AppTextField, 'Hoeveelheid'), '800');
 

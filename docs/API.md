@@ -1,6 +1,6 @@
 # KitchenSync API-contract
 
-Versie: **0.1.22** · Datum: 2026-12-14
+Versie: **0.1.29** · Datum: 2026-12-16
 Dit document is het **enkele bron van waarheid** voor de API. Frontend (Flutter) en backend
 bouwen beide hierop; wijzigingen alleen via dit bestand + changelog onderaan.
 
@@ -33,6 +33,7 @@ bouwen beide hierop; wijzigingen alleen via dit bestand + changelog onderaan.
 | 403 | `FORBIDDEN` | Geauthenticeerd maar geen recht (bijv. niet-lid van het huishouden) |
 | 404 | `RESOURCE_NOT_FOUND` | Niet gevonden **of** buiten jouw tenant (anti-lek: buiten je huishouden = 404, niet 403) |
 | 409 | `CONFLICT` | Dubbele e-mail, uitnodiging al gebruikt, al lid, owner-transfer conflict |
+| 409 | `REFREEZE_CONFIRMATION_REQUIRED` | Ontdooide (thawed) voorraad naar een DIEPVRIEZER-locatie (v0.1.29); oplossen met `confirmRefreeze: true` |
 | 413 | `PAYLOAD_TOO_LARGE` | Upload > 8 MB |
 | 429 | `RATE_LIMITED` | Rate limit bereikt; response-header `Retry-After` (seconden) |
 | 500 | `INTERNAL` | Onverwachte fout; géén stacktrace naar de client |
@@ -350,7 +351,7 @@ ShoppingItem {
 | **GET** | **`/planning/shoppinglist/events`** | (lid) **SSE-stream** (zie §11). |
 | GET | `/planning/schedules` | (lid) Roosters van alle profielen. |
 | PUT | `/planning/schedules/{profileId}` | (lid) `{weekdays[], exceptions[]}` upsert rooster. |
-| POST | `/planning/leftovers` | (lid) `{name, quantityText, locationId, expiresAt?, sourceMealId?, recipeId?}` → roept stock-service aan om het voorraaditem te maken. |
+| POST | `/planning/leftovers` | (lid) `{name, quantityText, locationId, expiresAt?, sourceMealId?, recipeId?}` → roept stock-service aan om het voorraaditem te maken. `expiresAt` afwezig → het **restjes-default** uit §6 (v0.1.29: per locatietype, expliciete datum wint altijd). |
 
 ## 6. stock-service (`/stock`) — Postgres
 
@@ -368,6 +369,14 @@ InventoryItem {          // per tenant
   expiresAt?,                        // vervaldatum (LocalDate)
   source: null | {type: PREPARED_MEAL, mealId, recipeId}   // restjes-herkomst
   createdAt
+  // Voedselveiligheid (v0.1.29):
+  thawed,                            // bool (default false) — "ontdooide": true zodra het item uit een
+                                     // DIEPVRIEZER-locatie verplaatst is (automatisch door de server);
+                                     // de user kan het weer op false forceren (override)
+  openedAt?,                         // LocalDate — datum waarop het product geopend is (user-actie);
+                                     // null = nog niet als geopend gemarkeerd
+  placedAt                           // Instant — sinds wanneer het item in zijn huidige locatie/Inname
+                                     // ligt (automatisch bijgewerkt door de server bij elke wissel)
 }
 ```
 
@@ -392,6 +401,26 @@ van het item, en er is géén systeem-locatie in de DB. Flow:
 quick-add zonder locatie → Inname → sorteren (`PATCH` met `locationId`) →
 weggezet; terugbrengen met `PATCH {staged: true}`.
 
+**Voedselveiligheid (v0.1.29):**
+
+- **Ontdooien (thaw):** een item dat **uit** een `DIEPVRIEZER`-locatie
+  verplaatst wordt (`PATCH locationId`, `PATCH staged: true`, of `split`)
+  krijgt automatisch `thawed = true`. Het is dan **ontdooide** — en mag
+  alleen nog in de vriezer na expliciete bevestiging (zie onder).
+  `consume` raakt `thawed` **niet** aan: 250 g wegnemen uit 1 kg bevrozen
+  laat de overgebleven 750 g bevrozen achter.
+- **Refreeze-regel:** verplaatsen **naar** een `DIEPVRIEZER`-locatie terwijl
+  `thawed = true` → `409 REFREEZE_CONFIRMATION_REQUIRED` (zie §1.1). Met
+  `confirmRefreeze: true` in dezelfde call is het toegestaan (`thawed` blijft
+  `true` als historie). Een nog niet ontdooide (frisse) item mag gewoon
+  in de vriezer.
+- **Restjes-default:** `POST /stock/inventory` met `source.type =
+  PREPARED_MEAL` en **geen** `expiresAt` → de server vult het verval in
+  op basis van de (doel)locatietype: koelkast/Inname **+3d**, vriezer
+  **+90d**, kast/ander **+2d** (config `stock.leftovers-default-days.*`).
+  Een expliciete `expiresAt` wint altijd. Dit geldt voor álle aanmaakpaden
+  (ook de interne `POST /planning/leftovers`, §5).
+
 | Methode | Path | Omschrijving |
 |---|---|---|
 | GET | `/stock/locations` | (lid) Opslaglocaties, gesorteerd op fysieke locatie, daarna naam. |
@@ -399,10 +428,11 @@ weggezet; terugbrengen met `PATCH {staged: true}`.
 | PATCH | `/stock/locations/{id}` | (lid) Wijzigen (alleen meegegeven velden: `name?`, `type?`, `physicalLocation?`). Elke mutatie van `name` óf `physicalLocation` wordt opnieuw getoetst tegen de unieke-regel → `409` bij een dubbel. |
 | DELETE | `/stock/locations/{id}` | (lid) Verwijderen (alleen als leeg, anders `409`). |
 | GET | `/stock/inventory?locationId=&staged=&expiringWithin=&search=` | (lid) Voorraad; filters: `locationId` = items op die locatie, `staged=true\|false` = alleen Inname / alleen weggezet (v0.1.18), `expiringWithin=N` = verval binnen N dagen (ook al verlopen), `search` = tekst in `customName` of `quantityText` (case-insensitief). Sortering: snelst verlopend eerst (zonder verval achteraan), daarna nieuwste eerst. |
-| POST | `/stock/inventory` | (lid) `{locationId?, productId? \| customName?+customUnit?, quantityText, expiresAt?, source?}` — `locationId` optioneel: afwezig = Inname (v0.1.18); aangegeven moet het een locatie van dit huishouden zijn, anders `404`. Exact één van `productId` óf `customName` (`400`); `customUnit` vereist `customName` (`400`). |
-| PATCH | `/stock/inventory/{id}` | (lid) Aantal/locatie/verval wijzigen (alleen meegegeven velden): `{locationId?, staged?, quantityText?, expiresAt?}` — `staged: true` brengt het item terug naar de Inname (wint van `locationId`); `locationId` moet van dit huishouden zijn, anders `404`. |
+| POST | `/stock/inventory` | (lid) `{locationId?, productId? \| customName?+customUnit?, quantityText, expiresAt?, source?, thawed?, openedAt?}` — `locationId` optioneel: afwezig = Inname (v0.1.18); aangegeven moet het een locatie van dit huishouden zijn, anders `404`. Exact één van `productId` óf `customName` (`400`); `customUnit` vereist `customName` (`400`). **Restjes-default (v0.1.29):** `source.type = PREPARED_MEAL` + `expiresAt` afwezig → verval = vandaag + per locatietype (koelkast/Inname +3d, vriezer +90d, kast/ander +2d). |
+| PATCH | `/stock/inventory/{id}` | (lid) Aantal/locatie/verval/thaw-status wijzigen (alleen meegegeven velden): `{locationId?, staged?, quantityText?, expiresAt?, thawed?, openedAt?, confirmRefreeze?}` — `staged: true` brengt het item terug naar de Inname (wint van `locationId`); `locationId` moet van dit huishouden zijn, anders `404`. **Thaw (v0.1.29):** verplaatsen **uit** een `DIEPVRIEZER`-locatie zet `thawed = true` (automatisch); `thawed: false` in de body = user-override (wint). Verplaatsen **naar** een `DIEPVRIEZER`-locatie met `thawed = true` en **zonder** `confirmRefreeze: true` → `409 REFREEZE_CONFIRMATION_REQUIRED` (met `confirmRefreeze: true` toegestaan). |
 | DELETE | `/stock/inventory/{id}` | (lid) Verwijderen. |
-| POST | `/stock/inventory/{id}/consume` | (lid) `{quantityText?}` — boeking tijdens kookflow. Zonder `quantityText` = **volledig** verbruiken (item verdwijnt, `204`). Met `quantityText` = **deels** verbruiken: het veld is de <b>overgebleven</b> hoeveelheid die het item krijgt (vrije tekst — de server rekent niet) → `200` + item. |
+| POST | `/stock/inventory/{id}/consume` | (lid) `{quantityText?}` — boeking tijdens kookflow. Zonder `quantityText` = **volledig** verbruiken (item verdwijnt, `204`). Met `quantityText` = **deels** verbruiken: het veld is de <b>overgebleven</b> hoeveelheid die het item krijgt (vrije tekst — de server rekent niet) → `200` + item. Raakt `thawed` én locatie **niet** aan (v0.1.29: de rest ligt waar het al lag). |
+| POST | `/stock/inventory/{id}/split` | (lid, v0.1.29) Een deel van het item afsplitsen als **nieuw** item (bv. "250 g wegnemen uit 1 kg"): `{originalQuantityText, splitQuantityText, locationId?, confirmRefreeze?}` — beide hoeveelheden verplicht (`400`); de server rekent niet. Het originele item blijft op z'n locatie en krijgt `originalQuantityText`; het nieuwe item krijgt `splitQuantityText`, de aangegeven `locationId` (afwezig = Inname, moet van dit huishouden zijn anders `404`) en erfde naam/product/expiry/`openedAt`/`source`. **Thaw:** het stuk is `thawed` als het origineel dat al was, óf het uit een `DIEPVRIEZER`-locatie gehaald is en níét in een vriezer gaat; plaatsing in een vriezer met `thawed = true` + zonder `confirmRefreeze: true` → `409 REFREEZE_CONFIRMATION_REQUIRED`. → `200` + het **nieuwe** item. |
 | GET | `/stock/inventory/expiring?days=7` | (lid) Spoedig verlopend (Home-dashboard): `expiresAt` ≤ vandaag+`days`, inclusief al verlopen (die gaan het hardst weg); default `days` = `stock.expiry-warning-days` (config, dev 7). |
 | POST | `/stock/inventory` (intern, door planning-service) | Restjes-aanmaak uit planning (zelfde contract, plus `source: {type: PREPARED_MEAL, mealId, recipeId}`). |
 | DELETE | `/internal/households/{id}` (intern, door auth-service) | Cascade bij `DELETE /auth/households/{id}` (§3): al de voorraad + opslaglocaties van het huishouden. `X-User-Id`-header vereist; `204`. Níét via de gateway routeerbaar (de gateway kent alleen `/stock/**`). |
@@ -569,6 +599,43 @@ Client: bij `401` → sessie verlopen → login-scherm. Bij stream-herstel: eers
 `GET /planning/shoppinglist` om de volledige staat te syncen, daarna events verwerken.
 
 ## Changelog
+
+- **0.1.29** (2026-12-16) — **Voedselveiligheid in de voorraad: ontdooide/thaw-status, refreeze-regel, splitsen, geopend, en restjes-default-verval.**
+  - **Model `InventoryItem` uitbreiding:** `thawed` (bool, default `false`),
+    `openedAt?` (LocalDate, "geopend-sinds"), `placedAt` (Instant, sinds
+    wanneer in de huidige locatie/Inname — automatisch bijgewerkt bij elke
+    locatie-wissel; basis voor de "hoe lang in opslag"-weergave en de
+    2-uur-hint voor bederfelijke items in de Inname).
+  - **Thaw-regel:** verplaatsen **uit** een `DIEPVRIEZER`-locatie
+    (`PATCH locationId`/`staged: true`, of `split`) zet automatisch
+    `thawed = true`; `consume` raakt de status níét aan (750 g over uit
+    1 kg bevrozen = nog bevrozen). `thawed: false` in `PATCH` =
+    user-override.
+  - **Refreeze-regel:** verplaatsen **naar** een `DIEPVRIEZER`-locatie met
+    `thawed = true` → **`409 REFREEZE_CONFIRMATION_REQUIRED`** (nieuwe code,
+    §1.1); met `confirmRefreeze: true` toegestaan. Geldt voor `PATCH` én
+    `split`.
+  - **Nieuw `POST /stock/inventory/{id}/split`:** `{originalQuantityText,
+    splitQuantityText, locationId?, confirmRefreeze?}` — "250 g wegnemen én
+    bewaren"; het nieuwe item erfde naam/product/expiry/`openedAt`/`source`;
+    terugkeer van het **nieuwe** item.
+  - **Restjes-default:** `POST /stock/inventory` met
+    `source.type = PREPARED_MEAL` en geen `expiresAt` → verval per
+    locatietype (koelkast/Inname +3d, vriezer +90d, kast/ander +2d;
+    config `stock.leftovers-default-days.*`); geldt ook voor
+    `POST /planning/leftovers` (§5); expliciete datum wint altijd.
+  - `POST /stock/inventory` accepteert optioneel `thawed?`, `openedAt?`.
+  - Frontend (geén contractverandering): Inventaris-tab vervangt de stub —
+    groepspagina (Inname bovenaan) + filter-chips + search; toevoegen-sheet
+    (product/eigen item/**restje**) met voorvul uit `Product.storage`
+    (voorkeurslocatie + gesloten-houdbaarheid) en 3-niveau-locatiehints
+    (aangebevolen ✓ / toegestaan / niet-aangeraden ⓘ — client-side,
+    stock-service blijft product-agnostisch); item-sheet met Gebruiken /
+    Splitsen / Geopend / ontdooide-toggle; refreeze-flow via
+    `REFREEZE_CONFIRMATION_REQUIRED` → bevestigingsdialoog → retry met
+    `confirmRefreeze`; badges bevrozen/ontdooide/geopend-sinds/"X uur in de
+    Inname"; Home-kaart "Spoedig verlopend" (top 3 + teller → Inventaris
+    "Verlopend"); stub-tekst "Kortingslijst" verdwijnt.
 
 - **0.1.28** (2026-12-16) — **Peper & zout in de productcatalogus + naam-/categorie-zoeken op de Producten- en Recepten-tab.**
   - **Seed: +2 globale producten (30 → 32):** `peper` en `zout`

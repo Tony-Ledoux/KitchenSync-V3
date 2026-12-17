@@ -11,12 +11,17 @@ import 'package:frontend/core/widgets/app_snackbar.dart';
 import 'package:frontend/core/widgets/app_text_field.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
 import 'package:frontend/features/files/services/file_service.dart';
+import 'package:frontend/features/inventory/services/inventory_service.dart';
+import 'package:frontend/features/inventory/widgets/add_item_sheet.dart';
 import 'package:frontend/features/products/services/household_product_service.dart';
 import 'package:frontend/features/products/widgets/product_card.dart';
 import 'package:frontend/features/products/widgets/product_detail_sheet.dart';
 import 'package:frontend/features/products/widgets/product_form_sheet.dart';
+import 'package:frontend/features/recipes/services/recipe_service.dart';
 import 'package:frontend/features/settings/models/product.dart';
+import 'package:frontend/features/settings/models/storage_location.dart';
 import 'package:frontend/features/settings/services/allergen_master_service.dart';
+import 'package:frontend/features/settings/services/storage_location_service.dart';
 import 'package:frontend/features/settings/services/product_catalog_service.dart';
 
 /// Producten-tab (API.md §4, v0.1.15/16): **één gecombineerde lijst** met
@@ -56,6 +61,14 @@ class _ProductsPageState extends State<ProductsPage> {
   late final AllergenMasterService _allergens =
       AllergenMasterService(widget.auth.api);
   late final FileService _files = FileService(widget.auth.api);
+
+  /// "In de voorraad zetten" (kaart-actie): de voorraad-sheet opent in
+  /// de Product-modus met dit product al toegepast.
+  late final InventoryService _inventory =
+      InventoryService(widget.auth.api);
+  late final RecipeService _recipes = RecipeService(widget.auth.api);
+  late final StorageLocationService _locationsSvc =
+      StorageLocationService(widget.auth.api);
 
   // ── Filters (naam + categorie, server-side — API.md §4) ─────────────
   /// Server-side naam-zoekveld; de invoer wordt gedebounced (350 ms)
@@ -279,6 +292,30 @@ class _ProductsPageState extends State<ProductsPage> {
     );
   }
 
+  /// Kaart-actie "In de voorraad zetten": de [AddItemSheet] opent met
+  /// dit product al gekozen (Product-modus, naam/eenheid/voorkeurs-
+  /// locatie toegepast). De locaties laden we hier (best-effort — de
+  /// sheet kan altijd nog op de Inname); het toevoegen verandert de
+  /// productlijst niet, dus [onSaved] doet niets.
+  Future<void> _openInventorySheet(Product product) async {
+    List<StorageLocation> locations = const [];
+    try {
+      locations = await _locationsSvc.locations();
+    } catch (_) {
+      // best-effort: de sheet kan altijd op "Inname".
+    }
+    if (!mounted) return;
+    await AddItemSheet.show(
+      context,
+      inventory: _inventory,
+      catalog: _catalog,
+      recipes: _recipes,
+      locations: locations,
+      initialProduct: product,
+      onSaved: () {},
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final Widget content;
@@ -318,6 +355,7 @@ class _ProductsPageState extends State<ProductsPage> {
             photoLoader: _files.fileBytes,
             categoryName: _catalog.categoryName(product.category),
             onTap: () => _openDetail(product),
+            onAddToInventory: () => _openInventorySheet(product),
             onEdit: isOwn ? () => _openForm(product: product) : null,
             onDelete: isOwn ? () => _confirmDelete(product) : null,
           );

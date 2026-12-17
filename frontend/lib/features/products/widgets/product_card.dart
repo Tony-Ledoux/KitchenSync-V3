@@ -69,11 +69,14 @@ class ProductPhotoTile extends StatelessWidget {
 /// **Huishoud-product** ([onEdit]/[onDelete] meegegeven): extra
 /// "Bewerk"- en "Verwijderen"-knoppen op de kaart; de acties
 /// (bewerken/verwijderen, bevestiging, API-calls) blijven op de roepende
-/// pagina via de callbacks.
+/// pagina via de callbacks. [onAddToInventory] staat zowel op eigen
+/// als globale producten (beide mogen voorraad-items zijn; de
+/// PATCH/DELETE-beperking geldt alleen voor catalogus-producten).
 ///
-/// **Globale catalogus-product** (allebei `null`): alleen-lezen —
-/// géén acties op de kaart (PATCH/DELETE op globale producten → `404`,
-/// API.md §4).
+/// **Globale catalogus-product** ([onEdit]/[onDelete] `null`):
+/// alleen-lezen ten opzichte van de catalogus — géén
+/// bewerken/verwijderen-knop (PATCH/DELETE op globale producten →
+/// `404`, API.md §4).
 class ProductCard extends StatelessWidget {
   const ProductCard({
     super.key,
@@ -81,6 +84,7 @@ class ProductCard extends StatelessWidget {
     required this.photoLoader,
     required this.categoryName,
     required this.onTap,
+    this.onAddToInventory,
     this.onEdit,
     this.onDelete,
   });
@@ -95,6 +99,10 @@ class ProductCard extends StatelessWidget {
 
   /// Geroepen op tikken (het detail-scherm; eigen én globale producten).
   final VoidCallback? onTap;
+
+  /// Geroepen op "In de voorraad zetten" (eigen én globale producten:
+  /// beide mogen voorraad-items zijn); `null` = géén actie.
+  final VoidCallback? onAddToInventory;
 
   /// Geroepen op "Bewerk" (alleen eigen producten; `null` = catalogus).
   final VoidCallback? onEdit;
@@ -152,6 +160,12 @@ class ProductCard extends StatelessWidget {
               ],
             ),
           ),
+          if (onAddToInventory != null)
+            IconButton(
+              tooltip: 'In de voorraad zetten',
+              icon: const Icon(Icons.add_shopping_cart_outlined),
+              onPressed: onAddToInventory,
+            ),
           if (onEdit != null)
             IconButton(
               tooltip: 'Product bewerken',

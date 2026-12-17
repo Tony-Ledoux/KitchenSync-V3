@@ -16,6 +16,11 @@ import java.time.LocalDate;
  *   <li>Exact één benaming: {@code productId} <b>of</b> {@code customName}
  *       (de service valideert; de annotations deken alleen de velden).</li>
  *   <li>Geen {@code householdId}: tenancy uitsluitend via de gateway-headers.</li>
+ *   <li>{@code thawed} / {@code openedAt} (v0.1.23, optioneel): vooraangeven
+ *       bij import; afwezig = respectievelijk {@code false} / nog niet geopend.</li>
+ *   <li>Restjes-default (v0.1.23): {@code source.type = PREPARED_MEAL} én
+ *       {@code expiresAt} afwezig → de service vult vandaag +
+ *       {@code stock.leftovers-default-days} (dev: 3) in.</li>
  * </ul>
  *
  * <p>Dit endpoint wordt óók intern door planning-service aangeroepen voor
@@ -35,6 +40,10 @@ public record CreateItemRequest(
 
         LocalDate expiresAt,
 
-        @Valid ItemSource source
+        @Valid ItemSource source,
+
+        Boolean thawed,
+
+        LocalDate openedAt
 ) {
 }

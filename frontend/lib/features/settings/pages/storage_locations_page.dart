@@ -8,6 +8,7 @@ import 'package:frontend/core/widgets/app_error_retry.dart';
 import 'package:frontend/core/widgets/app_loading_view.dart';
 import 'package:frontend/core/widgets/app_snackbar.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
+import 'package:frontend/features/auth/widgets/drawer_avatar.dart';
 import 'package:frontend/features/settings/models/storage_location.dart';
 import 'package:frontend/features/settings/services/storage_location_service.dart';
 import 'package:frontend/features/settings/widgets/storage_location_card.dart';
@@ -165,6 +166,7 @@ class _StorageLocationsPageState extends State<StorageLocationsPage> {
       // Vanuit dit scherm: één stap terug naar het instellingenscherm.
       onSettings: () => Navigator.of(context).pop(),
       onLogout: () => SettingsNav.logout(context, widget.auth),
+      drawerAvatar: drawerAvatarFor(widget.auth),
       body: _loading
           ? const AppLoadingView()
           : _loadError != null

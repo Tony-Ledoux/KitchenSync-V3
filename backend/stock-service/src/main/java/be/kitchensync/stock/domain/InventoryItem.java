@@ -71,6 +71,32 @@ public class InventoryItem {
     @Column(nullable = false)
     private Instant updatedAt = Instant.now();
 
+    /**
+     * Ontdooide-status (v0.1.23): {@code true} zodra het item uit een
+     * {@code DIEPVRIEZER}-locatie gehaald is (automatisch door de service);
+     * de user kan het weer op {@code false} forceren (override).
+     * Herinvriezen van een {@code thawed}-item vereist expliciete
+     * bevestiging ({@code confirmRefreeze}, anders 409 — API.md §6).
+     */
+    @Column(nullable = false)
+    private boolean thawed = false;
+
+    /**
+     * Datum waarop het product geopend is (v0.1.23); {@code null} = nog
+     * niet als geopend gemarkeerd. Eenrichting: geopend is geopend.
+     */
+    @Column(name = "opened_at")
+    private LocalDate openedAt;
+
+    /**
+     * Sinds wanneer het item in zijn huidige opslaglocatie (of de Inname)
+     * ligt (v0.1.23) — automatisch bijgewerkt door de service bij elke
+     * locatie-wissel. Basis voor de "hoe lang in opslag"-weergave en de
+     * 2-uur-hint voor bederfelijke items in de Inname.
+     */
+    @Column(name = "placed_at", nullable = false)
+    private Instant placedAt = Instant.now();
+
     protected InventoryItem() {
     }
 
@@ -167,5 +193,36 @@ public class InventoryItem {
 
     public Instant getUpdatedAt() {
         return updatedAt;
+    }
+
+    public boolean isThawed() {
+        return thawed;
+    }
+
+    public void setThawed(boolean thawed) {
+        this.thawed = thawed;
+        this.updatedAt = Instant.now();
+    }
+
+    public LocalDate getOpenedAt() {
+        return openedAt;
+    }
+
+    public void setOpenedAt(LocalDate openedAt) {
+        this.openedAt = openedAt;
+        this.updatedAt = Instant.now();
+    }
+
+    public Instant getPlacedAt() {
+        return placedAt;
+    }
+
+    /**
+     * @param placedAt {@code null} = ongewijzigd.
+     */
+    public void setPlacedAt(Instant placedAt) {
+        if (placedAt != null) {
+            this.placedAt = placedAt;
+        }
     }
 }

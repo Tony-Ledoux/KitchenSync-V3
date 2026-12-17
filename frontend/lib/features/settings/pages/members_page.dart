@@ -10,6 +10,7 @@ import 'package:frontend/core/widgets/app_section_header.dart';
 import 'package:frontend/core/widgets/app_snackbar.dart';
 import 'package:frontend/features/auth/models/user.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
+import 'package:frontend/features/auth/widgets/drawer_avatar.dart';
 import 'package:frontend/features/settings/models/invitation.dart';
 import 'package:frontend/features/settings/models/member.dart';
 import 'package:frontend/features/settings/services/allergen_master_service.dart';
@@ -271,6 +272,7 @@ class _MembersPageState extends State<MembersPage> {
       // Vanuit dit scherm: één stap terug naar het instellingenscherm.
       onSettings: () => Navigator.of(context).pop(),
       onLogout: () => SettingsNav.logout(context, widget.auth),
+      drawerAvatar: drawerAvatarFor(widget.auth),
       body: _loading
           ? const AppLoadingView()
           : _loadError != null

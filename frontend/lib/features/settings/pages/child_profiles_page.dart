@@ -8,6 +8,7 @@ import 'package:frontend/core/widgets/app_error_retry.dart';
 import 'package:frontend/core/widgets/app_loading_view.dart';
 import 'package:frontend/core/widgets/app_snackbar.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
+import 'package:frontend/features/auth/widgets/drawer_avatar.dart';
 import 'package:frontend/features/files/services/file_service.dart';
 import 'package:frontend/features/settings/models/child_profile.dart';
 import 'package:frontend/features/settings/services/allergen_master_service.dart';
@@ -224,6 +225,7 @@ class _ChildProfilesPageState extends State<ChildProfilesPage> {
       // Vanuit dit scherm: één stap terug naar het instellingenscherm.
       onSettings: () => Navigator.of(context).pop(),
       onLogout: () => SettingsNav.logout(context, widget.auth),
+      drawerAvatar: drawerAvatarFor(widget.auth),
       body: _loading
           ? const AppLoadingView()
           : _loadError != null

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:frontend/core/widgets/app_shell.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
 import 'package:frontend/features/auth/services/logout_feedback.dart';
+import 'package:frontend/features/auth/widgets/drawer_avatar.dart';
 
 /// Het dashboard-frame: het [AppShell]-frame (header + hamburgermenu) +
 /// de actieve tab-content.
@@ -65,6 +66,8 @@ class HomeScaffold extends StatelessWidget {
       // pusht het instellingenscherm.
       onSettings: () => onDestinationSelected?.call(6),
       onLogout: () => logoutWithFeedback(context, auth),
+      // De ingelogde user: avatar bovenaan het menu.
+      drawerAvatar: drawerAvatarFor(auth),
     );
   }
 }

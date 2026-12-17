@@ -15,6 +15,7 @@ import 'package:frontend/core/widgets/app_text_field.dart';
 import 'package:frontend/features/auth/models/user.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
 import 'package:frontend/features/files/services/file_service.dart';
+import 'package:frontend/features/inventory/widgets/add_item_sheet.dart';
 import 'package:frontend/features/products/services/household_product_service.dart';
 import 'package:frontend/features/products/widgets/product_form_sheet.dart';
 import 'package:frontend/features/products/pages/products_page.dart';
@@ -272,6 +273,95 @@ void main() {
       expect(find.text('Nog geen producten.'), findsOneWidget);
       // Snackbar "verwijderd" — al weg na pumpAndSettle (5 s fake-time),
       // dus de bevestiging is impliciet via de lege lijst + de calls.
+    });
+  });
+
+  group('In de voorraad zetten (kaart-actie → AddItemSheet)', () {
+    testWidgets(
+        'opent de sheet met het product al toegepast en slaat het op',
+        (tester) async {
+      Map<String, dynamic>? body;
+      final auth = _auth(MockClient((request) async {
+        // POST eerst: de GET-branche (zelfde pad) mag de create-call
+        // niet afvangen.
+        if (request.method == 'POST' &&
+            request.url.path == '/stock/inventory') {
+          body = Map<String, dynamic>.from(jsonDecode(request.body));
+          return _json(201, {
+            'id': 'i-new',
+            'locationId': 'loc-k',
+            'productId': 'p1',
+            'customName': null,
+            'customUnit': null,
+            'quantityText': '1 stuk',
+            'expiresAt': null,
+            'source': null,
+            'createdAt':
+                DateTime(2026, 12, 16, 8).toIso8601String(),
+            'thawed': false,
+            'openedAt': null,
+            'placedAt': DateTime(2026, 12, 16, 8).toIso8601String(),
+          });
+        }
+        if (request.method == 'GET' && request.url.path == '/stock/locations') {
+          return _json(200, [
+            {'id': 'loc-k', 'householdId': 'h1', 'type': 'IJSKAST',
+             'name': 'Koelkast', 'physicalLocation': 'keuken'},
+          ]);
+        }
+        if (request.method == 'GET' && request.url.path == '/recipes/products') {
+          return _json(200, _page([_mozzarella()]));
+        }
+        if (request.method == 'GET' &&
+            request.url.path == '/recipes/product-categories') {
+          return _json(200, _categories);
+        }
+        if (request.method == 'GET' && request.url.path.startsWith('/files/')) {
+          return http.Response.bytes(_kProductPng, 200,
+              headers: {'content-type': 'image/png'});
+        }
+        return _json(404, {'code': 'NOT_FOUND', 'message': 'Onbekend.'});
+      }));
+
+      await tester.pumpWidget(_app(ProductsPage(auth: auth)));
+      await tester.pumpAndSettle();
+      expect(find.text('Mozzarella'), findsOneWidget);
+      // De kaart-actie staat (ook voor eigen producten, naast bewerken).
+      expect(find.byTooltip('In de voorraad zetten'), findsOneWidget);
+
+      // Kaart-actie → AddItemSheet in Product-modus, product toegepast.
+      await tester.tap(find.byTooltip('In de voorraad zetten'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AddItemSheet), findsOneWidget);
+
+      // De productnaam is de **waarde** van het veld (niet de hint)…
+      final productField = tester.widget<TextField>(
+          find.byWidgetPredicate((w) =>
+              w is TextField && w.decoration?.labelText == 'Product'));
+      expect((productField.controller as TextEditingController).text,
+          'Mozzarella');
+      // …de hoeveelheid is voorgevuld met de basis-eenheid, en de
+      // voorkeurslocatie (IJSKAST = 'Koelkast') is al geselecteerd.
+      final quantityField = tester.widget<TextField>(find.byWidgetPredicate(
+          (w) => w is TextField && w.decoration?.labelText == 'Hoeveelheid'));
+      expect((quantityField.controller as TextEditingController).text,
+          '1 stuk');
+      expect(find.text('Koelkast'), findsOneWidget);
+      // Voorkeur geselecteerd → de 2-uur-hint (Inname) is afwezig.
+      expect(find.textContaining('Zet het binnen 2 uur'), findsNothing);
+
+      // Opslaan → POST met productId + voorvulde hoeveelheid + locatie.
+      await tester.tap(find.widgetWithText(FilledButton, 'Toevoegen'));
+      await tester.pumpAndSettle();
+
+      expect(body, isNotNull);
+      expect(body!['productId'], 'p1');
+      expect(body!['quantityText'], '1 stuk');
+      expect(body!['locationId'], 'loc-k');
+      expect(body!.containsKey('customName'), isFalse);
+
+      expect(find.text('Toegevoegd aan de voorraad.'), findsOneWidget);
+      expect(find.byType(AddItemSheet), findsNothing);
     });
   });
 

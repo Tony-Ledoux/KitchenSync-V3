@@ -167,7 +167,9 @@ void main() {
     // Dashboard (v0.1.17) met de echte user + actieve huishoudenskaart.
     expect(find.text('Fijne dag, Tony Lievens'), findsOneWidget);
     expect(find.text('Het huishouden van Tony'), findsOneWidget);
-    expect(calls.last, 'POST /auth/login');
+    // (v0.1.29) het dashboard doet na het login nog voorraad-calls
+    // (spoedig-verlopend + Inname-teller) → de login is de EERSTE call.
+    expect(calls.first, 'POST /auth/login');
 
     // Instellingen openen via de balk onderaan het dashboard.
     await tapMenuItem(tester, 'Instellingen');

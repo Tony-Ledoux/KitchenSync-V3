@@ -5,6 +5,7 @@ import be.kitchensync.stock.web.dto.ConsumeRequest;
 import be.kitchensync.stock.web.dto.CreateItemRequest;
 import be.kitchensync.stock.web.dto.ItemDto;
 import be.kitchensync.stock.web.dto.PatchItemRequest;
+import be.kitchensync.stock.web.dto.SplitRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -87,5 +88,18 @@ public class InventoryController {
         return inventoryService.consume(householdId, id, req)
                 .<ResponseEntity<ItemDto>>map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.noContent().build());
+    }
+
+    /**
+     * Splitsen (v0.1.23): een deel van het item als nieuw voorraaditem
+     * afsplitsen (bv. "250 g wegnemen uit 1 kg"). Het originele item
+     * blijft op z'n locatie en krijgt {@code originalQuantityText}.
+     */
+    @PostMapping("/{id}/split")
+    public ItemDto split(@RequestHeader("X-User-Id") String userId,
+                         @RequestHeader("X-Household-Id") String householdId,
+                         @PathVariable String id,
+                         @Valid @RequestBody SplitRequest req) {
+        return inventoryService.split(householdId, id, req);
     }
 }

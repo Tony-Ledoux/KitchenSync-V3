@@ -19,8 +19,9 @@ import 'package:frontend/features/settings/pages/settings_page.dart';
 import 'test_helpers.dart';
 
 /// Tests voor het dashboard-frame (home → 7 tabs): de stub-tabs
-/// (Inventaris, Planning, Boodschappen) renderen hun "binnenkort"-pagina,
-/// Recepten/Producten hun feature-pagina's, de Home-tab blijft het
+/// (Planning, Boodschappen) renderen hun "binnenkort"-pagina,
+/// Inventaris/Recepten/Producten hun feature-pagina's (v0.1.29:
+/// Inventaris is geen stub meer), de Home-tab blijft het
 /// dashboard, en "Instellingen" pusht het instellingen-scherm.
 http.Response _json(int status, Object body) => http.Response(
       jsonEncode(body),
@@ -135,6 +136,16 @@ void main() {
           'size': 100,
         });
       }
+      // Inventaris (v0.1.29): lege voorraad + geen locaties → de
+      // feature-pagina toont zijn leeg-state + FAB.
+      if (request.method == 'GET' &&
+          request.url.path == '/stock/inventory') {
+        return _json(200, <dynamic>[]);
+      }
+      if (request.method == 'GET' &&
+          request.url.path == '/stock/locations') {
+        return _json(200, <dynamic>[]);
+      }
       return _json(404, {});
     }));
     await tester.pumpWidget(_app(HomePage(auth: auth)));
@@ -143,7 +154,6 @@ void main() {
     // (tab-label, stub-titel, stub-subtitle) — de titel staat óók in de
     // balk, dus zoeken binnen de [StubPage] zelf.
     const tabs = [
-      ('Inventaris', 'Inventaris', 'Kortingslijst & voorraad op één plek — binnenkort in de app.'),
       ('Planning', 'Planning', 'Maaltijden per dag plannen op basis van je recepten en voorraad — binnenkort in de app.'),
       ('Boodschappen', 'Boodschappen', 'Samengestelde boodschappenlijst op basis van je voorraad — binnenkort in de app.'),
     ];
@@ -154,6 +164,15 @@ void main() {
       expect(find.text(subtitle), findsOneWidget,
           reason: 'stub "$tab" toont niet zijn uitleg');
     }
+
+    // Inventaris-tab (v0.1.29): feature-pagina — lege voorraad + FAB.
+    await tapMenuItem(tester, 'Inventaris');
+    expect(find.text('Nog geen voorraad.'), findsOneWidget);
+    expect(find.byType(FloatingActionButton), findsOneWidget);
+    // Filter-chips zijn zichtbaar.
+    expect(find.widgetWithText(ChoiceChip, 'Alle'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'Inname'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'Verlopend'), findsOneWidget);
 
     // Producten-tab: de feature-pagina — lege lijst + FAB.
     await tapMenuItem(tester, 'Producten');

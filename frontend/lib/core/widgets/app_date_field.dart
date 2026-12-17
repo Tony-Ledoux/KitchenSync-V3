@@ -27,6 +27,8 @@ class AppDateField extends StatefulWidget {
     this.allowClear = true,
     this.enabled = true,
     this.onChanged,
+    this.firstDate,
+    this.lastDate,
   });
 
   /// Bestuurt de toontekst (dd/mm/jjjj).
@@ -45,6 +47,11 @@ class AppDateField extends StatefulWidget {
 
   /// `false` = veld + picker uitgeschakeld (bijv. tijdens "bewaren").
   final bool enabled;
+
+  /// Picker-grenzen (default: 1900 → vandaag, bv. geboortedata). Voor
+  /// vervaldatums: `lastDate` op een toekomstige datum (v0.1.29).
+  final DateTime? firstDate;
+  final DateTime? lastDate;
 
   /// Geroepen met de gekozen datum, of `null` bij wissen.
   final ValueChanged<DateTime?>? onChanged;
@@ -81,11 +88,18 @@ class _AppDateFieldState extends State<AppDateField> {
 
   Future<void> _pick() async {
     final now = DateTime.now();
+    final first = widget.firstDate ?? DateTime(1900);
+    final last = widget.lastDate ?? now;
+    // initialDate binnen de grenzen houden (showDatePicker assert dat).
+    final initial = (_date ?? now);
+    final initialClamped = initial.isBefore(first)
+        ? first
+        : (initial.isAfter(last) ? last : initial);
     final picked = await showDatePicker(
       context: context,
-      initialDate: _date ?? now,
-      firstDate: DateTime(1900),
-      lastDate: now,
+      initialDate: initialClamped,
+      firstDate: first,
+      lastDate: last,
       helpText: widget.helpText,
     );
     if (picked == null) return;
