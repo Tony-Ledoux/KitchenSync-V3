@@ -26,8 +26,8 @@ import java.util.List;
  * <p>Eenheden: {@code unit} = basis-eenheid (standaard voor recepten/voorraad),
  * {@code units} = optionele verpakkingsvarianten met conversie naar die basis
  * (bv. kaas: basis {@code gram}, optie "pakje" = 250 g = 10 sneetjes). De app
- * toont ze als invoer-suggesties; hoeveelheden blijven vrije tekst
- * (zelfde conventie als {@code InventoryItem.quantityText}).
+ * toont ze als invoer-suggesties; de voorraad (API.md §6, v0.1.32) gebruikt
+ * dezelfde structuurde hoeveelheid (getal + statische eenheid per item).
  *
  * <p>{@code storageRules} = ISO-8601-durations (bv. {@code P7D}) per
  * locatietype ({@code kast}/{@code ijskast}/{@code diepvries}) — een

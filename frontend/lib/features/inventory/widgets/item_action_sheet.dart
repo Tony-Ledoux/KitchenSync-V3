@@ -15,9 +15,10 @@ import 'package:frontend/features/settings/models/storage_location.dart';
 /// Actie-sheet voor één voorraaditem (API.md §6, v0.1.29), in **vier tabs**
 /// (zelfde [SegmentedButton]-pattern als [AddItemSheet] — v0.1.29.1):
 ///
-/// - **Verbruiken** — volledig (bevestiging) of deels (overgebleven
-///   hoeveelheid invullen), daarna "status na gebruik": geopend markeren
-///   en de vervaldatum aanpassen. Raakt `thawed`/locatie niet aan.
+/// - **Verbruiken** — volledig (bevestiging) of deels ("wat je gebruikt
+///   hebt" invullen — de server trekt af, v0.1.32), daarna "status na
+///   gebruik": geopend markeren en de vervaldatum aanpassen. Raakt
+///   `thawed`/locatie niet aan.
 /// - **Verplaatsen** — [LocationPickerSheet] (Inname of een locatie) + de
 ///   `thawed`-override. Refreeze-guard: ontdooide → DIEPVRIEZER vraagt
 ///   bevestiging (`409 REFREEZE_CONFIRMATION_REQUIRED` → dialoog → retry
@@ -81,9 +82,8 @@ class _ItemActionSheetState extends State<ItemActionSheet> {
 
   bool _busy = false;
 
-  final TextEditingController _partialRemaining = TextEditingController();
-  final TextEditingController _splitNewQty = TextEditingController();
-  final TextEditingController _splitOriginalQty = TextEditingController();
+  final TextEditingController _partialUsed = TextEditingController();
+  final TextEditingController _splitQty = TextEditingController();
   final TextEditingController _expiry = TextEditingController();
 
   /// Splits-doel: `null` = Inname (staging) — het default.
@@ -100,11 +100,26 @@ class _ItemActionSheetState extends State<ItemActionSheet> {
 
   @override
   void dispose() {
-    _partialRemaining.dispose();
-    _splitNewQty.dispose();
-    _splitOriginalQty.dispose();
+    _partialUsed.dispose();
+    _splitQty.dispose();
     _expiry.dispose();
     super.dispose();
+  }
+
+  /// Toonbare invoer-hint: helft van de voorraad + eenheid, bv.
+  /// "Bijv. 500 g" (of "Bijv. 0,5" zonder eenheid).
+  String get _usedHint {
+    final unit = _item.unit;
+    final suffix = (unit == null || unit.isEmpty) ? '' : ' $unit';
+    return 'Bijv. ${formatQuantity(_item.quantity / 2)}$suffix';
+  }
+
+  /// Toonbare invoer-hint: kwart van de voorraad + eenheid, bv.
+  /// "Bijv. 250 g" (of "Bijv. 0,25" zonder eenheid).
+  String get _splitHint {
+    final unit = _item.unit;
+    final suffix = (unit == null || unit.isEmpty) ? '' : ' $unit';
+    return 'Bijv. ${formatQuantity(_item.quantity / 4)}$suffix';
   }
 
   String _locationLabel(String? locationId) {
@@ -176,16 +191,31 @@ class _ItemActionSheetState extends State<ItemActionSheet> {
   }
 
   Future<void> _consumePartial() async {
-    final remaining = _partialRemaining.text.trim();
-    if (remaining.isEmpty) {
+    // Structuurde hoeveelheid (v0.1.32): "wat je gebruikt hebt" als
+    // getal — de server trekt af (rest = quantity − usedQuantity).
+    final used = parseQuantity(_partialUsed.text);
+    if (used == null || used <= 0) {
       AppSnackbar.showWarning(
-          context, 'Vul in hoeveel er overblijft.');
+          context, 'Vul in wat je hebt gebruikt (aantal groter dan 0).');
       return;
     }
+    if (used >= _item.quantity) {
+      AppSnackbar.showWarning(context,
+          'Dat is alles of meer — gebruik dan "Alles gebruiken".');
+      return;
+    }
+    final unit = _item.unit;
+    final rest = _item.quantity - used;
+    final restLabel = (unit == null || unit.isEmpty)
+        ? formatQuantity(rest)
+        : '${formatQuantity(rest)} $unit';
     await _mutateWithRefreeze(
-      (_) => widget.inventory.consume(_item.id,
-          remainingQuantity: remaining),
-      successMessage: 'Deels gebruikt — over: $remaining.',
+      (_) => widget.inventory.consume(
+        _item.id,
+        usedQuantity: used,
+        usedUnit: unit,
+      ),
+      successMessage: 'Deels gebruikt — over: $restLabel.',
     );
   }
 
@@ -210,24 +240,35 @@ class _ItemActionSheetState extends State<ItemActionSheet> {
   }
 
   Future<void> _split() async {
-    final newQty = _splitNewQty.text.trim();
-    final origQty = _splitOriginalQty.text.trim();
-    if (newQty.isEmpty || origQty.isEmpty) {
+    // Structuurde hoeveelheid (v0.1.32): alleen het **nieuwe stuk** als
+    // getal — de server trekt af (het origineel houdt de rest).
+    final qty = parseQuantity(_splitQty.text);
+    if (qty == null || qty <= 0) {
       AppSnackbar.showWarning(context,
-          'Vul beide hoeveelheden in (nieuw item én overblijvend).');
+          'Vul in hoeveel het nieuwe item is (aantal groter dan 0).');
       return;
     }
+    if (qty >= _item.quantity) {
+      AppSnackbar.showWarning(context,
+          'Dat is alles of meer — splitsen vraagt een restje achter te '
+          'laten (gebruik dan "Verbruiken").');
+      return;
+    }
+    final unit = _item.unit;
+    final newLabel = (unit == null || unit.isEmpty)
+        ? formatQuantity(qty)
+        : '${formatQuantity(qty)} $unit';
     final target = _splitTarget;
     await _mutateWithRefreeze(
       (confirm) => widget.inventory.split(
         _item.id,
-        originalQuantityText: origQty,
-        splitQuantityText: newQty,
+        splitQuantity: qty,
+        splitUnit: unit,
         locationId: target,
         confirmRefreeze: confirm ? true : null,
       ),
       successMessage:
-          'Gesplitst — nieuw item van $newQty in ${_locationLabel(target)}.',
+          'Gesplitst — nieuw item van $newLabel in ${_locationLabel(target)}.',
     );
   }
 
@@ -362,13 +403,15 @@ class _ItemActionSheetState extends State<ItemActionSheet> {
         ),
         const SizedBox(height: 8),
         AppTextField(
-          controller: _partialRemaining,
-          label: 'Wat is er dan over? (van ${_item.quantityText})',
+          controller: _partialUsed,
+          label: 'Wat je gebruikt hebt (van ${_item.quantityLabel})',
           icon: Icons.scale_outlined,
-          hint: 'Bijv. 750 g (als je 250 g hebt gebruikt)',
+          hint: _usedHint,
           helper:
-              'Je vult in wat er **in de voorraad overblijft** — de '
-              'app kan niet bijrekenen (hoeveelheden zijn vrije tekst).',
+              'Je vult in wat je **gebruikt hebt** — de server trekt '
+              'dat af van de voorraad.',
+          keyboardType:
+              const TextInputType.numberWithOptions(decimal: true),
         ),
         const SizedBox(height: 8),
         OutlinedButton.icon(
@@ -481,17 +524,15 @@ class _ItemActionSheetState extends State<ItemActionSheet> {
         ),
         const SizedBox(height: 8),
         AppTextField(
-          controller: _splitNewQty,
-          label: 'Hoeveelheid nieuw item',
+          controller: _splitQty,
+          label: 'Hoeveelheid nieuw item (van ${_item.quantityLabel})',
           icon: Icons.add_shopping_cart_outlined,
-          hint: 'Bijv. 250 g',
-        ),
-        const SizedBox(height: 8),
-        AppTextField(
-          controller: _splitOriginalQty,
-          label: 'Hoeveelheid origineel (overblijft)',
-          icon: Icons.shopping_cart_outlined,
-          hint: 'Bijv. 750 g',
+          hint: _splitHint,
+          helper:
+              'De server trekt dit af van het originele item — het '
+              'origineel houdt de rest.',
+          keyboardType:
+              const TextInputType.numberWithOptions(decimal: true),
         ),
         const SizedBox(height: 8),
         AppTextField(
@@ -581,7 +622,7 @@ class _ItemActionSheetState extends State<ItemActionSheet> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '${_item.quantityText} · '
+                      '${_item.quantityLabel} · '
                       '${_locationLabel(_item.locationId)} · '
                       'sinds ${_ago(_item.placedAt)}',
                       style: theme.textTheme.bodySmall?.copyWith(

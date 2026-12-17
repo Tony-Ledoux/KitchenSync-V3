@@ -12,6 +12,10 @@ import java.time.LocalDate;
  *       anders 404).</li>
  *   <li>{@code staged: true} = item terug naar de Inname
  *       ({@code locationId} wordt {@code null}) — wint van {@code locationId}.</li>
+ *   <li>{@code quantity} (v0.1.32): de <b>nieuwe totale</b> hoeveelheid (getal
+ *       &gt; 0) in de <b>statische eenheid van het item</b> — de eenheid zelf
+ *       wijzigt hier niet (statisch per item; vóór: vrije tekst
+ *       {@code quantityText}).</li>
  *   <li>{@code thawed} (v0.1.23): user-override van de ontdooide-status
  *       (tri-state: {@code null} = ongewijzigd, {@code true}/{@code false} = instellen).</li>
  *   <li>{@code openedAt} (v0.1.23): de dag waarop het product geopend is
@@ -26,7 +30,7 @@ import java.time.LocalDate;
 public record PatchItemRequest(
         String locationId,
         Boolean staged,
-        String quantityText,
+        Double quantity,
         LocalDate expiresAt,
         Boolean thawed,
         LocalDate openedAt,

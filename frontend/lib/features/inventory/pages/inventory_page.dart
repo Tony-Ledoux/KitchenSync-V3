@@ -388,7 +388,7 @@ class _InventoryPageState extends State<InventoryPage> {
             leading: Icon(_leadingIcon(item)),
             title: Text(_displayName(item)),
             subtitle: Text(
-              '${item.quantityText} · $locationLabel · $expiryText',
+              '${item.quantityLabel} · $locationLabel · $expiryText',
               style: theme.textTheme.bodySmall?.copyWith(color: expiryColor),
             ),
             trailing: Row(

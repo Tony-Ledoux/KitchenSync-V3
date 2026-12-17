@@ -16,7 +16,12 @@ import java.time.LocalDate;
  *
  * <p>Twee exclusieve manieren om te benoemen: een catalogus-/huishoudproduct
  * ({@code productId}, woont bij recipe-service) óf een eigen vrij item
- * ({@code customName} + optioneel {@code customUnit}).
+ * ({@code customName}).
+ *
+ * <p>Structuurde hoeveelheid (v0.1.32): {@code quantity} (getal) +
+ * {@code unit} (statisch per item — de basis-eenheid van het product of de
+ * eenheid van het eigen item; vóór: vrije tekst {@code quantityText} +
+ * optionele {@code customUnit}; dev-database gewist, géén migratie).
  *
  * <p>{@code locationId = null} betekent: het item ligt nog in de
  * <b>Inname</b> (staging) — bv. net uit de winkel gehaald, nog niet weggezet.
@@ -46,11 +51,12 @@ public class InventoryItem {
     @Column(name = "custom_name", length = 200)
     private String customName;
 
-    @Column(name = "custom_unit", length = 50)
-    private String customUnit;
+    /** Statische eenheid per item (v0.1.32); vóór: alleen {@code customUnit}. */
+    @Column(name = "unit", nullable = false, length = 50)
+    private String unit;
 
-    @Column(name = "quantity_text", nullable = false, length = 100)
-    private String quantityText;
+    @Column(name = "quantity", nullable = false)
+    private double quantity;
 
     @Column(name = "expires_at")
     private LocalDate expiresAt;
@@ -141,21 +147,21 @@ public class InventoryItem {
         this.updatedAt = Instant.now();
     }
 
-    public String getCustomUnit() {
-        return customUnit;
+    public String getUnit() {
+        return unit;
     }
 
-    public void setCustomUnit(String customUnit) {
-        this.customUnit = (customUnit == null || customUnit.isBlank()) ? null : customUnit;
+    public void setUnit(String unit) {
+        this.unit = (unit == null || unit.isBlank()) ? null : unit.trim();
         this.updatedAt = Instant.now();
     }
 
-    public String getQuantityText() {
-        return quantityText;
+    public double getQuantity() {
+        return quantity;
     }
 
-    public void setQuantityText(String quantityText) {
-        this.quantityText = quantityText;
+    public void setQuantity(double quantity) {
+        this.quantity = quantity;
         this.updatedAt = Instant.now();
     }
 

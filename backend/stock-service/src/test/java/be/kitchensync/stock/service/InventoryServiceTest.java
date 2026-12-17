@@ -62,7 +62,8 @@ class InventoryServiceTest {
     private static InventoryItem item(String householdId, String locationId) {
         InventoryItem item = new InventoryItem(ITEM_ID, householdId, locationId);
         item.setCustomName("Melk");
-        item.setQuantityText("1 fles");
+        item.setUnit("fles");
+        item.setQuantity(1);
         return item;
     }
 
@@ -77,7 +78,7 @@ class InventoryServiceTest {
         when(inventory.save(any(InventoryItem.class))).thenAnswer(inv -> inv.getArgument(0));
 
         ItemDto dto = service.create(HOUSEHOLD,
-                new CreateItemRequest(null, null, "Melk", "fles", "1 fles", null, null, null, null));
+                new CreateItemRequest(null, null, "Melk", 1.0, "fles", null, null, null, null));
 
         assertThat(dto.locationId()).isNull();
         assertThat(dto.customName()).isEqualTo("Melk");
@@ -87,7 +88,7 @@ class InventoryServiceTest {
     @Test
     void createRequiresProductOrCustomName() {
         assertThatThrownBy(() -> service.create(HOUSEHOLD,
-                new CreateItemRequest(null, null, null, null, "1", null, null, null, null)))
+                new CreateItemRequest(null, null, null, 1.0, "stuks", null, null, null, null)))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(400));
     }
@@ -97,7 +98,7 @@ class InventoryServiceTest {
         when(locations.findById(LOCATION_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.create(HOUSEHOLD,
-                new CreateItemRequest(LOCATION_ID, null, "Melk", null, "1 fles", null, null, null, null)))
+                new CreateItemRequest(LOCATION_ID, null, "Melk", 1.0, "fles", null, null, null, null)))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(404));
     }
@@ -109,7 +110,7 @@ class InventoryServiceTest {
                 .thenReturn(Optional.of(location(LOCATION_ID, HOUSEHOLD, LocationType.IJSKAST)));
 
         ItemDto dto = service.create(HOUSEHOLD,
-                new CreateItemRequest(LOCATION_ID, null, "Melk", null, "1 fles", null, null, null, null));
+                new CreateItemRequest(LOCATION_ID, null, "Melk", 1.0, "fles", null, null, null, null));
 
         assertThat(dto.locationId()).isEqualTo(LOCATION_ID);
     }
@@ -119,7 +120,7 @@ class InventoryServiceTest {
         when(inventory.save(any(InventoryItem.class))).thenAnswer(inv -> inv.getArgument(0));
 
         ItemDto dto = service.create(HOUSEHOLD,
-                new CreateItemRequest(null, null, "Groente-bitterballen", "stuks", "6 stuks",
+                new CreateItemRequest(null, null, "Groente-bitterballen", 6.0, "stuks",
                         LocalDate.of(2026, 12, 16),
                         new ItemSource(ItemSourceType.PREPARED_MEAL, "meal-1", "recipe-1"),
                         null, null));
@@ -134,7 +135,7 @@ class InventoryServiceTest {
         when(inventory.save(any(InventoryItem.class))).thenAnswer(inv -> inv.getArgument(0));
 
         ItemDto dto = service.create(HOUSEHOLD,
-                new CreateItemRequest(null, null, "Gekookte kip", "stuks", "2 porties",
+                new CreateItemRequest(null, null, "Gekookte kip", 2.0, "porties",
                         null,
                         new ItemSource(ItemSourceType.PREPARED_MEAL, null, null),
                         null, null));
@@ -149,7 +150,7 @@ class InventoryServiceTest {
                 .thenReturn(Optional.of(location(FREEZER_ID, HOUSEHOLD, LocationType.DIEPVRIEZER)));
 
         ItemDto dto = service.create(HOUSEHOLD,
-                new CreateItemRequest(FREEZER_ID, null, "Gekookte kip", "stuks", "2 porties",
+                new CreateItemRequest(FREEZER_ID, null, "Gekookte kip", 2.0, "porties",
                         null,
                         new ItemSource(ItemSourceType.PREPARED_MEAL, null, null),
                         null, null));
@@ -164,7 +165,7 @@ class InventoryServiceTest {
                 .thenReturn(Optional.of(location("loc-kast", HOUSEHOLD, LocationType.KAST)));
 
         ItemDto dto = service.create(HOUSEHOLD,
-                new CreateItemRequest("loc-kast", null, "Gekookte kip", "stuks", "2 porties",
+                new CreateItemRequest("loc-kast", null, "Gekookte kip", 2.0, "porties",
                         null,
                         new ItemSource(ItemSourceType.PREPARED_MEAL, null, null),
                         null, null));
@@ -179,7 +180,7 @@ class InventoryServiceTest {
         LocalDate explicit = LocalDate.now().plusDays(1);
 
         ItemDto dto = service.create(HOUSEHOLD,
-                new CreateItemRequest(null, null, "Gekookte kip", "stuks", "2 porties",
+                new CreateItemRequest(null, null, "Gekookte kip", 2.0, "porties",
                         explicit,
                         new ItemSource(ItemSourceType.PREPARED_MEAL, null, null),
                         null, null));
@@ -217,7 +218,7 @@ class InventoryServiceTest {
         when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item(OTHER_TENANT, null)));
 
         assertThatThrownBy(() -> service.patch(HOUSEHOLD, ITEM_ID,
-                new PatchItemRequest(null, null, "x", null, null, null, null)))
+                new PatchItemRequest(null, null, null, null, null, null, null)))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(404));
     }
@@ -334,34 +335,32 @@ class InventoryServiceTest {
 
     @Test
     void patchPartialMoveMarksUnopenedItemAsOpened() {
-        InventoryItem item = item(HOUSEHOLD, FRIDGE_ID);
-        item.setQuantityText("1 kg");
+        InventoryItem item = item(HOUSEHOLD, FRIDGE_ID); // 1 fles
         when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item));
         when(locations.findById(FRIDGE_ID))
                 .thenReturn(Optional.of(location(FRIDGE_ID, HOUSEHOLD, LocationType.IJSKAST)));
         when(locations.findById(FREEZER_ID))
                 .thenReturn(Optional.of(location(FREEZER_ID, HOUSEHOLD, LocationType.DIEPVRIEZER)));
 
-        // Locatie-wissel mét nieuwe hoeveelheid = een deel is weggenomen.
+        // Locatie-wissel mét nieuwe totale hoeveelheid = een deel is weggenomen.
         ItemDto dto = service.patch(HOUSEHOLD, ITEM_ID,
-                new PatchItemRequest(FREEZER_ID, null, "750 g", null, null, null, null));
+                new PatchItemRequest(FREEZER_ID, null, 0.75, null, null, null, null));
 
         assertThat(dto.locationId()).isEqualTo(FREEZER_ID);
-        assertThat(dto.quantityText()).isEqualTo("750 g");
+        assertThat(dto.quantity()).isEqualTo(0.75);
         assertThat(dto.openedAt()).isEqualTo(LocalDate.now());
     }
 
     @Test
     void patchPartialMoveToStagingMarksUnopenedItemAsOpened() {
-        InventoryItem item = item(HOUSEHOLD, FRIDGE_ID);
-        item.setQuantityText("1 kg");
+        InventoryItem item = item(HOUSEHOLD, FRIDGE_ID); // 1 fles
         when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item));
         when(locations.findById(FRIDGE_ID))
                 .thenReturn(Optional.of(location(FRIDGE_ID, HOUSEHOLD, LocationType.IJSKAST)));
 
         // Terug naar de Inname mét nieuwe hoeveelheid telt ook als deels.
         ItemDto dto = service.patch(HOUSEHOLD, ITEM_ID,
-                new PatchItemRequest(null, true, "750 g", null, null, null, null));
+                new PatchItemRequest(null, true, 0.75, null, null, null, null));
 
         assertThat(dto.locationId()).isNull();
         assertThat(dto.openedAt()).isEqualTo(LocalDate.now());
@@ -385,8 +384,7 @@ class InventoryServiceTest {
 
     @Test
     void patchPartialMoveKeepsExistingOpenedDate() {
-        InventoryItem item = item(HOUSEHOLD, FRIDGE_ID);
-        item.setQuantityText("1 kg");
+        InventoryItem item = item(HOUSEHOLD, FRIDGE_ID); // 1 fles
         item.setOpenedAt(LocalDate.now().minusDays(3));
         when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item));
         when(locations.findById(FRIDGE_ID))
@@ -396,7 +394,7 @@ class InventoryServiceTest {
 
         // De eerste openingsdatum blijft staan (geen reset naar vandaag).
         ItemDto dto = service.patch(HOUSEHOLD, ITEM_ID,
-                new PatchItemRequest(FREEZER_ID, null, "750 g", null, null, null, null));
+                new PatchItemRequest(FREEZER_ID, null, 0.75, null, null, null, null));
 
         assertThat(dto.openedAt()).isEqualTo(LocalDate.now().minusDays(3));
     }
@@ -407,7 +405,8 @@ class InventoryServiceTest {
     void splitOutOfFreezerThawsThePieceButNotTheOriginal() {
         InventoryItem item = item(HOUSEHOLD, FREEZER_ID);
         item.setCustomName("Bonengras");
-        item.setQuantityText("1 kg");
+        item.setUnit("g");
+        item.setQuantity(1000); // 1 kg = 1000 g
         when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item));
         when(inventory.save(any(InventoryItem.class))).thenAnswer(inv -> inv.getArgument(0));
         when(locations.findById(FREEZER_ID))
@@ -416,13 +415,14 @@ class InventoryServiceTest {
                 .thenReturn(Optional.of(location(FRIDGE_ID, HOUSEHOLD, LocationType.IJSKAST)));
 
         ItemDto piece = service.split(HOUSEHOLD, ITEM_ID,
-                new SplitRequest("750 g", "250 g", FRIDGE_ID, null));
+                new SplitRequest(250.0, "g", FRIDGE_ID, null));
 
         assertThat(piece.customName()).isEqualTo("Bonengras");
-        assertThat(piece.quantityText()).isEqualTo("250 g");
+        assertThat(piece.quantity()).isEqualTo(250.0);
+        assertThat(piece.unit()).isEqualTo("g");
         assertThat(piece.locationId()).isEqualTo(FRIDGE_ID);
         assertThat(piece.thawed()).isTrue(); // stuk verlaat de vriezer
-        assertThat(item.getQuantityText()).isEqualTo("750 g"); // origineel blijft in de vriezer
+        assertThat(item.getQuantity()).isEqualTo(750.0); // origineel blijft in de vriezer
         assertThat(item.isThawed()).isFalse();
     }
 
@@ -437,7 +437,7 @@ class InventoryServiceTest {
                 .thenReturn(Optional.of(location(FREEZER_ID, HOUSEHOLD, LocationType.DIEPVRIEZER)));
 
         assertThatThrownBy(() -> service.split(HOUSEHOLD, ITEM_ID,
-                new SplitRequest("750 g", "250 g", FREEZER_ID, null)))
+                new SplitRequest(0.25, null, FREEZER_ID, null)))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getCode()).isEqualTo(
                         "REFREEZE_CONFIRMATION_REQUIRED"));
@@ -454,7 +454,7 @@ class InventoryServiceTest {
                 .thenReturn(Optional.of(location(FREEZER_ID, HOUSEHOLD, LocationType.DIEPVRIEZER)));
 
         ItemDto piece = service.split(HOUSEHOLD, ITEM_ID,
-                new SplitRequest("750 g", "250 g", FREEZER_ID, null));
+                new SplitRequest(0.25, null, FREEZER_ID, null));
 
         assertThat(piece.locationId()).isEqualTo(FREEZER_ID);
         assertThat(piece.thawed()).isFalse();
@@ -469,7 +469,7 @@ class InventoryServiceTest {
                 .thenReturn(Optional.of(location(FREEZER_ID, HOUSEHOLD, LocationType.DIEPVRIEZER)));
 
         ItemDto piece = service.split(HOUSEHOLD, ITEM_ID,
-                new SplitRequest("750 g", "250 g", null, null));
+                new SplitRequest(0.25, null, null, null));
 
         assertThat(piece.locationId()).isNull(); // Inname
         assertThat(piece.thawed()).isTrue(); // uit de vriezer gehaald
@@ -485,7 +485,7 @@ class InventoryServiceTest {
                 .thenReturn(Optional.of(location(FRIDGE_ID, HOUSEHOLD, LocationType.IJSKAST)));
 
         ItemDto piece = service.split(HOUSEHOLD, ITEM_ID,
-                new SplitRequest("750 g", "250 g", null, null));
+                new SplitRequest(0.25, null, null, null));
 
         // Splitsen = aangebroken (v0.1.30): origineel per definitie geopend.
         assertThat(item.getOpenedAt()).isEqualTo(LocalDate.now());
@@ -503,7 +503,7 @@ class InventoryServiceTest {
                 .thenReturn(Optional.of(location(FRIDGE_ID, HOUSEHOLD, LocationType.IJSKAST)));
 
         ItemDto piece = service.split(HOUSEHOLD, ITEM_ID,
-                new SplitRequest("750 g", "250 g", null, null));
+                new SplitRequest(0.25, null, null, null));
 
         // De eerste openingsdatum blijft staan (geen reset naar vandaag).
         assertThat(item.getOpenedAt()).isEqualTo(LocalDate.now().minusDays(3));
@@ -511,11 +511,16 @@ class InventoryServiceTest {
     }
 
     @Test
-    void splitRequiresBothQuantities() {
+    void splitRequiresPositiveSplitQuantity() {
         when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item(HOUSEHOLD, null)));
 
         assertThatThrownBy(() -> service.split(HOUSEHOLD, ITEM_ID,
-                new SplitRequest("750 g", " ", null, null)))
+                new SplitRequest(null, null, null, null)))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(400));
+
+        assertThatThrownBy(() -> service.split(HOUSEHOLD, ITEM_ID,
+                new SplitRequest(0.0, null, null, null)))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(400));
     }
@@ -527,7 +532,7 @@ class InventoryServiceTest {
         InventoryItem item = item(HOUSEHOLD, null);
         when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item));
 
-        Optional<ItemDto> remaining = service.consume(HOUSEHOLD, ITEM_ID, new ConsumeRequest(null));
+        Optional<ItemDto> remaining = service.consume(HOUSEHOLD, ITEM_ID, new ConsumeRequest(null, null));
 
         assertThat(remaining).isEmpty(); // volledig verbruikt → controller mapt naar 204
         verify(inventory).delete(item);
@@ -538,10 +543,10 @@ class InventoryServiceTest {
         InventoryItem item = item(HOUSEHOLD, null);
         when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item));
 
-        Optional<ItemDto> remaining = service.consume(HOUSEHOLD, ITEM_ID, new ConsumeRequest("1 stuks"));
+        Optional<ItemDto> remaining = service.consume(HOUSEHOLD, ITEM_ID, new ConsumeRequest(0.5, null));
 
         assertThat(remaining).isPresent(); // deels verbruikt → controller mapt naar 200 + item
-        assertThat(item.getQuantityText()).isEqualTo("1 stuks");
+        assertThat(item.getQuantity()).isEqualTo(0.5); // rest = 1 − 0.5 (fles)
         verify(inventory, never()).delete(any());
     }
 
@@ -551,11 +556,43 @@ class InventoryServiceTest {
         item.setThawed(true);
         when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item));
 
-        Optional<ItemDto> remaining = service.consume(HOUSEHOLD, ITEM_ID, new ConsumeRequest("750 g"));
+        Optional<ItemDto> remaining = service.consume(HOUSEHOLD, ITEM_ID, new ConsumeRequest(0.5, null));
 
         assertThat(remaining).isPresent();
         assertThat(remaining.get().thawed()).isTrue();
         assertThat(remaining.get().locationId()).isEqualTo(FRIDGE_ID);
+    }
+
+    @Test
+    void consumeUsedAllDeletesItem() {
+        InventoryItem item = item(HOUSEHOLD, null); // 1 fles
+        when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item));
+
+        Optional<ItemDto> remaining = service.consume(HOUSEHOLD, ITEM_ID, new ConsumeRequest(1.0, null));
+
+        assertThat(remaining).isEmpty(); // rest = 0 → item verdwenen (204)
+        verify(inventory).delete(item);
+    }
+
+    @Test
+    void consumeMoreThanAvailableThrows400() {
+        InventoryItem item = item(HOUSEHOLD, null); // 1 fles
+        when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item));
+
+        assertThatThrownBy(() -> service.consume(HOUSEHOLD, ITEM_ID, new ConsumeRequest(1.5, null)))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(400));
+        verify(inventory, never()).delete(any());
+    }
+
+    @Test
+    void consumeWithMismatchedUnitThrows400() {
+        InventoryItem item = item(HOUSEHOLD, null); // unit = "fles"
+        when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item));
+
+        assertThatThrownBy(() -> service.consume(HOUSEHOLD, ITEM_ID, new ConsumeRequest(0.5, "gram")))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(400));
     }
 
     // ── Lijst: filters + sortering ──────────────────────────────────────

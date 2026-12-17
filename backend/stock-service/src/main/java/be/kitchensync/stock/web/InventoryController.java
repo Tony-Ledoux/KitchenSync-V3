@@ -91,9 +91,10 @@ public class InventoryController {
     }
 
     /**
-     * Splitsen (v0.1.23): een deel van het item als nieuw voorraaditem
-     * afsplitsen (bv. "250 g wegnemen uit 1 kg"). Het originele item
-     * blijft op z'n locatie en krijgt {@code originalQuantityText}.
+     * Splitsen (v0.1.23; structuurde hoeveelheid v0.1.32): een deel van
+     * het item als nieuw voorraaditem afsplitsen (bv. "250 g wegnemen uit
+     * 1 kg"). De server trekt af: het originele item houdt
+     * {@code quantity − splitQuantity} en blijft op z'n locatie.
      */
     @PostMapping("/{id}/split")
     public ItemDto split(@RequestHeader("X-User-Id") String userId,

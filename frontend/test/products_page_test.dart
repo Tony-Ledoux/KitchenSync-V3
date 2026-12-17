@@ -292,8 +292,8 @@ void main() {
             'locationId': 'loc-k',
             'productId': 'p1',
             'customName': null,
-            'customUnit': null,
-            'quantityText': '1 stuk',
+            'unit': 'stuk',
+            'quantity': 1,
             'expiresAt': null,
             'source': null,
             'createdAt':
@@ -340,12 +340,15 @@ void main() {
               w is TextField && w.decoration?.labelText == 'Product'));
       expect((productField.controller as TextEditingController).text,
           'Mozzarella');
-      // …de hoeveelheid is voorgevuld met de basis-eenheid, en de
-      // voorkeurslocatie (IJSKAST = 'Koelkast') is al geselecteerd.
+      // …de hoeveelheid is voorgevuld (aantal = 1) met de basis-eenheid
+      // van het product, en de voorkeurslocatie (IJSKAST = 'Koelkast')
+      // is al geselecteerd.
       final quantityField = tester.widget<TextField>(find.byWidgetPredicate(
-          (w) => w is TextField && w.decoration?.labelText == 'Hoeveelheid'));
-      expect((quantityField.controller as TextEditingController).text,
-          '1 stuk');
+          (w) => w is TextField && w.decoration?.labelText == 'Aantal'));
+      expect((quantityField.controller as TextEditingController).text, '1');
+      final unitField = tester.widget<TextField>(find.byWidgetPredicate(
+          (w) => w is TextField && w.decoration?.labelText == 'Eenheid'));
+      expect((unitField.controller as TextEditingController).text, 'stuk');
       expect(find.text('Koelkast'), findsOneWidget);
       // Voorkeur geselecteerd → de 2-uur-hint (Inname) is afwezig.
       expect(find.textContaining('Zet het binnen 2 uur'), findsNothing);
@@ -356,7 +359,8 @@ void main() {
 
       expect(body, isNotNull);
       expect(body!['productId'], 'p1');
-      expect(body!['quantityText'], '1 stuk');
+      expect(body!['quantity'], 1);
+      expect(body!['unit'], 'stuk');
       expect(body!['locationId'], 'loc-k');
       expect(body!.containsKey('customName'), isFalse);
 

@@ -7,13 +7,15 @@ import 'package:frontend/core/widgets/app_text_field.dart';
 import 'package:frontend/features/inventory/models/inventory_item.dart';
 import 'package:frontend/features/inventory/services/inventory_service.dart';
 
-/// **Verbruiken** als modal (quick-actie vanaf de item-kaart, v0.1.30):
-/// twee manieren om een voorraaditem te gebruiken —
+/// **Verbruiken** als modal (quick-actie vanaf de item-kaart, v0.1.30;
+/// structuurde hoeveelheid v0.1.32): twee manieren om een voorraaditem
+/// te gebruiken —
 ///
 /// - **Alles gebruiken** — bevestigingsdialoog, dan `consume` zonder
 ///   hoeveelheid (item verdwijnt, 204);
-/// - **Deels gebruiken** — het veld "Wat is er dan over?" is de
-///   **overgebleven** hoeveelheid (vrije tekst; de server rekent niet).
+/// - **Deels gebruiken** — het veld "Wat je gebruikt hebt" is een
+///   **getal** in de statische eenheid van het item; de **server trekt
+///   af** (`rest = quantity − usedQuantity`, v0.1.32).
 ///
 /// Dezelfde contract-calls als de Verbruiken-tab van de [ItemActionSheet]
 /// (`POST /stock/inventory/{id}/consume`) — de quick-actie is de
@@ -47,12 +49,20 @@ class ConsumeSheet extends StatefulWidget {
 
 class _ConsumeSheetState extends State<ConsumeSheet> {
   bool _busy = false;
-  final TextEditingController _remaining = TextEditingController();
+  final TextEditingController _used = TextEditingController();
 
   @override
   void dispose() {
-    _remaining.dispose();
+    _used.dispose();
     super.dispose();
+  }
+
+  /// Toonbare invoer-hint: helft van de voorraad + eenheid, bv.
+  /// "Bijv. 500 g" (of "Bijv. 0,5" zonder eenheid).
+  String get _hintSuffix {
+    final unit = widget.item.unit;
+    final suffix = (unit == null || unit.isEmpty) ? '' : ' $unit';
+    return 'Bijv. ${formatQuantity(widget.item.quantity / 2)}$suffix';
   }
 
   Future<void> _consumeAll() async {
@@ -65,31 +75,47 @@ class _ConsumeSheetState extends State<ConsumeSheet> {
       confirmLabel: 'Gebruiken',
     );
     if (!ok) return;
-    await _consume(remaining: null,
-        success: '"${widget.item.displayName}" volledig gebruikt.');
+    await _consume(
+        used: null, success: '"${widget.item.displayName}" volledig gebruikt.');
   }
 
   Future<void> _consumePartial() async {
-    final remaining = _remaining.text.trim();
-    if (remaining.isEmpty) {
-      AppSnackbar.showWarning(context, 'Vul in hoeveel er overblijft.');
+    // Structuurde hoeveelheid (v0.1.32): "wat je gebruikt hebt" als
+    // getal; de server trekt af (rest = quantity − usedQuantity).
+    final used = parseQuantity(_used.text);
+    if (used == null || used <= 0) {
+      AppSnackbar.showWarning(context,
+          'Vul in wat je hebt gebruikt (aantal groter dan 0).');
       return;
     }
+    if (used >= widget.item.quantity) {
+      AppSnackbar.showWarning(context,
+          'Dat is alles of meer — gebruik dan "Alles gebruiken".');
+      return;
+    }
+    final unit = widget.item.unit;
+    final rest = widget.item.quantity - used;
+    final restLabel = (unit == null || unit.isEmpty)
+        ? formatQuantity(rest)
+        : '${formatQuantity(rest)} $unit';
     await _consume(
-      remaining: remaining,
-      success: 'Deels gebruikt — over: $remaining.',
+      used: used,
+      success: 'Deels gebruikt — over: $restLabel.',
     );
   }
 
   Future<void> _consume({
-    required String? remaining,
+    required double? used,
     required String success,
   }) async {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      await widget.inventory.consume(widget.item.id,
-          remainingQuantity: remaining);
+      await widget.inventory.consume(
+        widget.item.id,
+        usedQuantity: used,
+        usedUnit: used != null ? widget.item.unit : null,
+      );
       if (!mounted) return;
       Navigator.of(context).pop();
       AppSnackbar.showSuccess(context, success);
@@ -121,7 +147,7 @@ class _ConsumeSheetState extends State<ConsumeSheet> {
             ),
             const SizedBox(height: 2),
             Text(
-              '${widget.item.displayName} — ${widget.item.quantityText}',
+              '${widget.item.displayName} — ${widget.item.quantityLabel}',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.outline,
               ),
@@ -134,13 +160,16 @@ class _ConsumeSheetState extends State<ConsumeSheet> {
             ),
             const SizedBox(height: 12),
             AppTextField(
-              controller: _remaining,
-              label: 'Wat is er dan over? (van ${widget.item.quantityText})',
+              controller: _used,
+              label:
+                  'Wat je gebruikt hebt (van ${widget.item.quantityLabel})',
               icon: Icons.scale_outlined,
-              hint: 'Bijv. 750 g (als je 250 g hebt gebruikt)',
+              hint: _hintSuffix,
               helper:
-                  'Je vult in wat er **in de voorraad overblijft** — de '
-                  'app kan niet bijrekenen (hoeveelheden zijn vrije tekst).',
+                  'Je vult in wat je **gebruikt hebt** — de server trekt '
+                  'dat af van de voorraad.',
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
             ),
             const SizedBox(height: 8),
             OutlinedButton.icon(

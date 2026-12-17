@@ -132,7 +132,7 @@ class StockIntegrationTest {
         HttpHeaders headers = tenant("u-1", "h-1");
 
         JsonNode loc = createLocation(headers, "KAST", "Kast", "keuken");
-        createItem(headers, loc.get("id").asString(), "Melk", "1 fles", null);
+        createItem(headers, loc.get("id").asString(), "Melk", 1, "fles", null);
 
         ResponseEntity<String> deleted = rest.exchange(
                 "http://localhost:" + port + "/stock/locations/" + loc.get("id").asString(),
@@ -289,7 +289,7 @@ class StockIntegrationTest {
         JsonNode loc = createLocation(headers, "IJSKAST", "IJskast", "keuken");
 
         // 1. Quick-add zonder locatie → Inname (staging).
-        JsonNode item = createItem(headers, null, "Melk", "1 fles", null);
+        JsonNode item = createItem(headers, null, "Melk", 1, "fles", null);
         String id = item.get("id").asString();
         assertThat(item.get("locationId").isNull()).isTrue();
 
@@ -333,7 +333,7 @@ class StockIntegrationTest {
                 new HttpEntity<>(Map.of(
                         "locationId", "geen-zo-locatie",
                         "customName", "Melk",
-                        "quantityText", "1 fles"), headers),
+                        "quantity", 1, "unit", "fles"), headers),
                 String.class);
         assertThat(created.getStatusCode().value()).isEqualTo(404);
 
@@ -341,7 +341,7 @@ class StockIntegrationTest {
         ResponseEntity<String> noName = rest.exchange(
                 "http://localhost:" + port + "/stock/inventory",
                 HttpMethod.POST,
-                new HttpEntity<>(Map.of("quantityText", "1"), headers),
+                new HttpEntity<>(Map.of("quantity", 1, "unit", "stuks"), headers),
                 String.class);
         assertThat(noName.getStatusCode().value()).isEqualTo(400);
         assertThat(json.readTree(noName.getBody()).get("code").asString()).isEqualTo("VALIDATION_ERROR");
@@ -351,8 +351,8 @@ class StockIntegrationTest {
     void consumeFullAndPartial() {
         HttpHeaders headers = tenant("u-1", "h-1");
 
-        JsonNode full = createItem(headers, null, "Eieren", "6 stuks", null);
-        JsonNode part = createItem(headers, null, "Yoghurt", "4 potten", null);
+        JsonNode full = createItem(headers, null, "Eieren", 6, "stuks", null);
+        JsonNode part = createItem(headers, null, "Yoghurt", 4, "potten", null);
 
         // Volledig: 204, item verdwenen.
         ResponseEntity<String> c1 = rest.exchange(
@@ -360,14 +360,14 @@ class StockIntegrationTest {
                 HttpMethod.POST, new HttpEntity<>(headers), String.class);
         assertThat(c1.getStatusCode().value()).isEqualTo(204);
 
-        // Deels: 200 + de overgebleven hoeveelheid.
+        // Deels: 200 + de overgebleven hoeveelheid (4 − 2 = 2).
         ResponseEntity<String> c2 = rest.exchange(
                 "http://localhost:" + port + "/stock/inventory/" + part.get("id").asString() + "/consume",
                 HttpMethod.POST,
-                new HttpEntity<>(Map.of("quantityText", "2 potten"), headers),
+                new HttpEntity<>(Map.of("usedQuantity", 2), headers),
                 String.class);
         assertThat(c2.getStatusCode().value()).isEqualTo(200);
-        assertThat(json.readTree(c2.getBody()).get("quantityText").asString()).isEqualTo("2 potten");
+        assertThat(json.readTree(c2.getBody()).get("quantity").asDouble()).isEqualTo(2);
 
         // Overzicht: alleen Yoghurt over.
         assertThat(statusBody(headers, "/stock/inventory")).hasSize(1).first()
@@ -378,9 +378,9 @@ class StockIntegrationTest {
     void expiringReturnsSoonAndAlreadyExpired() {
         HttpHeaders headers = tenant("u-1", "h-1");
 
-        createItem(headers, null, "Zuurkool", "1 pot", LocalDate.now().minusDays(1).toString());
-        createItem(headers, null, "Melk", "1 fles", LocalDate.now().plusDays(3).toString());
-        createItem(headers, null, "Rijst", "1 kg", LocalDate.now().plusDays(400).toString());
+        createItem(headers, null, "Zuurkool", 1, "pot", LocalDate.now().minusDays(1).toString());
+        createItem(headers, null, "Melk", 1, "fles", LocalDate.now().plusDays(3).toString());
+        createItem(headers, null, "Rijst", 1, "kg", LocalDate.now().plusDays(400).toString());
 
         assertThat(statusBody(headers, "/stock/inventory/expiring?days=7")).hasSize(2);
         assertThat(statusBody(headers, "/stock/inventory")).hasSize(3);
@@ -390,8 +390,8 @@ class StockIntegrationTest {
     void searchMatchesCustomNameAndQuantity() {
         HttpHeaders headers = tenant("u-1", "h-1");
 
-        createItem(headers, null, "Bananen", "1 bos", null);
-        createItem(headers, null, "Kiwi's", "3 stuks", null);
+        createItem(headers, null, "Bananen", 1, "bos", null);
+        createItem(headers, null, "Kiwi's", 3, "stuks", null);
 
         assertThat(statusBody(headers, "/stock/inventory?search=bananen"))
                 .hasSize(1)
@@ -407,7 +407,7 @@ class StockIntegrationTest {
         JsonNode vriezer = createLocation(headers, "DIEPVRIEZER", "Vriezer", "keuken");
         JsonNode koelkast = createLocation(headers, "IJSKAST", "IJskast", "keuken");
         JsonNode bonen = createItem(headers, vriezer.get("id").asString(),
-                "Bonengras", "1 kg", null);
+                "Bonengras", 1000, "g", null);
 
         // Uit de vriezer → automatisch thawed = true.
         ResponseEntity<String> uit = rest.exchange(
@@ -462,13 +462,13 @@ class StockIntegrationTest {
         JsonNode vriezer = createLocation(headers, "DIEPVRIEZER", "Vriezer", "keuken");
         JsonNode koelkast = createLocation(headers, "IJSKAST", "IJskast", "keuken");
         JsonNode bonen = createItem(headers, vriezer.get("id").asString(),
-                "Bonengras", "1 kg", null);
+                "Bonengras", 1000, "g", null);
 
         ResponseEntity<String> split = rest.exchange(
                 "http://localhost:" + port + "/stock/inventory/" + bonen.get("id").asString() + "/split",
                 HttpMethod.POST,
-                new HttpEntity<>(Map.of("originalQuantityText", "750 g",
-                        "splitQuantityText", "250 g",
+                new HttpEntity<>(Map.of("splitQuantity", 250,
+                        "splitUnit", "g",
                         "locationId", koelkast.get("id").asString()), headers),
                 String.class);
         assertThat(split.getStatusCode().value()).isEqualTo(200);
@@ -477,15 +477,15 @@ class StockIntegrationTest {
         // Nieuw item (andere id), in de koelkast, ontdooide.
         assertThat(stuk.get("id").asString()).isNotEqualTo(bonen.get("id").asString());
         assertThat(stuk.get("locationId").asString()).isEqualTo(koelkast.get("id").asString());
-        assertThat(stuk.get("quantityText").asString()).isEqualTo("250 g");
+        assertThat(stuk.get("quantity").asDouble()).isEqualTo(250);
         assertThat(stuk.get("thawed").asBoolean()).isTrue();
         assertThat(stuk.get("customName").asString()).isEqualTo("Bonengras");
 
-        // Origineel: 750 g, nog in de vriezer, nog niet ontdooide.
+        // Origineel: 750 g (1000 − 250), nog in de vriezer, nog niet ontdooide.
         assertThat(statusBody(headers, "/stock/inventory")).hasSize(2);
         JsonNode origineel = statusBody(headers,
                 "/stock/inventory?locationId=" + vriezer.get("id").asString()).get(0);
-        assertThat(origineel.get("quantityText").asString()).isEqualTo("750 g");
+        assertThat(origineel.get("quantity").asDouble()).isEqualTo(750);
         assertThat(origineel.get("thawed").asBoolean()).isFalse();
 
         // Splitsen = aangebroken (v0.1.30): beide stukken per definitie
@@ -500,7 +500,7 @@ class StockIntegrationTest {
         JsonNode koelkast = createLocation(headers, "IJSKAST", "IJskast", "keuken");
         JsonNode kast = createLocation(headers, "KAST", "Kast", "keuken");
         JsonNode bloem = createItem(headers, koelkast.get("id").asString(),
-                "Bloem", "1 kg", null);
+                "Bloem", 1000, "g", null);
 
         // Deels verplaatsen (locatie-wissel + nieuwe hoeveelheid) =
         // per definitie aangebroken (v0.1.30).
@@ -508,12 +508,12 @@ class StockIntegrationTest {
                 "http://localhost:" + port + "/stock/inventory/" + bloem.get("id").asString(),
                 HttpMethod.PATCH,
                 new HttpEntity<>(Map.of("locationId", kast.get("id").asString(),
-                        "quantityText", "750 g"), headers),
+                        "quantity", 750), headers),
                 String.class);
         assertThat(patched.getStatusCode().value()).isEqualTo(200);
         JsonNode result = json.readTree(patched.getBody());
         assertThat(result.get("locationId").asString()).isEqualTo(kast.get("id").asString());
-        assertThat(result.get("quantityText").asString()).isEqualTo("750 g");
+        assertThat(result.get("quantity").asDouble()).isEqualTo(750);
         assertThat(result.get("openedAt").asString()).isEqualTo(LocalDate.now().toString());
 
         // Volledige verplaatsing (zonder hoeveelheid) raakt de status níét aan.
@@ -537,7 +537,8 @@ class StockIntegrationTest {
         var body = new java.util.LinkedHashMap<String, Object>();
         body.put("locationId", koelkast.get("id").asString());
         body.put("customName", "Kip");
-        body.put("quantityText", "4 stuks");
+        body.put("quantity", 4);
+        body.put("unit", "stuks");
         body.put("thawed", true);
         ResponseEntity<String> created = rest.exchange(
                 "http://localhost:" + port + "/stock/inventory",
@@ -549,8 +550,8 @@ class StockIntegrationTest {
         ResponseEntity<String> geweigerd = rest.exchange(
                 "http://localhost:" + port + "/stock/inventory/" + kip.get("id").asString() + "/split",
                 HttpMethod.POST,
-                new HttpEntity<>(Map.of("originalQuantityText", "3 stuks",
-                        "splitQuantityText", "1 stuk",
+                new HttpEntity<>(Map.of("splitQuantity", 1,
+                        "splitUnit", "stuks",
                         "locationId", vriezer.get("id").asString()), headers),
                 String.class);
         assertThat(geweigerd.getStatusCode().value()).isEqualTo(409);
@@ -591,7 +592,8 @@ class StockIntegrationTest {
                 new HttpEntity<>(new java.util.LinkedHashMap<>(Map.of(
                         "locationId", koelkast.get("id").asString(),
                         "customName", "Gekookte kip",
-                        "quantityText", "2 porties",
+                        "quantity", 2,
+                        "unit", "porties",
                         "expiresAt", expliciet,
                         "source", Map.of("type", "PREPARED_MEAL"))), headers),
                 String.class);
@@ -604,7 +606,8 @@ class StockIntegrationTest {
             body.put("locationId", locationId);
         }
         body.put("customName", name);
-        body.put("quantityText", "2 porties");
+        body.put("quantity", 2);
+        body.put("unit", "porties");
         body.put("source", Map.of("type", "PREPARED_MEAL"));
         ResponseEntity<String> created = rest.exchange(
                 "http://localhost:" + port + "/stock/inventory",
@@ -619,7 +622,7 @@ class StockIntegrationTest {
     void internalCascadeDeletesAllHouseholdData() {
         HttpHeaders headers = tenant("u-1", "h-1");
         createLocation(headers, "IJSKAST", "IJskast", "keuken");
-        createItem(headers, null, "Melk", "1 fles", null);
+        createItem(headers, null, "Melk", 1, "fles", null);
 
         // Auth-service stuurt X-User-Id mee (HouseholdCascadeClient).
         HttpHeaders internal = new HttpHeaders();
@@ -654,13 +657,14 @@ class StockIntegrationTest {
     }
 
     private JsonNode createItem(HttpHeaders headers, String locationId,
-                                String name, String quantity, String expiresAt) {
+                                String name, double quantity, String unit, String expiresAt) {
         var body = new java.util.LinkedHashMap<String, Object>();
         if (locationId != null) {
             body.put("locationId", locationId);
         }
         body.put("customName", name);
-        body.put("quantityText", quantity);
+        body.put("quantity", quantity);
+        body.put("unit", unit);
         if (expiresAt != null) {
             body.put("expiresAt", expiresAt);
         }

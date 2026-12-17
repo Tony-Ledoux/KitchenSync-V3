@@ -52,14 +52,14 @@ String _date(DateTime d) =>
     '${d.month.toString().padLeft(2, '0')}-'
     '${d.day.toString().padLeft(2, '0')}';
 
-/// Eén `ItemDto` (API.md §6, met de v0.1.29-velden
-/// `thawed`/`openedAt`/`placedAt`).
+/// Eén `ItemDto` (API.md §6 v0.1.32: `quantity` + statische `unit`;
+/// met de v0.1.29-velden `thawed`/`openedAt`/`placedAt`).
 Map<String, dynamic> _item({
   String id = 'i1',
   String? locationId = 'loc-k',
   String? customName = 'Varkensvlees',
-  String? customUnit,
-  String quantityText = '1 kg',
+  String unit = 'kg',
+  double quantity = 1,
   DateTime? expiresAt,
   bool thawed = false,
   DateTime? openedAt,
@@ -71,8 +71,8 @@ Map<String, dynamic> _item({
       'locationId': locationId,
       'productId': null,
       'customName': customName,
-      'customUnit': customUnit,
-      'quantityText': quantityText,
+      'unit': unit,
+      'quantity': quantity,
       'expiresAt': expiresAt == null ? null : _date(expiresAt),
       'source': source,
       'createdAt': (placedAt ?? DateTime(2026, 12, 16, 8)).toIso8601String(),
@@ -158,7 +158,8 @@ void main() {
       expect(item.id, 'i-x');
       expect(item.locationId, 'loc-k');
       expect(item.customName, 'Restjes kip');
-      expect(item.quantityText, '1 kg');
+      expect(item.quantity, 1);
+      expect(item.unit, 'kg');
       expect(item.expiresAt, DateTime(2026, 12, 19));
       expect(item.thawed, isTrue);
       expect(item.openedAt, DateTime(2026, 12, 14));
@@ -175,7 +176,8 @@ void main() {
       final item = InventoryItem.fromJson({
         'id': 'i2',
         'locationId': null,
-        'quantityText': '3 stuks',
+        'quantity': 3,
+        'unit': 'stuks',
       });
       expect(item.locationId, isNull);
       expect(item.isStaged, isTrue);
@@ -205,7 +207,8 @@ void main() {
       final now = DateTime(2026, 12, 16);
       InventoryItem at(DateTime? expires) => InventoryItem(
             id: 'x',
-            quantityText: '1',
+            quantity: 1,
+            unit: 'stuks',
             createdAt: now,
             placedAt: now,
             expiresAt: expires,
@@ -237,7 +240,8 @@ void main() {
       final placed = DateTime(2026, 12, 16, 9);
       final item = InventoryItem(
         id: 'x',
-        quantityText: '1',
+        quantity: 1,
+        unit: 'stuks',
         createdAt: placed,
         placedAt: placed,
         locationId: null,
@@ -322,7 +326,8 @@ void main() {
       final item = await svc().create(
         locationId: 'loc-k',
         productId: 'p1',
-        quantityText: '1 kg',
+        quantity: 1,
+        unit: 'kg',
         expiresAt: DateTime(2026, 12, 20),
         sourceType: 'PREPARED_MEAL',
         recipeId: 'r1',
@@ -331,7 +336,8 @@ void main() {
       );
       expect(body!['locationId'], 'loc-k');
       expect(body!['productId'], 'p1');
-      expect(body!['quantityText'], '1 kg');
+      expect(body!['quantity'], 1);
+      expect(body!['unit'], 'kg');
       expect(body!['expiresAt'], '2026-12-20');
       expect(body!['source'], {'type': 'PREPARED_MEAL', 'recipeId': 'r1'});
       expect(body!['thawed'], isTrue);
@@ -343,14 +349,14 @@ void main() {
       expect(InventoryService.changed.value, before + 1);
     });
 
-    test('create() minimaal → alleen quantityText in de body', () async {
+    test('create() minimaal → alleen quantity + unit in de body', () async {
       Map<String, dynamic>? body;
       client = MockClient((request) async {
         body = _bodyOf(request);
         return _json(201, _item(id: 'min'));
       });
-      await svc().create(quantityText: '2 stuks');
-      expect(body, {'quantityText': '2 stuks'},
+      await svc().create(quantity: 2, unit: 'stuks');
+      expect(body, {'quantity': 2, 'unit': 'stuks'},
           reason: 'null-aware elements laten ongevulde velden weg');
     });
 
@@ -362,7 +368,8 @@ void main() {
       });
       await svc().create(
         customName: 'Kip (restje)',
-        quantityText: '1 portie',
+        quantity: 1,
+        unit: 'porties',
         sourceType: 'PREPARED_MEAL',
         recipeId: 'r1',
       );
@@ -399,7 +406,7 @@ void main() {
     test('patch() bumps het changed-signaal', () async {
       client = MockClient((request) async => _json(200, _item(id: 'i1')));
       final before = InventoryService.changed.value;
-      await svc().patch('i1', quantityText: '500 g');
+      await svc().patch('i1', quantity: 0.5);
       expect(InventoryService.changed.value, before + 1);
     });
 
@@ -418,36 +425,38 @@ void main() {
       expect(InventoryService.changed.value, before + 1);
     });
 
-    test('consume() deels → overgebleven hoeveelheid, 200 → item', () async {
+    test('consume() deels → usedQuantity (server trekt af), 200 → item',
+        () async {
       Map<String, dynamic>? body;
       client = MockClient((request) async {
         body = _bodyOf(request);
-        return _json(200, _item(id: 'i1', quantityText: '750 g'));
+        return _json(200, _item(id: 'i1', quantity: 0.75, unit: 'kg'));
       });
-      final remaining = await svc().consume('i1', remainingQuantity: '750 g');
-      expect(body, {'quantityText': '750 g'});
+      final remaining = await svc()
+          .consume('i1', usedQuantity: 0.25, usedUnit: 'kg');
+      expect(body, {'usedQuantity': 0.25, 'usedUnit': 'kg'});
       expect(remaining, isNotNull);
-      expect(remaining!.quantityText, '750 g');
+      expect(remaining!.quantity, 0.75);
     });
 
-    test('split() stuurt beide hoeveelheden + doellocatie', () async {
+    test('split() stuurt alleen het nieuwe stuk + doellocatie', () async {
       Map<String, dynamic>? body;
       client = MockClient((request) async {
         expect(request.method, 'POST');
         expect(request.url.path, '/stock/inventory/i1/split');
         body = _bodyOf(request);
-        return _json(201, _item(id: 'nieuw', quantityText: '250 g'));
+        return _json(201, _item(id: 'nieuw', quantity: 0.25, unit: 'kg'));
       });
       final before = InventoryService.changed.value;
       final item = await svc().split(
         'i1',
-        originalQuantityText: '750 g',
-        splitQuantityText: '250 g',
+        splitQuantity: 0.25,
+        splitUnit: 'kg',
         locationId: 'loc-v',
       );
       expect(body, {
-        'originalQuantityText': '750 g',
-        'splitQuantityText': '250 g',
+        'splitQuantity': 0.25,
+        'splitUnit': 'kg',
         'locationId': 'loc-v',
       });
       expect(item.id, 'nieuw');
@@ -462,8 +471,7 @@ void main() {
       });
       await svc().split(
         'i1',
-        originalQuantityText: '1 kg',
-        splitQuantityText: '250 g',
+        splitQuantity: 0.25,
         locationId: 'loc-v',
         confirmRefreeze: true,
       );
@@ -538,7 +546,8 @@ void main() {
               id: 'i-s',
               locationId: null,
               customName: 'Aanbieding',
-              quantityText: '1 pak',
+              quantity: 1,
+              unit: 'pak',
               // +1 min buffer: `hoursInStaging` rondt af op hele uren.
               placedAt: now.subtract(const Duration(hours: 3, minutes: 1)),
             ),
@@ -1015,7 +1024,8 @@ void main() {
             id: 'nieuw',
             locationId: null,
             customName: 'Zelfgemaakte chutney',
-            quantityText: '2',
+            quantity: 2,
+            unit: 'fles',
           ));
         }
         if (request.url.path == '/stock/inventory') {
@@ -1024,7 +1034,8 @@ void main() {
                   id: 'nieuw',
                   locationId: null,
                   customName: 'Zelfgemaakte chutney',
-                  quantityText: '2',
+                  quantity: 2,
+                  unit: 'fles',
                 )]
               : <dynamic>[]);
         }
@@ -1047,8 +1058,8 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.enterText(_field('Naam'), 'Zelfgemaakte chutney');
-      await tester.enterText(_field('Eenheid (optioneel)'), 'fles');
-      await tester.enterText(_field('Hoeveelheid'), '2');
+      await tester.enterText(_field('Aantal'), '2');
+      await tester.enterText(_field('Eenheid'), 'fles');
 
       // Default-locatie is de Inname → de 2-uur-hint is zichtbaar.
       expect(find.text('Inname (nog niet weggelaten)'), findsOneWidget);
@@ -1060,8 +1071,8 @@ void main() {
 
       expect(body, isNotNull);
       expect(body!['customName'], 'Zelfgemaakte chutney');
-      expect(body!['customUnit'], 'fles');
-      expect(body!['quantityText'], '2');
+      expect(body!['unit'], 'fles');
+      expect(body!['quantity'], 2);
       expect(body!.containsKey('locationId'), isFalse,
           reason: 'afwezig = Inname (staging)');
       expect(body!.containsKey('householdId'), isFalse);
@@ -1162,11 +1173,10 @@ void main() {
       await tester.tap(find.text('Verbruiken'));
       await tester.pumpAndSettle();
       expect(find.byType(ConsumeSheet), findsOneWidget);
-      // De modal toont "alles" én het invulveld voor de overgebleven
-      // hoeveelheid.
+      // De modal toont "alles" én het invulveld voor wat je gebruikt hebt.
       expect(find.widgetWithText(FilledButton, 'Alles gebruiken'),
           findsOneWidget);
-      expect(_field('Wat is er dan over? (van 1 kg)'), findsOneWidget);
+      expect(_field('Wat je gebruikt hebt (van 1 kg)'), findsOneWidget);
 
       await tester.tap(find.widgetWithText(FilledButton, 'Alles gebruiken'));
       await tester.pumpAndSettle();
@@ -1182,15 +1192,15 @@ void main() {
     });
 
     testWidgets(
-        'quick Verbruiken → deels: "wat is er over?" → body quantityText',
+        'quick Verbruiken → deels: "wat je gebruikt hebt" → body usedQuantity',
         (tester) async {
       Map<String, dynamic>? body;
       final auth = _auth(MockClient((request) async {
         if (request.method == 'POST' &&
             request.url.path == '/stock/inventory/i1/consume') {
           body = _bodyOf(request);
-          return _json(
-              200, _item(id: 'i1', customName: 'Melk', quantityText: '750 g'));
+          return _json(200,
+              _item(id: 'i1', customName: 'Melk', quantity: 0.75, unit: 'kg'));
         }
         if (request.url.path == '/stock/inventory') {
           return _json(200, [_item(id: 'i1', customName: 'Melk')]);
@@ -1206,13 +1216,13 @@ void main() {
       await tester.tap(find.text('Verbruiken'));
       await tester.pumpAndSettle();
 
-      await tester.enterText(_field('Wat is er dan over? (van 1 kg)'), '750 g');
+      await tester.enterText(_field('Wat je gebruikt hebt (van 1 kg)'), '0,25');
       await tester.tap(find.widgetWithText(OutlinedButton, 'Deels gebruiken'));
       await tester.pumpAndSettle();
 
-      expect(body, {'quantityText': '750 g'},
-          reason: 'het veld = de overgebleven hoeveelheid');
-      expect(find.text('Deels gebruikt — over: 750 g.'), findsOneWidget);
+      expect(body, {'usedQuantity': 0.25, 'usedUnit': 'kg'},
+          reason: 'het veld = wat je gebruikt hebt — de server trekt af');
+      expect(find.text('Deels gebruikt — over: 0,75 kg.'), findsOneWidget);
       expect(find.byType(ConsumeSheet), findsNothing);
     });
 
@@ -1311,15 +1321,15 @@ void main() {
       expect(find.text('Verplaatst naar Vriezer.'), findsOneWidget);
     });
 
-    testWidgets('quick Splitsen → beide hoeveelheden → POST split',
+    testWidgets('quick Splitsen → nieuw stuk → POST split (server trekt af)',
         (tester) async {
       Map<String, dynamic>? body;
       final auth = _auth(MockClient((request) async {
         if (request.method == 'POST' &&
             request.url.path == '/stock/inventory/i1/split') {
           body = _bodyOf(request);
-          return _json(
-              201, _item(id: 'nieuw', customName: 'Kip', quantityText: '250 g'));
+          return _json(201,
+              _item(id: 'nieuw', customName: 'Kip', quantity: 0.25, unit: 'kg'));
         }
         if (request.url.path == '/stock/inventory') {
           return _json(200, [_item(id: 'i1', customName: 'Kip')]);
@@ -1337,20 +1347,18 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(SplitSheet), findsOneWidget);
 
-      // Beide velden verplicht.
-      await tester.enterText(_field('Hoeveelheid nieuw item'), '250 g');
-      await tester.enterText(
-          _field('Hoeveelheid origineel (overblijft)'), '750 g');
+      // Eén veld: het nieuwe stuk (van 1 kg).
+      await tester.enterText(_field('Hoeveelheid nieuw item (van 1 kg)'), '0,25');
 
       await tester.tap(find.widgetWithText(FilledButton, 'Splitsen'));
       await tester.pumpAndSettle();
 
       // Default-doel = Inname → géén locationId in de body.
       expect(body, {
-        'originalQuantityText': '750 g',
-        'splitQuantityText': '250 g',
+        'splitQuantity': 0.25,
+        'splitUnit': 'kg',
       });
-      expect(find.text('Gesplitst — nieuw item van 250 g in Inname.'),
+      expect(find.text('Gesplitst — nieuw item van 0,25 kg in Inname.'),
           findsOneWidget);
       expect(find.byType(SplitSheet), findsNothing);
     });
@@ -1383,7 +1391,8 @@ void main() {
 
       expect(splitCalled, isFalse, reason: 'validatie vóór de call');
       expect(
-          find.textContaining('Vul beide hoeveelheden in'), findsOneWidget);
+          find.textContaining('Vul in hoeveel het nieuwe item is'),
+          findsOneWidget);
       expect(find.byType(SplitSheet), findsOneWidget,
           reason: 'de form blijft open bij een ongeldige invoer');
     });

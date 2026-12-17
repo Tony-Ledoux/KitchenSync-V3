@@ -1,6 +1,8 @@
 // Voorraaditem — 1-op-1 met `docs/API.md` §6 (stock-service):
 // `InventoryItem`. De voedselveiligheid-velden (`thawed`, `openedAt`,
-// `placedAt`) zijn toegevoegd in v0.1.29.
+// `placedAt`) zijn toegevoegd in v0.1.29. Structuurde hoeveelheid
+// (`quantity` getal + statische `unit`) sinds v0.1.32 — vóór: vrije
+// tekst `quantityText` + optionele `customUnit`.
 library;
 
 /// Herkomst van een voorraaditem (API.md §6: `InventoryItem.source`):
@@ -33,8 +35,8 @@ class InventoryItem {
     this.locationId,
     this.productId,
     this.customName,
-    this.customUnit,
-    required this.quantityText,
+    this.unit,
+    required this.quantity,
     this.expiresAt,
     this.source,
     required this.createdAt,
@@ -54,11 +56,18 @@ class InventoryItem {
   /// Naam van een eigen item; `null` bij een catalogus-product.
   final String? customName;
 
-  /// Eenheid van een eigen item (vrije tekst: "stuks", "beker", …).
-  final String? customUnit;
+  /// Statische eenheid van het item (v0.1.32: "stuks", "fles", "g", …).
+  /// Vóór v0.1.32: `customUnit` (alleen bij eigen items).
+  final String? unit;
 
-  /// Vrije hoeveelheidstekst (API: de server rekent niet).
-  final String quantityText;
+  /// Hoeveelheid (getal) in [unit] (v0.1.32; de server rekent mee —
+  /// consume/split trekken af). Vóór v0.1.32: vrije tekst `quantityText`.
+  final double quantity;
+
+  /// Toonbare hoeveelheid: `1 fles`, `750 g` (getal + statische eenheid).
+  String get quantityLabel => unit == null || unit!.isEmpty
+      ? formatQuantity(quantity)
+      : '${formatQuantity(quantity)} $unit';
 
   /// Vervaldatum (LocalDate — geen tijdsdeel).
   final DateTime? expiresAt;
@@ -96,8 +105,8 @@ class InventoryItem {
         locationId: json['locationId'] as String?,
         productId: json['productId'] as String?,
         customName: json['customName'] as String?,
-        customUnit: json['customUnit'] as String?,
-        quantityText: json['quantityText'] as String? ?? '',
+        unit: json['unit'] as String?,
+        quantity: (json['quantity'] as num?)?.toDouble() ?? 0,
         expiresAt: _parseLocalDate(json['expiresAt'] as String?),
         source: json['source'] is Map<String, dynamic>
             ? InventoryItemSource.fromJson(json['source'] as Map<String, dynamic>)
@@ -138,6 +147,26 @@ class InventoryItem {
   static String formatDisplay(DateTime date) =>
       '${date.day.toString().padLeft(2, '0')}/'
       '${date.month.toString().padLeft(2, '0')}/${date.year}';
+
+  /// Getal → toonbaar: `1.0` → `1`, `0.75` → `0,75` (Nederlandse
+  /// decimaal-komma), `750.0` → `750`.
+  static String formatQuantity(double value) {
+    final s = value.toStringAsFixed(4).replaceAll(RegExp(r'0+$'), '');
+    final trimmed = s.endsWith('.') ? s.substring(0, s.length - 1) : s;
+    return trimmed.replaceAll('.', ',');
+  }
+}
+
+/// Getal → toonbaar (Nederlandse decimaal-komma): `1.0` → `1`,
+/// `0.75` → `0,75` — voor invoer-/toon-velden met hoeveelheden (v0.1.32).
+String formatQuantity(double value) => InventoryItem.formatQuantity(value);
+
+/// Toonbaar → getal: accepteert komma of punt als decimaalteken;
+/// leeg/onherkenbaar → `null`.
+double? parseQuantity(String text) {
+  final t = text.trim().replaceAll(',', '.');
+  if (t.isEmpty) return null;
+  return double.tryParse(t);
 }
 
 /// Dagen-tekst voor "geopend sinds X" (client-side weergave, v0.1.29):

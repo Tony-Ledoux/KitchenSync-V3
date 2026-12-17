@@ -140,15 +140,19 @@ class _AddItemSheetState extends State<AddItemSheet> {
   }
 
   /// Product toepassen (selectie uit de picker óf [initialProduct]):
-  /// de naam als veldwaarde, de basis-eenheid als hoeveelheidsvoorstel
-  /// (als het veld nog leeg is) én de voorkeurslocatie (als er nog
-  /// niet gekozen is en er een is van dat type).
+  /// de naam als veldwaarde, een aantal-voorstel (`1`) + de basis-eenheid
+  /// van het product (als die velden nog leeg zijn) én de
+  /// voorkeurslocatie (als er nog niet gekozen is en er een is van dat
+  /// type).
   void _applyProduct(Product product) {
     _product = product;
     _productValue.text = product.name;
     if (_quantity.text.trim().isEmpty) {
+      _quantity.text = '1';
+    }
+    if (_unit.text.trim().isEmpty) {
       final unit = product.unit.trim();
-      if (unit.isNotEmpty) _quantity.text = '1 $unit';
+      if (unit.isNotEmpty) _unit.text = unit;
     }
     if (_locationId == null && product.storage != null) {
       final preferred = product.storage!.preferred;
@@ -171,9 +175,19 @@ class _AddItemSheetState extends State<AddItemSheet> {
   // ── Opslaan ───────────────────────────────────────────────────────────
 
   Future<void> _save() async {
-    final quantity = _quantity.text.trim();
-    if (quantity.isEmpty) {
-      AppSnackbar.showWarning(context, 'Vul eerst de hoeveelheid in.');
+    // Structuurde hoeveelheid (v0.1.32): getal (> 0) + eenheid — de
+    // server valideert dat eveneens (400).
+    final qtyText = _quantity.text.trim().replaceAll(',', '.');
+    final quantity = double.tryParse(qtyText);
+    if (quantity == null || quantity <= 0) {
+      AppSnackbar.showWarning(context,
+          'Vul een geldig aantal in (groter dan 0).');
+      return;
+    }
+    final unit = _unit.text.trim();
+    if (unit.isEmpty) {
+      AppSnackbar.showWarning(context,
+          'Vul een eenheid in (bv. gram, stuk, liter).');
       return;
     }
     if (_saving) return;
@@ -181,7 +195,6 @@ class _AddItemSheetState extends State<AddItemSheet> {
 
     final expires = _parseDate(_expiry.text);
     String? name;
-    String? unit;
     try {
       switch (_mode) {
         case 0:
@@ -193,7 +206,8 @@ class _AddItemSheetState extends State<AddItemSheet> {
           await widget.inventory.create(
             locationId: _locationId,
             productId: p.id,
-            quantityText: quantity,
+            quantity: quantity,
+            unit: unit,
             expiresAt: expires,
           );
           break;
@@ -203,12 +217,11 @@ class _AddItemSheetState extends State<AddItemSheet> {
             AppSnackbar.showWarning(context, 'Vul eerst de naam in.');
             return;
           }
-          unit = _unit.text.trim();
           await widget.inventory.create(
             locationId: _locationId,
             customName: name,
-            customUnit: unit.isEmpty ? null : unit,
-            quantityText: quantity,
+            quantity: quantity,
+            unit: unit,
             expiresAt: expires,
           );
           break;
@@ -221,7 +234,8 @@ class _AddItemSheetState extends State<AddItemSheet> {
           await widget.inventory.create(
             locationId: _locationId,
             customName: name,
-            quantityText: quantity,
+            quantity: quantity,
+            unit: unit,
             expiresAt: expires,
             sourceType: 'PREPARED_MEAL',
             recipeId: _recipe?.id,
@@ -348,7 +362,7 @@ class _AddItemSheetState extends State<AddItemSheet> {
                       ),
                     ],
 
-                    // ── Naam + eenheid (eigen item / restje) ────────────
+                    // ── Naam (eigen item / restje) ─────────────────────
                     if (_mode != 0) ...[
                       AppTextField(
                         controller: _name,
@@ -358,14 +372,6 @@ class _AddItemSheetState extends State<AddItemSheet> {
                             ? 'Bijv. Gekookte kip (restje)'
                             : 'Bijv. Zelfgemaakte chutney',
                       ),
-                      const SizedBox(height: 12),
-                      if (_mode == 1)
-                        AppTextField(
-                          controller: _unit,
-                          label: 'Eenheid (optioneel)',
-                          icon: Icons.tag,
-                          hint: 'Bijv. stuks, fles, potje',
-                        ),
                       const SizedBox(height: 12),
                     ],
 
@@ -377,14 +383,38 @@ class _AddItemSheetState extends State<AddItemSheet> {
                         onChanged: (r) => setState(() => _recipe = r),
                       ),
 
-                    // ── Hoeveelheid (alle modi) ─────────────────────────
+                    // ── Aantal + eenheid (alle modi, v0.1.32) ──────────
+                    // Structuurde hoeveelheid: getal + statische eenheid
+                    // per item (de server rekent mee bij consume/split).
+                    // In de product-modus is de eenheid al voorgevuld met
+                    // de basis-eenheid van het product (bewerkbaar).
                     const SizedBox(height: 12),
-                    AppTextField(
-                      controller: _quantity,
-                      label: 'Hoeveelheid',
-                      icon: Icons.scale_outlined,
-                      hint: 'Bijv. 1 kg, 2 stuks, 2 porties',
-                      helper: 'Vrije tekst — de app rekent niet mee.',
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          flex: 2,
+                          child: AppTextField(
+                            controller: _quantity,
+                            label: 'Aantal',
+                            icon: Icons.numbers,
+                            hint: 'Bijv. 1, 250, 0,5',
+                            keyboardType:
+                                const TextInputType.numberWithOptions(
+                                    decimal: true),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          flex: 3,
+                          child: AppTextField(
+                            controller: _unit,
+                            label: 'Eenheid',
+                            icon: Icons.tag,
+                            hint: 'Bijv. gram, stuk, liter',
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 12),
 

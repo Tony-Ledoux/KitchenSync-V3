@@ -13,10 +13,12 @@ import 'package:frontend/features/settings/models/storage_location.dart';
 /// een deel afsplitsen als nieuw item (bv. "250 g wegnemen uit 1 kg").
 ///
 /// Dezelfde contract-call als de Splitsen-tab van de [ItemActionSheet]
-/// (`POST /stock/inventory/{id}/split`): de client stuurt **beide**
-/// hoeveelheden (de server rekent niet); het nieuwe item krijgt de
-/// doellocatie (afwezig = Inname). De refreeze-guard (409 → dialoog →
-/// retry) komt uit [attemptWithRefreeze].
+/// (`POST /stock/inventory/{id}/split`, v0.1.32): de client stuurt alleen
+/// het **nieuwe stuk** (`splitQuantity` als getal in de statische eenheid)
+/// — de **server trekt af** (het origineel houdt
+/// `quantity − splitQuantity`); het nieuwe item krijgt de doellocatie
+/// (afwezig = Inname). De refreeze-guard (409 → dialoog → retry) komt
+/// uit [attemptWithRefreeze].
 ///
 /// De geopend-regel (v0.1.30, server-side): splitsen = aangebroken — het
 /// item is daarna per definitie geopend (eerste openingsdatum blijft
@@ -57,17 +59,23 @@ class SplitSheet extends StatefulWidget {
 
 class _SplitSheetState extends State<SplitSheet> {
   bool _busy = false;
-  final TextEditingController _newQty = TextEditingController();
-  final TextEditingController _originalQty = TextEditingController();
+  final TextEditingController _splitQty = TextEditingController();
 
   /// Splits-doel: `null` = Inname (staging) — het default.
   String? _target;
 
   @override
   void dispose() {
-    _newQty.dispose();
-    _originalQty.dispose();
+    _splitQty.dispose();
     super.dispose();
+  }
+
+  /// Toonbare invoer-hint: kwart van de voorraad + eenheid, bv.
+  /// "Bijv. 250 g" (of "Bijv. 0,25" zonder eenheid).
+  String get _splitHint {
+    final unit = widget.item.unit;
+    final suffix = (unit == null || unit.isEmpty) ? '' : ' $unit';
+    return 'Bijv. ${formatQuantity(widget.item.quantity / 4)}$suffix';
   }
 
   String _locationLabel(String? locationId) {
@@ -79,13 +87,23 @@ class _SplitSheetState extends State<SplitSheet> {
   }
 
   Future<void> _split() async {
-    final newQty = _newQty.text.trim();
-    final originalQty = _originalQty.text.trim();
-    if (newQty.isEmpty || originalQty.isEmpty) {
+    // Structuurde hoeveelheid (v0.1.32): alleen het **nieuwe stuk** als
+    // getal — de server trekt af (het origineel houdt de rest).
+    final qty = parseQuantity(_splitQty.text);
+    if (qty == null || qty <= 0) {
       AppSnackbar.showWarning(context,
-          'Vul beide hoeveelheden in (nieuw item én overblijvend).');
+          'Vul in hoeveel het nieuwe item is (aantal groter dan 0).');
       return;
     }
+    if (qty >= widget.item.quantity) {
+      AppSnackbar.showWarning(context,
+          'Dat is alles of meer — splitsen vraagt een restje achter te '
+          'laten (gebruik dan "Verbruiken").');
+      return;
+    }
+    final unit = widget.item.unit;
+    final newLabel =
+        (unit == null || unit.isEmpty) ? formatQuantity(qty) : '${formatQuantity(qty)} $unit';
     if (_busy) return;
     setState(() => _busy = true);
     final target = _target;
@@ -94,8 +112,8 @@ class _SplitSheetState extends State<SplitSheet> {
         context,
         (confirm) => widget.inventory.split(
           widget.item.id,
-          originalQuantityText: originalQty,
-          splitQuantityText: newQty,
+          splitQuantity: qty,
+          splitUnit: unit,
           locationId: target,
           confirmRefreeze: confirm ? true : null,
         ),
@@ -104,7 +122,7 @@ class _SplitSheetState extends State<SplitSheet> {
       if (!done) return; // herinvriezing geannuleerd — terug naar de vorm
       Navigator.of(context).pop();
       AppSnackbar.showSuccess(context,
-          'Gesplitst — nieuw item van $newQty in ${_locationLabel(target)}.');
+          'Gesplitst — nieuw item van $newLabel in ${_locationLabel(target)}.');
     } on ApiException catch (e) {
       if (mounted) AppSnackbar.showError(context, e.message);
     } catch (_) {
@@ -133,24 +151,22 @@ class _SplitSheetState extends State<SplitSheet> {
             ),
             const SizedBox(height: 2),
             Text(
-              '${widget.item.displayName} — ${widget.item.quantityText}',
+              '${widget.item.displayName} — ${widget.item.quantityLabel}',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.outline,
               ),
             ),
             const SizedBox(height: 12),
             AppTextField(
-              controller: _newQty,
-              label: 'Hoeveelheid nieuw item',
+              controller: _splitQty,
+              label: 'Hoeveelheid nieuw item (van ${widget.item.quantityLabel})',
               icon: Icons.add_shopping_cart_outlined,
-              hint: 'Bijv. 250 g',
-            ),
-            const SizedBox(height: 8),
-            AppTextField(
-              controller: _originalQty,
-              label: 'Hoeveelheid origineel (overblijft)',
-              icon: Icons.shopping_cart_outlined,
-              hint: 'Bijv. 750 g',
+              hint: _splitHint,
+              helper:
+                  'De server trekt dit af van het originele item — het '
+                  'origineel houdt de rest.',
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
             ),
             const SizedBox(height: 8),
             AppTextField(

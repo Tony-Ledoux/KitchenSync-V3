@@ -72,16 +72,20 @@ class InventoryService {
 
   /// `POST /stock/inventory` — nieuw voorraaditem.
   ///
-  /// Exact één van [productId] óf [customName]+[customUnit] (server: `400`).
+  /// Exact één van [productId] óf [customName] (server: `400`).
   /// [locationId] afwezig = Inname (staging). [sourceType] + [mealId]/
   /// [recipeId] = restjes-herkomst; zonder [expiresAt] vult de server het
   /// restjes-default in (v0.1.29, per locatietype).
+  ///
+  /// Structuurde hoeveelheid (v0.1.32): [quantity] (getal > 0) + [unit]
+  /// (statisch per item — de basis-eenheid van het product of de eenheid
+  /// van het eigen item). Vóór: vrije tekst `quantityText`.
   Future<InventoryItem> create({
     String? locationId,
     String? productId,
     String? customName,
-    String? customUnit,
-    required String quantityText,
+    required double quantity,
+    required String unit,
     DateTime? expiresAt,
     String? sourceType,
     String? mealId,
@@ -93,8 +97,8 @@ class InventoryService {
       'locationId': ?locationId,
       'productId': ?productId,
       'customName': ?customName,
-      'customUnit': ?customUnit,
-      'quantityText': quantityText,
+      'quantity': quantity,
+      'unit': unit,
       'expiresAt': ?InventoryItem.localDate(expiresAt),
       'source': ?(sourceType == null && mealId == null && recipeId == null
           ? null
@@ -119,11 +123,14 @@ class InventoryService {
   /// locatie zet `thawed = true` (automatisch); [thawed] = user-override.
   /// Verplaatsen **naar** een DIEPVRIEZER-locatie met een ontdooide item
   /// gooit [refreezeRequired] tenzij [confirmRefreeze] = `true`.
+  ///
+  /// [quantity] (v0.1.32) = de **nieuwe totale** hoeveelheid in de
+  /// statische eenheid van het item (getal > 0); afwezig = ongewijzigd.
   Future<InventoryItem> patch(
     String id, {
     String? locationId,
     bool? staged,
-    String? quantityText,
+    double? quantity,
     DateTime? expiresAt,
     bool? thawed,
     DateTime? openedAt,
@@ -132,7 +139,7 @@ class InventoryService {
     final body = <String, dynamic>{
       'locationId': ?locationId,
       'staged': ?staged,
-      'quantityText': ?quantityText,
+      'quantity': ?quantity,
       // `expiresAt` is tri-state: afwezig = ongewijzigd, `null` = wissen.
       'expiresAt': ?InventoryItem.localDate(expiresAt),
       'thawed': ?thawed,
@@ -152,41 +159,51 @@ class InventoryService {
 
   /// `POST /stock/inventory/{id}/consume` — boeking.
   ///
-  /// Zonder [remainingQuantity] = **volledig** verbruiken → item verdwijnt
-  /// (204) → retour `null`. Met [remainingQuantity] = de **overgebleven**
-  /// hoeveelheid (vrije tekst; de server rekent niet) → `200` + item.
-  /// Raakt `thawed` én locatie niet aan (v0.1.29).
-  Future<InventoryItem?> consume(String id, {String? remainingQuantity}) async {
+  /// Zonder [usedQuantity] = **volledig** verbruiken → item verdwijnt
+  /// (204) → retour `null`. Met [usedQuantity] = **wat je gebruikt hebt**
+  /// (v0.1.32): de server trekt af (`rest = quantity − usedQuantity`) →
+  /// `200` + item met de rest. Raakt `thawed` én locatie niet aan (v0.1.29).
+  Future<InventoryItem?> consume(
+    String id, {
+    double? usedQuantity,
+    String? usedUnit,
+  }) async {
     final result = await _api.call(
       'POST',
       '/stock/inventory/$id/consume',
-      body: remainingQuantity == null
+      body: usedQuantity == null
           ? null
-          : <String, dynamic>{'quantityText': remainingQuantity},
+          : <String, dynamic>{
+              'usedQuantity': usedQuantity,
+              'usedUnit': ?usedUnit,
+            },
     );
     changed.value++;
     if (result == null) return null;
     return InventoryItem.fromJson(result as Map<String, dynamic>);
   }
 
-  /// `POST /stock/inventory/{id}/split` (v0.1.29) — een deel afsplitsen
-  /// als nieuw item (bv. "250 g wegnemen uit 1 kg").
+  /// `POST /stock/inventory/{id}/split` (v0.1.29; structuurde hoeveelheid
+  /// v0.1.32) — een deel afsplitsen als nieuw item (bv. "250 g wegnemen
+  /// uit 1 kg").
   ///
-  /// [originalQuantityText] = wat het **originele** item daarna is;
-  /// [splitQuantityText] = het **nieuwe** item. [locationId] = waar het
-  /// nieuwe item naartoe (afwezig = Inname). Gooit [refreezeRequired]
-  /// als het stuk in een vriezer gaat terwijl het ontdooide is, tenzij
-  /// [confirmRefreeze] = `true`. Retour: het **nieuwe** item.
+  /// [splitQuantity] = wat het **nieuwe** item krijgt; de server trekt af
+  /// (het originele item houdt `quantity − splitQuantity`). [splitUnit]
+  /// afwijkend van de statische eenheid van het item → server `400`.
+  /// [locationId] = waar het nieuwe item naartoe (afwezig = Inname).
+  /// Gooit [refreezeRequired] als het stuk in een vriezer gaat terwijl het
+  /// ontdooide is, tenzij [confirmRefreeze] = `true`. Retour: het
+  /// **nieuwe** item.
   Future<InventoryItem> split(
     String id, {
-    required String originalQuantityText,
-    required String splitQuantityText,
+    required double splitQuantity,
+    String? splitUnit,
     String? locationId,
     bool? confirmRefreeze,
   }) async {
     final body = <String, dynamic>{
-      'originalQuantityText': originalQuantityText,
-      'splitQuantityText': splitQuantityText,
+      'splitQuantity': splitQuantity,
+      'splitUnit': ?splitUnit,
       'locationId': ?locationId,
       'confirmRefreeze': ?confirmRefreeze,
     };

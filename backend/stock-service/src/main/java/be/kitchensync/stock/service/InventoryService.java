@@ -55,6 +55,12 @@ import java.util.UUID;
  *       krijgt {@code openedAt = vandaag} als het nog níét geopend was
  *       (de eerste openingsdatum blijft staan); het nieuwe stuk erfde die
  *       status.</li>
+ *   <li><b>Structuurde hoeveelheid (v0.1.32)</b> — {@code quantity}
+ *       (getal) + {@code unit} (statisch per item). De server <b>rekent
+ *       mee</b>: {@code consume} (wat je gebruikt hebt) en {@code split}
+ *       trekken af; {@code patch} krijgt de nieuwe totale hoeveelheid.
+ *       Vóór: vrije tekst {@code quantityText}, de server rekende niet —
+ *       dev-database gewist, géén migratie.</li>
  * </ul>
  */
 @Service
@@ -94,9 +100,9 @@ public class InventoryService {
      *   <li>{@code locationId} — alleen items op die locatie,</li>
      *   <li>{@code staged=true|false} — alleen Inname / alleen weggezet,</li>
      *   <li>{@code expiringWithin=N} — verval binnen N dagen (ook al verlopen — die gaan het hardst weg),</li>
-     *   <li>{@code search} — tekst in de eigen naam of de hoeveelheid
-     *       (producten uit de catalogus worden hier niet op naam
-     *       opgezocht: die naam woont bij recipe-service).</li>
+     *   <li>{@code search} — tekst in de eigen naam, de eenheid of de
+     *       hoeveelheid (producten uit de catalogus worden hier niet op
+     *       naam opgezocht: die naam woont bij recipe-service).</li>
      * </ul>
      * Sortering: snelst verlopend eerst (zonder verval achteraan), daarna
      * nieuwste eerst.
@@ -139,10 +145,6 @@ public class InventoryService {
             throw new ApiException(400, "VALIDATION_ERROR",
                     "Vermeld een product (productId) of een eigen naam (customName).");
         }
-        if (req.customUnit() != null && !req.customUnit().isBlank() && req.customName() == null) {
-            throw new ApiException(400, "VALIDATION_ERROR",
-                    "customUnit vereist customName.");
-        }
         // Aangegeven locatie moet van dit huishouden zijn (anders 404);
         // het type is óók nodig voor het restjes-default-verval.
         StorageLocation location = null;
@@ -169,8 +171,8 @@ public class InventoryService {
                         req.locationId() == null || req.locationId().isBlank() ? null : req.locationId());
         item.setProductId(req.productId());
         item.setCustomName(req.customName());
-        item.setCustomUnit(req.customName() == null ? null : req.customUnit());
-        item.setQuantityText(req.quantityText().trim());
+        item.setUnit(req.unit());
+        item.setQuantity(req.quantity());
         item.setExpiresAt(expiresAt);
         item.setThawed(Boolean.TRUE.equals(req.thawed()));
         item.setOpenedAt(req.openedAt());
@@ -186,10 +188,13 @@ public class InventoryService {
      *
      * <p>Geopend (v0.1.30): <b>deels verplaatsen</b> is per definitie
      * aangebroken — een locatie-wissel (<i>ook</i> terug naar de Inname)
-     * mét een nieuwe {@code quantityText} betekent dat een deel weg is
+     * mét een nieuwe {@code quantity} betekent dat een deel weg is
      * genomen: het item krijgt {@code openedAt = vandaag} als het nog níét
      * geopend was (de eerste openingsdatum blijft staan). Een volledige
      * verplaatsing (zonder hoeveelheid) raakt de status níét aan.
+     *
+     * <p>Structuurde hoeveelheid (v0.1.32): {@code quantity} = de nieuwe
+     * <b>totale</b> hoeveelheid in de statische eenheid van het item.
      */
     public ItemDto patch(String householdId, String id, PatchItemRequest req) {
         InventoryItem item = find(householdId, id);
@@ -226,14 +231,18 @@ public class InventoryService {
         }
         // Geopend (v0.1.30): locatie-wissel + nieuwe hoeveelheid = deels
         // verplaatst = aangebroken. De eerste openingsdatum blijft staan.
-        if (locationChanged && req.openedAt() == null
-                && req.quantityText() != null && !req.quantityText().isBlank()) {
+        if (locationChanged && req.openedAt() == null && req.quantity() != null) {
             if (item.getOpenedAt() == null) {
                 item.setOpenedAt(LocalDate.now());
             }
         }
-        if (req.quantityText() != null && !req.quantityText().isBlank()) {
-            item.setQuantityText(req.quantityText().trim());
+        if (req.quantity() != null) {
+            if (req.quantity() <= 0) {
+                throw new ApiException(400, "VALIDATION_ERROR",
+                        "Hoeveelheid moet groter zijn dan 0 (volledig verbruiken "
+                                + "gaat via consume).");
+            }
+            item.setQuantity(req.quantity());
         }
         if (req.expiresAt() != null) {
             item.setExpiresAt(req.expiresAt());
@@ -246,13 +255,15 @@ public class InventoryService {
     }
 
     /**
-     * Splitsen (v0.1.23): een deel van het item afsplitsen als nieuw
-     * voorraaditem (bv. "250 g wegnemen uit 1 kg bevrozen bonen").
+     * Splitsen (v0.1.23; structuurde hoeveelheid v0.1.32): een deel van
+     * het item afsplitsen als nieuw voorraaditem (bv. "250 g wegnemen uit
+     * 1 kg bevrozen bonen").
      *
-     * <p>De client stuurt <b>beide</b> hoeveelheden ({@code split} rekent
-     * niet): het origineel krijgt {@code originalQuantityText} en blijft op
-     * z'n locatie; het nieuwe item krijgt {@code splitQuantityText} en de
-     * aangegeven {@code locationId} (afwezig = Inname).
+     * <p>De server <b>trekt af</b> (v0.1.32): {@code splitQuantity} = wat
+     * het <b>nieuwe</b> item krijgt; het origineel houdt
+     * {@code quantity − splitQuantity}. Een rest van 0 of minder =
+     * {@code 400} (een volledige verplaatsing hoort bij {@code PATCH}).
+     * Vóór v0.1.32: de client stuurde beide vrije-tekst-hoeveelheden.
      *
      * <p>Ontdooien: het nieuwe item is {@code thawed} als het origineel dat
      * al was, óf het stuk uit een vriezer gehaald is en níét terug in een
@@ -267,10 +278,17 @@ public class InventoryService {
      */
     public ItemDto split(String householdId, String id, SplitRequest req) {
         InventoryItem item = find(householdId, id);
-        if (req.originalQuantityText() == null || req.originalQuantityText().isBlank()
-                || req.splitQuantityText() == null || req.splitQuantityText().isBlank()) {
+        if (req.splitQuantity() == null || req.splitQuantity() <= 0) {
             throw new ApiException(400, "VALIDATION_ERROR",
-                    "Geef zowel de overgebleven als de af te splitsen hoeveelheid op.");
+                    "Geef de af te splitsen hoeveelheid op (> 0).");
+        }
+        requireUnitMatches(item, req.splitUnit());
+
+        double remaining = item.getQuantity() - req.splitQuantity();
+        if (remaining <= 0) {
+            throw new ApiException(400, "VALIDATION_ERROR",
+                    "Er moet een rest overblijven (> 0) van het originele item — "
+                            + "een volledige verplaatsing ga je doen via 'verplaatsen'.");
         }
 
         StorageLocation current = currentLocation(householdId, item.getLocationId());
@@ -302,8 +320,8 @@ public class InventoryService {
                 hasTarget ? req.locationId() : null);
         piece.setProductId(item.getProductId());
         piece.setCustomName(item.getCustomName());
-        piece.setCustomUnit(item.getCustomUnit());
-        piece.setQuantityText(req.splitQuantityText().trim());
+        piece.setUnit(item.getUnit());
+        piece.setQuantity(req.splitQuantity());
         piece.setExpiresAt(item.getExpiresAt());
         piece.setThawed(newThawed);
         piece.setOpenedAt(item.getOpenedAt());
@@ -312,17 +330,20 @@ public class InventoryService {
             piece.setSource(item.getSourceType(), item.getSourceMealId(), item.getSourceRecipeId());
         }
 
-        item.setQuantityText(req.originalQuantityText().trim());
+        item.setQuantity(remaining);
         return ItemDto.from(inventory.save(piece));
     }
 
     /**
      * Consume-boeking tijdens de kookflow (API.md §6):
      * <ul>
-     *   <li>zonder {@code quantityText} → <b>volledig</b> verbruiken (item
+     *   <li>zonder {@code usedQuantity} → <b>volledig</b> verbruiken (item
      *       verdwijnt, 204);</li>
-     *   <li>met {@code quantityText} → <b>deels</b>: het item krijgt de
-     *       overgebleven hoeveelheid (vrije tekst; de server rekent niet).</li>
+     *   <li>met {@code usedQuantity} → <b>deels</b>: <b>wat je gebruikt
+     *       hebt</b> (v0.1.32) — de server trekt af:
+     *       {@code rest = quantity − usedQuantity}. {@code rest ≤ 0} =
+     *       volledig (item weg, 204); meer gebruikt dan er was (rest
+     *       negatief) → {@code 400}.</li>
      * </ul>
      * Verbruiken raakt <b>niet</b> de ontdooide-status of locatie aan: de
      * overgebleven hoeveelheid ligt waar het item al lag (bv. nog steeds
@@ -335,12 +356,40 @@ public class InventoryService {
      */
     public Optional<ItemDto> consume(String householdId, String id, ConsumeRequest req) {
         InventoryItem item = find(householdId, id);
-        if (req == null || req.quantityText() == null || req.quantityText().isBlank()) {
+        if (req == null || req.usedQuantity() == null) {
             inventory.delete(item);
             return Optional.empty(); // item verdwenen
         }
-        item.setQuantityText(req.quantityText().trim());
+        requireUnitMatches(item, req.usedUnit());
+        double remaining = item.getQuantity() - req.usedQuantity();
+        if (remaining < 0) {
+            throw new ApiException(400, "VALIDATION_ERROR",
+                    "Meer gebruikt dan er in de voorraad staat.");
+        }
+        if (remaining == 0) {
+            inventory.delete(item);
+            return Optional.empty(); // alles op → item verdwenen
+        }
+        item.setQuantity(remaining);
         return Optional.of(ItemDto.from(item));
+    }
+
+    /**
+     * Eenheid-check (v0.1.32): een meegegeven eenheid (consume/split) moet
+     * op de <b>statische eenheid van het item</b> slaan (case-insensitief);
+     * afwezig = de statische eenheid. Vrij-formaat afleiding is taak van
+     * de app (de statische eenheid van het product), de server accepteert
+     * hier géén willekeurige eenheid.
+     */
+    private static void requireUnitMatches(InventoryItem item, String givenUnit) {
+        if (givenUnit == null || givenUnit.isBlank()) {
+            return;
+        }
+        if (!givenUnit.trim().equalsIgnoreCase(item.getUnit())) {
+            throw new ApiException(400, "VALIDATION_ERROR",
+                    "Eenheid '" + givenUnit.trim() + "' komt niet overeen met de eenheid "
+                            + "van dit item ('" + item.getUnit() + "').");
+        }
     }
 
     // ── Voedselveiligheidshulpjes ───────────────────────────────────────
@@ -405,7 +454,11 @@ public class InventoryService {
                 && item.getCustomName().toLowerCase(Locale.ROOT).contains(needle)) {
             return true;
         }
-        return item.getQuantityText() != null
-                && item.getQuantityText().toLowerCase(Locale.ROOT).contains(needle);
+        if (item.getUnit() != null
+                && item.getUnit().toLowerCase(Locale.ROOT).contains(needle)) {
+            return true;
+        }
+        return String.valueOf(item.getQuantity())
+                .toLowerCase(Locale.ROOT).contains(needle);
     }
 }

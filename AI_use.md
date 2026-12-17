@@ -4527,3 +4527,92 @@ split-regel, §5 restjes-cross-ref, changelog-regel.
   tests groen (nieuwe slugs) · stock-service **64/64** (0.1.30)
   · frontend **255/255** + `flutter analyze` **no issues**
   (incl. 5 nieuwe rating-section-tests).
+
+## Feature 60 — Structuurde hoeveelheden: getal + statische eenheid, server trekt af (API v0.1.32) (2026-12-17)
+
+**AI (OpenCode/Qwen):**
+- **stock-service — model & DTO's:**
+  - `InventoryItem`: `customUnit` + `quantityText` (vrije tekst) →
+    `unit` (statische eenheid per item, `nullable=false`, 50) +
+    `quantity` (double, `nullable=false`).
+  - `CreateItemRequest`: `customUnit`/`quantityText` weg → `quantity`
+    (`@NotNull @Positive`) + `unit` (`@NotBlank`); de
+    "customUnit vereist customName"-check verdwenen.
+  - `PatchItemRequest`: `quantityText` → `quantity` (double,
+    optioneel = ongewijzigd).
+  - `ConsumeRequest`: `quantityText` (overgebleven) → `usedQuantity`
+    (double, optioneel, > 0) + `usedUnit` (optioneel) =
+    **wat je gebruikt hebt**; géén body = volledig verbruiken.
+  - `SplitRequest`: `originalQuantityText` + `splitQuantityText` →
+    `splitQuantity` (`@NotNull @Positive`) + `splitUnit` (optioneel)
+    = alleen het **nieuwe** stuk.
+  - `ItemDto`: `unit` + `quantity` (double).
+- **stock-service — service-semanticen (`InventoryService`):**
+  - `create()`: zet `unit` + `quantity` (geen eisen rond customName).
+  - `patch()`: `quantity` ≤ 0 → `400`; de geopend-regel (v0.1.30)
+    hecht nu op locatie-wissel **en** `quantity != null`.
+  - `split()`: `splitQuantity` afwezig/≤ 0 → `400`;
+    `requireUnitMatches(item, splitUnit)`; `rest = quantity −
+    splitQuantity`; `rest ≤ 0` → `400` ("een volledige verplaatsing
+    hoort bij PATCH"); het nieuwe stuk krijgt `unit` +
+    `splitQuantity`; geopend-regel ongewijzigd (origineel aangebroken,
+    bestaande `openedAt` behouden).
+  - `consume()`: `usedQuantity == null` → volledig (item weg, `204`);
+    anders `requireUnitMatches` + `rest = quantity − usedQuantity`;
+    `rest < 0` → `400`; `rest == 0` → item weg (`204`); anders item
+    bijgewerkt (`200`).
+  - Nieuw private static `requireUnitMatches(item, givenUnit)`:
+    null/blank = ok; anders case-insensitief gelijk aan de item-unit,
+    anders `400`.
+  - `matchesSearch()`: matcht op `customName` **of** `unit` **of** het
+    getal van `quantity`.
+- **stock-service — tests:** `InventoryServiceTest` herschreven op de
+  nieuwe DTO's (create `(name, double, unit)`, patch deels `0.75`,
+  split `SplitRequest(250.0, "g", …)` / `SplitRequest(0.25, null, …)`,
+  consume `ConsumeRequest(usedQuantity, usedUnit)` — incl. nieuwe
+  guard-tests: unit-mismatch → 400, meer gebruiken dan er was → 400,
+  split ≤ 0 → 400); `StockIntegrationTest` (13 `createItem()`-calls op
+  `(headers, locationId, name, double, unit, expiresAt)`, consume
+  deels → `quantity == 2`, split → `250`/`750`, leftovers body
+  `quantity`/`unit`). **67/67 groen** (was 64; +3 guard-tests).
+- **frontend — model & service:** `inventory_item.dart`: `unit`
+  (String?) + `quantity` (double) + `quantityLabel`-getter +
+  top-level `formatQuantity()` (NL-komma) / `parseQuantity()`
+  (komma of punt); `inventory_service.dart`: `create(quantity:,
+  unit:)`, `patch(quantity?)`, `consume(usedQuantity?, usedUnit?)`,
+  `split(splitQuantity, splitUnit?, …)`.
+- **frontend — widgets:** `add_item_sheet.dart` (Aantal + Eenheid-rij,
+  flex 2/3; product-modus vult `1` + basis-eenheid; `_save()`
+  valideert getal > 0 + niet-lege eenheid); `consume_sheet.dart`
+  ("Wat je gebruikt hebt" als getal; client-guard `used ≥ quantity` →
+  "Alles gebruiken"-suggestie; stuurt `usedQuantity` + item-unit);
+  `split_sheet.dart` (één veld "Hoeveelheid nieuw item";
+  client-guard; stuurt `splitQuantity` + item-unit);
+  `item_action_sheet.dart` (Verbruiken-tab `_partialUsed`,
+  Splitsen-tab `_splitQty`; `formatQuantity` in de kop);
+  `inventory_page.dart` kaarts-subtitle = `quantityLabel`.
+- **frontend — tests:** `inventory_page_test.dart`
+  (`_item()`-helper → `unit`/`quantity`; model/service-tests op de
+  nieuwe contract-velden; quick-Verbruiken-deels → veld
+  "Wat je gebruikt hebt (van 1 kg)", body `{'usedQuantity': 0.25,
+  'usedUnit': 'kg'}`, succes "over: 0,75 kg"; quick-Splitsen → één
+  veld, body `{'splitQuantity': 0.25, 'splitUnit': 'kg'}`,
+  validatietekst "Vul in hoeveel het nieuwe item is");
+  `products_page_test.dart` (mock-JSON + create-body:
+  `quantity: 1` + `unit: 'stuk'`; Aantal/Eenheid veldasserties).
+  **255/255 groen + `flutter analyze` no issues.**
+- **docs/API.md:** §6 `InventoryItem`-model (`unit` + `quantity`),
+  POST/PATCH/CONSUME/SPLIT-regels op de v0.1.32-semanticen
+  (server-trekt-af, unit-match-regel, 400-regels), `search`-bepaling
+  (customName | unit | getal), §5 leftovers-body `{name, quantity,
+  unit, …}` (richting); changelog **0.1.32**.
+
+**Mens (beslissingen):**
+- "Getal + eenheid, server trekt af" — de input is **wat je gebruikt
+  hebt**; één consistente (statische) eenheid per item (geén
+  verpakkingsvarianten per item).
+- Dev-data gewist en opnieuw toegevoegd — géén migratie.
+
+**Status (2026-12-17):**
+- stock-service **67/67** · frontend **255/255** + `flutter analyze`
+  **no issues** · docs §6 + §5 + changelog 0.1.32.
