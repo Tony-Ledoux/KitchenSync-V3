@@ -18,10 +18,16 @@ spring:
 
 planning:
   # internal calls to sibling services (compose service names; localhost for bare-metal dev)
+  auth:
+    base-url: ${AUTH_BASE_URL:http://localhost:8081}
   stock:
     base-url: ${STOCK_BASE_URL:http://localhost:8084}
   recipe:
     base-url: ${RECIPE_BASE_URL:http://localhost:8082}
+  # week-menu generator (API.md §5, v0.1.33): gewicht van de jarige's rating
+  # op diens verjaardag, en de strafbepaling per algepland recept (variëteit)
+  birthday-weight: ${BIRTHDAY_WEIGHT:2}
+  variety-penalty: ${VARIETY_PENALTY:3}
   # default expiration offset per storage location type when creating leftovers
   leftovers:
     default-days:

@@ -10,6 +10,8 @@ class Member {
     this.name,
     required this.role,
     this.allergens = const <String>[],
+    this.avoidProducts = const <String>[],
+    this.birthDate,
     this.addedAt,
   });
 
@@ -22,6 +24,15 @@ class Member {
 
   /// Allergen-masterlist-ids (API v0.1.14).
   final List<String> allergens;
+
+  /// Te vermijden producten (API v0.1.26): product-ids uit de globale
+  /// productcatalogus — zelfde conventie als [User.avoidProducts].
+  final List<String> avoidProducts;
+
+  /// Geboortedatum, ISO `YYYY-MM-DD` (API v0.1.33); `null` = niet
+  /// opgegeven. De planning-service gebruikt hem voor de verjaardag-
+  /// bonus (API.md §5).
+  final String? birthDate;
 
   /// Sinds wanneer lid, ISO-timestamp (API v0.1.1).
   final String? addedAt;
@@ -40,6 +51,11 @@ class Member {
         allergens: (json['allergens'] as List<dynamic>? ?? const [])
             .whereType<String>()
             .toList(),
+        avoidProducts:
+            (json['avoidProducts'] as List<dynamic>? ?? const [])
+                .whereType<String>()
+                .toList(),
+        birthDate: json['birthDate'] as String?,
         addedAt: json['addedAt'] as String?,
       );
 }

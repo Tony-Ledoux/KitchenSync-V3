@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
 
 import 'package:frontend/features/auth/services/auth_service.dart';
-import 'package:frontend/features/home/pages/stubs/planning_stub_page.dart';
-import 'package:frontend/features/home/pages/stubs/shopping_stub_page.dart';
+import 'package:frontend/features/planning/pages/planning_page.dart';
 import 'package:frontend/features/inventory/pages/inventory_page.dart';
 import 'package:frontend/features/products/pages/products_page.dart';
 import 'package:frontend/features/recipes/pages/recipes_page.dart';
 import 'package:frontend/features/home/widgets/home_content.dart';
 import 'package:frontend/features/home/widgets/home_scaffold.dart';
 import 'package:frontend/features/settings/pages/settings_page.dart';
+import 'package:frontend/features/shopping/pages/shopping_page.dart';
 
 /// Dashboard (v0.1.17, vervangt het oude setup-scherm): het startscherm
 /// na inloggen, als de user **minstens één** huishouden heeft.
@@ -23,8 +23,10 @@ import 'package:frontend/features/settings/pages/settings_page.dart';
 ///   v0.1.29);
 /// - **Recepten** → [RecipesPage] (persoonlijke recepten + catalogus);
 /// - **Producten** → [ProductsPage] (huishoud-producten);
-/// - **Planning, Boodschappen** → stubs ("binnenkort",
-///   nog géén feature-code);
+/// - **Planning** → [PlanningPage] (weekoverzicht + weekmenu-generatie,
+///   v0.1.33);
+/// - **Boodschappen** → [ShoppingPage] (gezamenlijke boodschappenlijst +
+///   missing-items + SSE-live-sync, v0.1.34);
 /// - **Instellingen** → menu-item dat [SettingsPage] pusht (geen
 ///   tab-wissel — de selectieindex blijft op de actieve tab staan).
 ///
@@ -95,8 +97,9 @@ class _HomePageState extends State<HomePage> {
           ),
         2 => RecipesPage(auth: widget.auth),
         3 => ProductsPage(auth: widget.auth),
-        4 => const PlanningStubPage(),
-        _ => const ShoppingStubPage(),
+        4 => PlanningPage(auth: widget.auth),
+        5 => ShoppingPage(auth: widget.auth),
+        _ => const SizedBox.shrink(),
       },
     );
   }

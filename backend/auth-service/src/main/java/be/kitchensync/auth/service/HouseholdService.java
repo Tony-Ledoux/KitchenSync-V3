@@ -153,6 +153,7 @@ public class HouseholdService {
                 // v0.1.14) lekken géén null de API in.
                 List.copyOf(AuthService.normalizeIdList(user.getAllergens())),
                 List.copyOf(AuthService.normalizeIdList(user.getAvoidProducts())),
+                user.getBirthDate(),
                 membership.getAddedAt());
     }
 

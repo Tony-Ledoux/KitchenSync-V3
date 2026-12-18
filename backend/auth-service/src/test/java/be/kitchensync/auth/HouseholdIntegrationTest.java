@@ -203,6 +203,35 @@ class HouseholdIntegrationTest {
     }
 
     @Test
+    void membersListIncludesBirthDate() {
+        // v0.1.33: GET /auth/households/{id}/members bevat voortaan
+        // birthDate? per lid — de planning-service gebruikt maand/dag voor
+        // de verjaardag-bonus van het weekmenu.
+        SeededOwner owner = seedOwner();
+
+        HttpHeaders h = json();
+        h.set("X-User-Id", owner.userId());
+        ResponseEntity<Map> patched = rest.exchange(
+                url("/auth/me"), HttpMethod.PATCH,
+                new HttpEntity<>(Map.of("birthDate", "1985-01-03"), h), Map.class);
+        assertThat(patched.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(patched.getBody().get("birthDate")).isEqualTo("1985-01-03");
+
+        HttpHeaders get = new HttpHeaders();
+        get.set("X-User-Id", owner.userId());
+        ResponseEntity<Map> members = rest.exchange(
+                url("/auth/households/" + owner.householdId() + "/members"), HttpMethod.GET,
+                new HttpEntity<>(get), Map.class);
+        assertThat(members.getStatusCode()).isEqualTo(HttpStatus.OK);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> list = (List<Map<String, Object>>) members.getBody().get("members");
+        assertThat(list).anySatisfy(m -> {
+            assertThat(m.get("userId")).isEqualTo(owner.userId());
+            assertThat(m.get("birthDate")).isEqualTo("1985-01-03");
+        });
+    }
+
+    @Test
     void membersOfForeignHouseholdIs404() {
         SeededOwner ownerA = seedOwner();
         SeededOwner ownerB = seedOwner();

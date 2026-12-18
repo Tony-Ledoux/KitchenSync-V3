@@ -4616,3 +4616,232 @@ split-regel, §5 restjes-cross-ref, changelog-regel.
 **Status (2026-12-17):**
 - stock-service **67/67** · frontend **255/255** + `flutter analyze`
   **no issues** · docs §6 + §5 + changelog 0.1.32.
+
+## Feature 61 — Weekmenu genereren: AI-voorstel met allergenen/vermijd + verjaardagen + per-dag overrulen (API v0.1.33) (2026-12-17 → 18)
+
+**AI (OpenCode/Qwen):**
+- **docs/API.md (contract eerst):**
+  - §5 planning-service volledig: `Meal`-model (+`recipeId`, `type`),
+    `DayPresence` (alleen afwezigen opslaan), endpoints:
+    `GET /planning/week?from=`, `POST/GET/PATCH/DELETE /planning/meals`,
+    `POST /planning/week-menu` (basis-motor), `POST /planning/week-menu/apply`,
+    `GET /planning/week-menu/suggestions`, `GET/PATCH /planning/presence/{date}`,
+    intern `POST /planning/internal/week-menu` (met `safeCount` /
+    `excludedCount`) — tenancy via gateway-headers, buiten-jouw-tenant = 404.
+  - §3 auth: `MemberDto.birthDate` (LocalDate, optioneel).
+  - §8 ai-service: `POST /ai/suggest-menu` + `POST /ai/suggest-menu/cancel`
+    (X-Request-Id-patroon, zelfde conventie als generate-recipe); retour
+    `WeekMenuProposal` met optionele per-dag `reason`.
+  - Changelog **0.1.33**.
+- **auth-service:** `MemberDto.birthDate` (LocalDate) + mapping +
+  test; **89/89 groen**.
+- **planning-service (volledig nieuw):**
+  - Domein: `MealType`, `Meal`, `DayPresence` (codeert zijn JSON-array
+    zelf — UUID's, géén JSON-library in de entity; Jackson 3 /
+    `tools.jackson` in Spring Boot 4).
+  - Repositories + `ApiExceptionHandler` (contract-foutformat §1.1).
+  - Clients: `AuthClient` (leden + kinderen; **404 → 404
+    RESOURCE_NOT_FOUND**, anti-lek — nooit 502), `RecipeClient`
+    (catalogus + ratings; RestClient met `retrieve().body(String.class)`
+    + catch `RestClientResponseException`/`ResourceAccessException` —
+    géén `onStatus`/`exchange` op RequestHeadersSpec).
+  - Services: `SafetyService` (allergenen + te-vermijden van álle
+    profielen), `MenuScoringService` (rating-scores; **verjaardag =
+    ×2-gewicht**), `WeekMenuService` (propose / apply / internalMenu /
+    suggestions / rankDay / `effective()` met variëteit-penalty
+    `base − usedCount × penalty`, penalty default 3, null-score = 0),
+    `MealService`, `PresenceService` (alleen afwezigen opslaan).
+  - Controllers: `MealController`, `WeekController`, `PresenceController`,
+    `WeekMenuController`, `InternalController`.
+  - Tests: unit + Testcontainers-integratie; **35/35 groen**,
+    `mvn verify` BUILD SUCCESS.
+- **ai-service — suggest-menu:**
+  - DTO's + `menu/`-pakket: `PlanningMenuClient` (intern/week-menu),
+    `MenuPromptBuilder` (LLM rangschikt **alleen** onder de veilige
+    opties, vult per dag `reason`), `MenuProposalParser` (LLM-JSON →
+    `MenuProposal`, validatie + fallback), `MenuSuggestionService`.
+  - `SuggestMenuController` met DeferredResult + X-Request-Id +
+    `/cancel` (zelfde patroon als generate-recipe).
+  - **80/80 tests** (incl. 8 integratie + 9 parser unit-tests),
+    `mvn verify` BUILD SUCCESS.
+- **infra:** `AUTH_BASE_URL` voor planning-service in
+  `docker-compose.yml` (PLANNING_BASE_URL voor ai-service bestond al).
+- **frontend (Flutter) — feature:**
+  - `features/planning/models/planning.dart`: alle planning-DTO's +
+    datum-helpers (`nextMonday`, `toIsoDate`, `parseIsoDate`,
+    `formatDayName`). **`formatDayName` heeft ingebouwde NL-korte
+    namen (`_nlWeekdayShort`/`_nlMonths`)** — `weekdayShortNames` /
+    `monthNames` bestaan níét op `MaterialLocalizations` /
+    `WidgetsLocalizations` (Flutter 3.47.9); géén
+    localizations-afhankelijkheid.
+  - `features/planning/services/planning_service.dart`: week, CRUD
+    meals, suggestions, presence/patchPresence, generateWeekMenu,
+    applyWeekMenu.
+  - `features/ai/services/ai_service.dart`: `suggestMenu()` +
+    `_fireCancelMenu()`.
+  - Widgets: `day_card.dart`, `suggestions_sheet.dart`,
+    `day_detail_sheet.dart`, `proposal_sheet.dart` (motor-keuze →
+    genereren → voorstel met per-dag wisselen, dessertvraag bij
+    afwezige jarige, apply).
+  - `features/planning/pages/planning_page.dart`: weekoverzicht ◀▶,
+    dagkaarten, FAB "Genereer weekmenu".
+  - `features/settings/models/member.dart`: `avoidProducts` +
+    `birthDate`.
+  - `home_page.dart`: Planning-tab → `PlanningPage`; stub verwijderd;
+    `home_stubs_test.dart` aangepast (Planning uit de stub-lijst).
+- **frontend — bug-fix (ontdekt door de tests):**
+  `day_detail_sheet.dart`: `_presenceDirty` keek of lokaal-afwezig
+  *in* de origineel-afwezig zat → altijd "dirty" zodra de dag al een
+  afwezig had (de opslaan-knop stond direct aan zonder wijziging). Nu:
+  de sets verschillen (lengte óf een nieuw id).
+- **frontend — tests:** nieuw `planning_page_test.dart` (13
+  testWidgets: weekview met maaltijden/verjaardag/afwezigheid,
+  lege-week, fout+retry, weeknavigatie, dag-detail-sheet flow —
+  maaltijd kiezen/wijzigen/verwijderen + aanwezigheid opslaan,
+  voorstelscherm-flow basis- en AI-motor met mock API, per-dag
+  wisselen, dessertvraag bij afwezige jarige "Ja/Nee", annuleer tijdens
+  genereren met X-Request-Id). **258/258 groen + `flutter analyze`
+  No issues found.**
+
+**Mens (beslissingen):**
+- Beide motoren: basis (deterministisch) + AI (LLM rangschikt alleen
+  onder de veilige opties).
+- Dessert alleen op verjaardagsdagen; jarige afwezig → server stelt
+  dessert alsnog voor (`birthdayAbsent: true`), ×2-gewicht geldt dan
+  niet.
+- Variëteit-penalty (default 3, null-score = 0).
+- Per-dag aanwezigheid: handmatig afvinken, alleen afwezigen opslaan.
+
+**Status (2026-12-18):**
+- auth-service **89/89** · planning-service **35/35** · ai-service
+  **80/80** · frontend **258/258** + `flutter analyze` **no issues**
+  (incl. 13 nieuwe planning-tests) · docs §5 + §3 + §8 + changelog 0.1.33.
+
+## Feature 62 — Boodschappenlijst: CRUD + SSE live-sync + missing-items (API v0.1.34) (2026-12-18)
+
+**AI (OpenCode/Qwen):**
+- **docs/API.md (contract eerst):**
+  - `ShoppingListItem`-model in §5 (id, householdId, name 1–100, quantity?,
+    unit?, checked, checkedBy?, addedBy, createdAt, updatedAt) +
+    "Boodschappenlijst"-endpoints (`GET/POST /planning/shoppinglist`,
+    `PATCH/DELETE …/{id}`, `DELETE` alles) met fouten-tabel.
+  - "Missing-items"-endpoints: `GET /planning/missing-items?from=` →
+    `{from, mealsCount, items: [{name, quantity, unit, avoidedBy[]}],
+    unavailable}` en `POST /planning/shoppinglist/from-missing` (body
+    `{from?}`) → `{added, skipped}`.
+  - Cascade-notitie uitgebreid (boodschappenlijst meewissen bij
+    huishoudens-verwijderen); §11 uitgebreid met het volledige item-payload
+    + operationele noot (reconnect = volledige `GET` resync, dan events).
+  - Changelog **0.1.34**.
+- **planning-service (backend):**
+  - Domein `ShoppingListItem` + `ShoppingListRepository`.
+  - DTO's: `ShoppingListItemDto`, `CreateShoppingItemRequest`,
+    `PatchShoppingItemRequest`, `ShoppingListResponse`, `MissingItemEntry`,
+    `MissingItemsResponse`, `FromMissingResponse`.
+  - `client/StockClient.java` (gooit nooit uit — `StockResult(items,
+    available)`), `RecipeInfo.Ingredient` uitgebreid met `quantity`+`unit`,
+    `productNames(userId, householdId)`.
+  - `sse/ShoppingListEvents.java`: per-household emitter-registry,
+    broadcast, `@Scheduled` pong elke 25 s, dead-emitter-cleanup;
+    `@EnableScheduling` op de app-class.
+  - `service/ShoppingListService.java`: CRUD + validatie (incl.
+    aantal-zonder-eenheid → 400), checked→checkedBy-logica, SSE-broadcasts,
+    `addFromMissing`-dedup op ongevinkte namen; `clearAll` is
+    `@Transactional` (derived bulk-delete).
+  - `service/MissingItemsService.java`: twee-staps aggregatie
+    (TOLERANCE 0.005), strict vs non-strict, avoidedBy uit alle profielen,
+    **membership eerst gevalideerd** (`auth.profiles` vóór de
+    lege-plan-short-circuit — cross-tenant krijgt steeds 404, "200 + leeg"
+    mag niks lekken); static `availableFor`.
+  - `web/ShoppingListController.java` + `web/MissingItemsController.java`.
+  - `InternalController.deleteHousehold` wist nu óók boodschappen-items.
+  - Unit-tests: `ShoppingListServiceTest` (11), `MissingItemsServiceTest`
+    (11).
+  - Integratie-tests in `PlanningIntegrationTest` (tot 23): CRUD +
+    tenancy-404 + validatie-400 + clear-all-idempotent + cascade +
+    SSE-stream-delivery + missing-items-rekening met canned stock/recipes +
+    from-missing-dedup.
+  - Test-fakes: `FakeAuthAndRecipeServers` nu met `STOCK_PORT`; canned
+    recipes r-kip (2,0 kg), r-soep (0,5 kg), r-pesto (0,2 kg), r-noten
+    (0,3 kg), r-taart (0,5 kg) — allemaal met quantity+unit.
+  - **64/64 groen**, `mvn verify` BUILD SUCCESS.
+- **frontend (Flutter) — feature:**
+  - `core/data/api_client.dart`: **nieuw** `openStream(path, {headers})` —
+    `http.StreamedResponse` zonder buffering, zelfde token-injectie als
+    `call()`, géén response-timeout.
+  - `core/data/sse_stream.dart` (nieuw): `SseEvent` (+`dataJson`),
+    `SseParser` (W3C SSE-line-parser), `SseClient.open(path)` (niet-200 →
+    `ApiException`; levert eerst `connectedEvent`, dan ge-parse frames);
+    byte-stroom via `LineSplitter().bind(Utf8Decoder().bind(stream))` voor
+    correcte incrementele UTF-8 + line-splitting.
+  - `features/shopping/models/shopping.dart`: `ShoppingItem`,
+    `MissingItemEntry`, `MissingItems`, `FromMissingResult` + lokale
+    `formatQuantity` (Nederlandse komma-conventie). Lenient op verkeerde
+    types (niet crashen).
+  - `features/shopping/services/shopping_service.dart`:
+    list/create/patch/remove/clearAll/missingItems/fromMissing/events —
+    allemaal via `ApiClient`.
+  - `features/shopping/services/shopping_live_sync.dart`: ChangeNotifier;
+    `start()`, `refresh()`, event-toepassing, resort (ongevinkt eerst, dan
+    createdAt-asc, id-tie-break), reconnect met backoff (1 s → 15 s) na
+    `connected`; `_connecting`-guard gereset in `finally`; optionele
+    `eventsSource` injecteerbaar voor testbaarheid.
+  - `features/shopping/pages/shopping_page.dart`: volledige pagina —
+    loading/error/leeg-staten, actierij, item-rijen, gecheckt-sectie,
+    `PositionedFAB`; "door X"-labels (best-effort leden+kinderen-lookup,
+    anders ruwe id).
+  - Widgets: `add_item_sheet.dart` (naam + opt. aantal/eenheid met lokale
+    voorvalidatie), `missing_items_sheet.dart` (staten + avoidedBy-waarschuwing
+    + "N items toevoegen").
+  - `home_page.dart`: tab 5 → `ShoppingPage(auth: widget.auth)`; stub
+    `shopping_stub_page.dart` verwijderd; `home_stubs_test.dart` aangepast
+    (Boodschappen uit de stub-lijst → feature-pagina-check).
+  - **frontend — bug-fixes (ontdekt door de tests):**
+    - `shopping_live_sync.dart`: `_connecting` werd nooit gereset na een
+      drop → maar één reconnect. Nu gereset in `finally`, zodat latere
+      drops wél opnieuw verbinden.
+    - Model-parsers crashen op verkeerde types (checked/avoidedBy) → nu
+      lenient (`is bool` / `is List` guards).
+    - SSE-byte-stroom: incrementele UTF-8 + line-splitting (LineSplitter +
+      Utf8Decoder) in plaats van het rauwe bufferen.
+- **frontend — tests:** vijf nieuwe bestanden, **56 tests**:
+  - `sse_stream_test.dart` (11): `SseParser` (één frame, pong zonder data,
+    multi-data-samenvoegen, commentaar negeren, flush half frame, flush
+    zonder frame, dataJson niet-JSON, dataJson lijst) + `SseClient`
+    (connected-eerst, onvolledig slot-frame, niet-200 → `ApiException`).
+  - `shopping_models_test.dart` (15): fromJson voor alle modellen incl.
+    verkeerde-types, quantityLabel, formatQuantity (komma, afroken).
+  - `shopping_service_test.dart` (12): CRUD-routes/bodies, missing-items
+    routes, events-route, error-passthrough.
+  - `shopping_live_sync_test.dart` (5): event-toepassing (upsert/remove/
+    clear/reorder), reconnect-cycle (resync dan re-attach),
+    géén-reconnect-niet-verbonden, failed-resync-retry met backoff.
+  - `shopping_page_test.dart` (13): leeg/fout/retry, afvinken (PATCH +
+    zakt omlaag + "door X"), verwijderen (dialoog + DELETE), alles-wissen
+    (dialoog + DELETE + annuleren), item toevoegen (naam / aantal-zonder-
+    eenheid / server-400), missing-items (avoidedBy, mealsCount 0,
+    unavailable).
+  - **frontend **352/352 groen** + `flutter analyze` **No issues found.
+
+**Mens (beslissingen):**
+- Scope: lijst **én** missing-items in één release (niet alleen lijst).
+- Item-velden: naam + optioneel aantal/eenheid — géén productId
+  ("Naam + opt. aantal/eenheid").
+- Missing-items = som verbruik weekmenu **−** inventaris, als positief
+  getal op de lijst; dekt voorraad het (negatief/≈0) dan **niet** meenemen.
+- Venster 7 dagen `[from…from+6]` (default komende maandag) met
+  MAIN+DESSERT; eerst per product optellen, dan voorraad **één keer**
+  aftrekken (gedeelde voorraad niet per maaltijd tellen).
+- Geen portions-scaling (`Meal` heeft geen `portions`).
+- Dubbele rijen toegestaan; álle leden mogen de lijst beheren (géén
+  OWNER-restrictie); server stuurt createdAt-volgorde, client sort
+  gecheckt naar beneden.
+- `StockClient` optioneel: voorraad onbereikbaar → preview `unavailable:
+  true` (200), from-missing `502 CONTEXT_UNAVAILABLE`; auth-404 slaat
+  doorgaans als 404 (anti-lek).
+
+**Status (2026-12-18):**
+- planning-service **64/64** + `mvn verify` **BUILD SUCCESS** (incl. 22
+  nieuwe unit-tests + nieuwe integratie-tests) · frontend **352/352** +
+  `flutter analyze` **no issues** (incl. 56 nieuwe shopping-tests) ·
+  docs §5 + §11 + changelog 0.1.34.

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:frontend/core/data/api_client.dart';
+import 'package:frontend/features/planning/models/planning.dart';
 
 import '../models/ai_settings.dart';
 import '../models/recipe_proposal.dart';
@@ -133,6 +134,62 @@ class AiService {
     );
     return RecipeProposal.fromJson(
         (json as Map).cast<String, dynamic>());
+  }
+
+  /// `POST /ai/suggest-menu` (API.md §8, v0.1.33): AI-weekmenu. De server
+  /// roept eerst de **deterministische planning-motor** aan
+  /// (veiligheidsfilter + per-dag kandidatenlijsten) en laat de LLM
+  /// daar uitsluitend onder kiezen, met per dag een [WeekMenuDay.reason].
+  ///
+  /// Retour = [WeekMenuProposal] — **zelfde vorm** als
+  /// `POST /planning/week-menu` (API.md §5), dus één model voor beide
+  /// motoren. Niet opgeslagen: de app `apply`-t expliciet via
+  /// `POST /planning/week-menu/apply` (PlanningService).
+  ///
+  /// [from] = eerste dag (default eerstvolgende maandag, server-side).
+  ///
+  /// De LLM-call duurt lang (tot ~2 min) → grotere timeout + [cancel]
+  /// (zelfde patroon als [generateRecipe]): "Annuleer" gooit
+  /// [RequestCancelledException] in de caller én stuurt best-effort
+  /// `POST /ai/suggest-menu/cancel` (zelfde [X-Request-Id]) zodat de
+  /// server de in-vlucht-provider-call afbreekt en er geen credits meer
+  /// verbranden. Fouten: `400 LLM_CONFIG_MISSING` (nog geen instelling) ·
+  /// `502 CONTEXT_UNAVAILABLE` (planning-service onbereikbaar) ·
+  /// `502 LLM_RESPONSE_INVALID`.
+  Future<WeekMenuProposal> suggestMenu({
+    String? from,
+    CancelSignal? cancel,
+  }) async {
+    final requestId = _requestId();
+    if (cancel != null) {
+      unawaited(cancel.cancelled.then((_) => _fireCancelMenu(requestId)));
+    }
+    final json = await _api.call(
+      'POST',
+      '/ai/suggest-menu',
+      body: from != null ? {'from': from} : null,
+      headers: {'X-Request-Id': requestId},
+      timeout: const Duration(minutes: 2),
+      cancel: cancel,
+    );
+    return WeekMenuProposal.fromJson(
+        (json as Map).cast<String, dynamic>());
+  }
+
+  /// Server-side annulering van een lopende `suggest-menu`-call
+  /// (`POST /ai/suggest-menu/cancel`, zelfde [X-Request-Id]) — dezelfde
+  /// best-effort-afhandeling als [_fireCancel] (het resultaat verandert
+  /// niets aan de al-afgelopen race in de UI).
+  Future<void> _fireCancelMenu(String requestId) async {
+    try {
+      await _api.call(
+        'POST',
+        '/ai/suggest-menu/cancel',
+        headers: {'X-Request-Id': requestId},
+      );
+    } on Object catch (_) {
+      // 404 (reeds afgerond), timeout, netwerk: bewust genegeerd.
+    }
   }
 
   /// Eénmalige correlatie-id voor de generate/cancel-paar (client-kant).

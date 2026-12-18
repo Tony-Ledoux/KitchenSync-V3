@@ -52,7 +52,7 @@ class RecipeGenerationServiceTest {
                 {
                   "name": "Kaasfondue met appel",
                   "description": "Smerig en zoet in één.",
-                  "category": "hoofdmaaltijd",
+                  "category": "hoofdgerechten",
                   "portions": 2,
                   "prepMinutes": 15,
                   "cookMinutes": 20,

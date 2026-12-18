@@ -1,6 +1,6 @@
 # KitchenSync API-contract
 
-Versie: **0.1.29** · Datum: 2026-12-16
+Versie: **0.1.34** · Datum: 2026-12-18
 Dit document is het **enkele bron van waarheid** voor de API. Frontend (Flutter) en backend
 bouwen beide hierop; wijzigingen alleen via dit bestand + changelog onderaan.
 
@@ -173,7 +173,7 @@ Gateway-gedrag (per request, in deze volgorde):
 | Methode | Path | Omschrijving |
 |---|---|---|
 | POST | `/auth/households` | `{name}` → nieuw huishouden; aanmaker = `OWNER`. Retour = **login-payload** (zelfde vorm als `POST /auth/login`): tokens **voor het nieuwe huishouden**, `households[]` met `isCurrent=true` op het nieuwe — de app is na deze call klaar, geen aparte switch nodig. |
-| GET | `/auth/households/{id}/members` | (lid) Leden: `[{userId, email, name, role, allergens, avoidProducts[], addedAt}]` (v0.1.26: `avoidProducts` toegevoegd — de te-voorkomende product-ids van het lid, zelfde conventie als `User.avoidProducts`) + `children: [{childId, name, birthDate?, allergens[], avoidProducts[], scheduleRef?}]`. |
+| GET | `/auth/households/{id}/members` | (lid) Leden: `[{userId, email, name, role, allergens, avoidProducts[], birthDate?, addedAt}]` (v0.1.26: `avoidProducts` toegevoegd — de te-voorkomende product-ids van het lid, zelfde conventie als `User.avoidProducts`; **v0.1.33: `birthDate?` (`YYYY-MM-DD` of `null`) toegevoegd** — de geboortedatum van het lid, zelfde bron als `User.birthDate`; de planning-service gebruikt hem voor verjaardag-bonus, §5) + `children: [{childId, name, birthDate?, allergens[], avoidProducts[], scheduleRef?}]`. |
 | POST | `/auth/households/{id}/invitations` | (OWNER of MEMBER) `{email, note?}` → uitnodiging (link-token + 6-cijferige code, TTL 72h) + e-mail via de **mail-service** (intern, §9): deep-link `{BASE_URL}/invite/{token}`, **QR-code van die link** én de **code** (v0.1.17, zelfde opbouw als de reset-e-mail). In de DB alleen de SHA-256-hashes. Retour `{invitationId, email, expiresAt}`. |
 | GET | `/auth/households/{id}/invitations` | (lid) Openstaande uitnodigingen. |
 | DELETE | `/auth/households/{id}/invitations/{invId}` | (lid) Intrekken openstaande uitnodiging. |
@@ -333,50 +333,185 @@ ProductPage = { content: [Product], totalElements, totalPages, page, size }   //
 
 ```
 Meal {
-  id, householdId, date (LocalDate),
-  recipeId, recipeSnapshotName,
-  status: PLANNED | COOKING | DONE,
-  presentProfileIds: [userId|childId],   // aanwezigheid die dag (afgeleid van rooster, handmatig overschrijfbaar)
-  completedBy?, completedAt?
+  id, householdId,
+  date (LocalDate),
+  recipeId, recipeSnapshotName,          // snapshot = naam op het moment van plannen
+  type: MAIN | DESSERT,                  // hoofdgerecht óf dessert — uniek per (householdId, date, type)
+  createdAt, updatedAt
 }
-PresenceSchedule {
-  id, householdId, profileId (user óf child),
-  weekdays: [1..7],                       // standaard-weekrooster
-  exceptions: [{date, present: bool}]     // dag-afwijkingen
+DayPresence {
+  householdId, date (LocalDate),
+  absentProfileIds: [userId|childId]     // alleen de AFWEZIGEN; géén rij = iedereen aanwezig
 }
-MealRating {
-  id, householdId, mealId,
-  profileId (userId|childId), ratedByUserId,   // v0.1.31: ook namens kind (zelfde conventie als RecipeRating, §4)
-  rating (1..5), comment?                      // uniek per (huishouden, maaltijd, profiel) — herhaal = upsert
-}
-ShoppingItem {
-  id, householdId, name, quantity?, unit?, productId?,   // productId → Product (§4)
-  checked: bool, checkedBy?, createdAt, sourceMealId?
+ShoppingListItem {         // boodschappenlijst (v0.1.34)
+  id, householdId,
+  name (1–100),
+  quantity?, unit?,         // optioneel aantal + eenheid (zelfde conventie als §6, v0.1.32)
+  checked,                  // afgevinkt door iemand in het huishouden
+  checkedBy?,               // profiel-id (userId óf childId) die het laatste vinkte;
+                            // null = nog niet (opnieuw) afgevinkt
+  addedBy,                  // profiel-id van wie het item (her)toevoegde
+  createdAt, updatedAt
 }
 ```
 
+> **Vanaf v0.1.33 is de planning-service operationeel** voor: weekoverzicht,
+> maaltijden (hoofd + dessert) per dag, **aanwezigheid per dag**,
+> **gerangschikte receptenvoorstellen** en het **weekmenu**
+> (deterministische generator + `apply`). **Vanaf v0.1.34** ook: de
+> **boodschappenlijst** (CRUD + **SSE-live-sync, §11**) en de
+> **missing-items-flow** (ontbrekende ingrediënten uit de geplande week +
+> voorraad, in 1 tap op de lijst). De overige §5-endpoints — kookstatussen
+> (`start-cooking`/`complete`), meal-ratings, **roosters** en `leftovers` —
+> blijven **gecontracteerd maar niet-geïmplementeerd** en komen in latere
+> releases; tot die tijd leverden ze vóór v0.1.33 `404`.
+
 | Methode | Path | Omschrijving |
 |---|---|---|
-| GET | `/planning/week?from=YYYY-MM-DD` | (lid) Weekoverzicht: per dag `{date, meals[], present: [profileIds], presentCount, householdSize}`. |
-| POST | `/planning/meals` | (lid) `{date, recipeId, presentProfileIds?}` maaltijd plannen (present default = rooster). |
-| PATCH | `/planning/meals/{id}` | (lid) Dag verplaatsen / aanwezigheid wijzigen. |
-| DELETE | `/planning/meals/{id}` | (lid) Verwijderen. |
-| GET | `/planning/suggestions?date=YYYY-MM-DD` | (lid) **Gerangschikte receptenvoorstellen** voor die dag: per recept `{recipeId, name, score?, ratedByPresent: n, warning?}`. `score` = gemiddelde ratings **alleen van aanwezige leden** die dag; `warning` bij lage score of allergenen van aanwezigen; geen data = `score: null` (neutraal). |
-| POST | `/planning/meals/{id}/start-cooking` | (lid) Status `COOKING`. |
-| POST | `/planning/meals/{id}/complete` | (lid) Status `DONE`, `completedBy/At`. |
-| POST | `/planning/meals/{id}/rating` | (lid) `{rating: 1..5, comment?, forProfileId?}` — upsert per profiel (v0.1.31: `forProfileId` = kindprofiel of weggelaten = jezelf; kind gevalideerd tegen het rooster/huishouden). |
-| GET | `/planning/meals/{id}/ratings` | (lid) Alle ratings van die maaltijd. |
-| GET | `/planning/meals/{id}/missing-items` | (lid) Recept-ingredienten (× personen) vs. voorraad (via stock-service, incl. restjes op naam-match) → `[{needed, have, missing, productId?}]`. |
-| POST | `/planning/meals/{id}/to-shopping` | (lid) Ontbrekende items (minus al op de lijst) → `ShoppingItem[]`. |
-| GET | `/planning/shoppinglist` | (lid) Actieve boodschappenlijst. |
-| POST | `/planning/shoppinglist/items` | (lid) `{name, quantity?, unit?, productId?}`. |
-| PATCH | `/planning/shoppinglist/items/{id}` | (lid) `{checked, name?, quantity?}` afvinken/wijzigen. |
-| DELETE | `/planning/shoppinglist/items/{id}` | (lid) Verwijderen. |
-| DELETE | `/planning/shoppinglist` | (lid) Hele (afgevinkte) lijst legen. |
-| **GET** | **`/planning/shoppinglist/events`** | (lid) **SSE-stream** (zie §11). |
-| GET | `/planning/schedules` | (lid) Roosters van alle profielen. |
-| PUT | `/planning/schedules/{profileId}` | (lid) `{weekdays[], exceptions[]}` upsert rooster. |
-| POST | `/planning/leftovers` | (lid) `{name, quantity, unit, locationId, expiresAt?, sourceMealId?, recipeId?}` (structuurde hoeveelheid v0.1.32: `quantity` getal + `unit`) → roept stock-service aan om het voorraaditem te maken. `expiresAt` afwezig → het **restjes-default** uit §6 (v0.1.29: per locatietype, expliciete datum wint altijd). |
+| GET | `/planning/week?from=YYYY-MM-DD` | (lid) Weekoverzicht (7 dagen vanaf `from`, default = eerstvolgende maandag): `{from, days: [{date, main?, dessert?, birthday: [profileId], birthdayAbsent: bool, present: [profileId], absent: [profileId]}]}` — `main`/`dessert` = de geplande `Meal` (`recipeId`, `recipeSnapshotName`, `type`) of `null`; `birthday` = de profielen met verjaardag op die dag; `birthdayAbsent` = `true` als **minstens één** van die jarigen die dag afwezig staat; `present`/`absent` afgeleid van `DayPresence` (present = alle profielen minus afwezig). |
+| POST | `/planning/meals` | (lid) `{date, recipeId, type: MAIN\|DESSERT}` → maaltijd plannen. Het recept moet van **dit** huishouden óf globaal zijn (anders `404 RESOURCE_NOT_FOUND`). Al een maaltijd met hetzelfde `type` op die dag → `409 CONFLICT`. Retour = de aangemaakte `Meal`. |
+| PATCH | `/planning/meals/{id}` | (lid) `{date?, recipeId?}` — dag verplaatsen en/of recept wijzigen (alleen meegegeven velden; recept-`404`/dubbel-`409` zoals bij `POST`). Retour = de bijgewerkte `Meal`. |
+| DELETE | `/planning/meals/{id}` | (lid) Verwijderen → `204`. |
+| GET | `/planning/suggestions?date=YYYY-MM-DD&type=MAIN\|DESSERT` | (lid) De **picker**: de veiligheidsgefilterde recepten voor die dag, gerangschikt (zie "Weekmenu" voor de filter + scoring): `[{recipeId, name, score?, warnings[]}]`. `type` verplicht: `DESSERT` = alleen recept-categorie `desserts-gebak`; `MAIN` = alles **behalve** `desserts-gebak`. `score` = gewogen gemiddelde van de ratings van de **aanwezige** profielen die dag (verjaardag ×2); `score: null` = geen enkele aanwezige heeft gerateerd (neutraal). `warnings` bij een onbekend ingrediënt (niet controleerbaar, zie "Weekmenu"). |
+| GET | `/planning/presence?from=YYYY-MM-DD&to=YYYY-MM-DD` | (lid) Per dag in het venster: `{date, absent: [profileId]}` (alleen expliciet afwezig; leeg = iedereen aanwezig). |
+| PATCH | `/planning/presence/{date}` | (lid) `{absentProfileIds: [profileId]}` — **volledige vervanging** voor die dag (`[]` = iedereen aanwezig). Ieder id moet lid **óf** kind zijn (auth-service), anders `404 RESOURCE_NOT_FOUND`. Retour = `{date, absent: [...]}`. |
+| POST | `/planning/week-menu` | (lid) **Weekmenu genereren** (deterministisch, AI-vrij, werkt zonder LLM-instelling): `{from?}` (default eerstvolgende maandag). Zie de uitleg "Weekmenu" hieronder. Retour = `WeekMenuProposal` (één `main` + eventueel één `dessert` per dag, **niet opgeslagen**). |
+| POST | `/planning/week-menu/apply` | (lid) Het voorstel opslaan: `{from, days: [{date, recipeId, type}]}`. Het 7-daags venster `[from … from+6]` wordt **atoom** vervangen door de meegegeven maaltijden (bestaande maaltijden in dat venster worden eerst verwijderd). Elke `recipeId` moet van dit huishouden óf globaal zijn — één `404` = **niets** gewijzigd. Retour = `{from, meals: [Meal]}`. |
+
+#### Boodschappenlijst (v0.1.34)
+
+Elk huishouden heeft **één gezamenlijke** boodschappenlijst — elk lid mag
+items toevoegen, wijzigen, afvinken en verwijderen (géén OWNER-grenzen).
+Elke mutatie broadcast een **SSE-event** naar alle openstaande
+`/planning/shoppinglist/events`-streams van het huishouden (§11), zodat
+iedereen live ziet wat er gebeurt.
+
+> **Duplikaat-rijen zijn toegestaan** (een echt boodschappenlijstje —
+> bv. "melk" twee keer, voor twee verschillende momenten). De server
+> deelt niet; `from-missing` voegt wél nooit een item toe dat al
+> **ongevinkt** op de lijst staat (zelfde naam, case-insensitief).
+> Server-retour-volgorde = `createdAt` (oudste eerst); de app mag
+> zelf sorteren (gecheckte items naar beneden).
+
+| Methode | Path | Omschrijving |
+|---|---|---|
+| GET | `/planning/shoppinglist` | (lid) De volledige lijst: `{items: [ShoppingListItem]}` (in `createdAt`-volgorde). **Dit is ook de re-sync-bron** bij stream-herstel (§11). |
+| POST | `/planning/shoppinglist` | (lid) `{name (1–100), quantity? (getal > 0), unit?}` → `201` + het item. `quantity` zonder `unit` → `400 VALIDATION_ERROR`. `checked` start op `false`, `addedBy` = de aanroeper (uit `X-User-Id`). SSE: `item-added`. |
+| PATCH | `/planning/shoppinglist/{id}` | (lid) Alleen meegegeven velden: `{name?, quantity?, unit?, checked?}`. `checked: true` → `checkedBy` = de aanroeper; `checked: false` → `checkedBy` = `null` (ontvinken). Retour = het bijgewerkte item. SSE: `item-changed`. Item buiten dit huishouden → `404`. |
+| DELETE | `/planning/shoppinglist/{id}` | (lid) Verwijderen → `204`. SSE: `item-removed` `{id, name}`. |
+| DELETE | `/planning/shoppinglist` | (lid) **Alles wissen** (ook al afgevatte rijen) → `204`. SSE: `list-cleared` `{}`. |
+| GET | `/planning/shoppinglist/events` | (lid) **SSE-stream** — zie §11. |
+
+#### Missing-items — `GET /planning/missing-items` + `POST /planning/shoppinglist/from-missing` (v0.1.34)
+
+"Ontbreekt er iets voor de geplande week?" — de server berekent per
+geplande maaltijd (MAIN + DESSERT) in het 7-daags venster
+`[from … from+6]` (default `from` = eerstvolgende maandag, zelfde
+default als het weekmenu) welk ingrediënt tekortkvalt op de voorraad,
+en levert de tekorten als boodschappenitems.
+
+**Berekening (server-side):**
+- **Vereist** = de ingrediënten van de geplande recepten: per
+  ingrediënt `quantity` in de recepteenheid (v0.1.32-conventie: getal +
+  eenheid). **Geen porties-schaling**: een `Meal` kent geen
+  porties-veld, dus de opgeslagen recept-hoeveelheid telt.
+- **Beschikbaar** = de som over alle voorraad-items (ook Inname) met
+  dezelfde `productId` **én** een `unit` die op de recepteenheid slaat
+  (case-insensitief — zelfde unit-match-regel als `consume`/`split`,
+  §6). Items met een andere eenheid tellen **niet** mee (geen
+  omrekening; de app voert één statische eenheid per item).
+- **Tekort** → item met `name` = de productnaam,
+  `quantity = vereist − beschikbaar` (geruimd, dus nooit ≤ 0) en
+  `unit` = de recepteenheid.
+- Ingrediënt met `customName` **zonder** `productId` is niet te
+  matchen met de voorraad: het wordt **wel meegenomen** met de ruwe
+  recept-hoeveelheid (zelfde zelfdeveilig-filosofie als de
+  weekmenu-filter: liever dubbel kopen dan tekortkopen).
+- **Te vermijden producten:** een product dat op de `avoidProducts`-
+  lijst staat van **minstens één profiel** (leden én kinderen) van het
+  huishouden krijgt `avoidedBy: [profileId]` (niet per aanwezigheid —
+  het is een permanent dieetkenmerk; Feature 27). De app toont dat als
+  waarschuwing bij het item ("vermijdt door 1 profiel") zodat het
+  huishouden bewust kiest.
+- Geen maaltijden in het venster → `items: []` (geen fout).
+
+| Methode | Path | Omschrijving |
+|---|---|---|
+| GET | `/planning/missing-items?from=YYYY-MM-DD` | (lid) De berekening (boven): `{from, mealsCount, items: [{name, quantity, unit, avoidedBy[]}], unavailable: bool}` — `mealsCount` = het aantal geplande maaltijden in het venster (context voor de app); `unavailable: true` als de voorraad of recepten niet te raadplegen zijn (502-equivalent — de app toont dan een hint, geen items). |
+| POST | `/planning/shoppinglist/from-missing` | (lid) `{from?}` — zelfde berekening, maar **toevoegt** de items aan de boodschappenlijst. Items die al **ongevinkt** op de lijst staan (zelfde `name`, case-insensitief) worden overgeslagen. Retour `{added: [ShoppingListItem], skipped: n}`. SSE: per toegevoegd item `item-added`. |
+
+**Fouten** (boodschappenlijst + missing-items):
+
+| HTTP | `code` | Betekenis |
+|---|---|---|
+| 400 | `VALIDATION_ERROR` | `name` leeg/>100, `quantity ≤ 0`, `quantity` zonder `unit`, ongeldige `from` |
+| 404 | `RESOURCE_NOT_FOUND` | Item (PATCH/DELETE) buiten dit huishouden |
+| 502 | `CONTEXT_UNAVAILABLE` | stock-service of recipe-service onbereikbaar bij de missing-items-berekening |
+
+#### Weekmenu — `POST /planning/week-menu` (v0.1.33)
+
+De generator is **veiligheid-voór-keur**: eerst de strikte filter, dan pas de
+scoring. Een onveilig recept komt nooit in het voorstel.
+
+1. **Kandidaten** = alle recepten van het huishouden **plus** de globale
+   catalogus (`GET /recipes` + `GET /recipes/catalog`).
+2. **Strikte veiligheidsfilter (per dag, op aanwezigen):** een recept wordt op
+   dag *d* uitgesloten als het **één** ingrediënt bevat waarvoor geldt —
+   berekend over **alle aanwezig** profielen (leden én kinderen) op die dag:
+   - het product staat op de `avoidProducts`-lijst van een van hen, of
+   - het product bevat een allergeen dat een van hen als allergie heeft.
+
+   Ingrediënt met `customName` **zonder** `productId` is niet controleerbaar:
+   het recept blijft **wel** toegelaten, maar de dag krijgt een `warnings`-entry
+   (`"niet controleerbaar op allergenen"`).
+3. **Scoring:** `score` = gewogen gemiddelde van de **recept-ratings**
+   (API.md §4, `GET /recipes/{id}/ratings`) van de aanwezige profielen die
+   dag die het recept hebben beoordeeld; een profiel zonder rating telt
+   **niet** mee (neutraal, trekt niet omlaag). De **jarige** van de dag
+   (profiel met `birthDate`-maand/dag = die dag, **aanwezig**) weegt **×2**
+   (config `planning.birthday-weight`, default `2`). Geen enkel aanwezige
+   heeft gerateerd → `score: null`.
+4. **Variëteit:** bij het selecteren per dag wordt een reeds in de week
+   gepland recept beboet (config `planning.variety-penalty`, default `3`) zodat
+   geen 7× hetzelfde gerecht; rangschikking per dag blijft op `score`
+   (daarom is `score` in de retour het pure rating-gemiddelde).
+5. **Dessert:** alleen op een dag met **minstens één verjaardag** wordt een
+   dessert voorgesteld (uit categorie `desserts-gebak`, zelf strikt-gefilterd).
+   `birthdayAbsent` = `true` als de jarige die dag **afwezig** staat — de app
+   stelt de gebruiker dan de vraag "alsnog een dessert?" (zie frontend).
+6. **Geen veilig recept op een dag** → `main: null` + `warnings` met de reden;
+   de app toont dan een hint (bv. "recept genereren").
+
+Retour `WeekMenuProposal`:
+
+```
+WeekMenuProposal {
+  from,                       // eerste dag (LocalDate)
+  safeCount,                  // unieke recepten die de strikte filter halen (unie over alle profielen)
+  excludedCount,              // unieke recepten uitgesloten om allergenen/te-voorkomende (unie over alle profielen)
+  days: [{
+    date,
+    birthday: [profileId],        // profielen met verjaardag op die dag (leeg mag)
+    birthdayAbsent: bool,         // true = minstens één jarige staat die dag op de afwezig-lijst
+    main:    {recipeId, name, score?, warnings[] } | null,
+    dessert: {recipeId, name, score?, warnings[] } | null
+  }]
+}
+```
+
+| HTTP | `code` | Betekenis |
+|---|---|---|
+| 400 | `VALIDATION_ERROR` | Ongeldige `from`/`type` |
+| 404 | `RESOURCE_NOT_FOUND` | Recept (bij `meals`/`apply`) of profiel (bij `presence`) buiten dit huishouden |
+| 409 | `CONFLICT` | Dubbele maaltijd (zelfde `date` + `type`) |
+| 502 | `CONTEXT_UNAVAILABLE` | auth-service (leden/kinderen) of recipe-service (recepten/producten/ratings) onbereikbaar |
+
+> **Internal (niet via gateway routeerbaar):**
+>
+> | Methode | Path | Omschrijving |
+> |---|---|---|
+> | POST | `/internal/week-menu` | (door ai-service) Zelfde deterministische motor, maar retour = **per-dag kandidatenlijsten** (veilig + gescored, hoogste eerst) zodat de LLM uitsluitend onder de veilige opties kiest: `{from, safeCount, excludedCount, days: [{date, birthday, birthdayAbsent, present, absent, main: [{recipeId,name,score?,warnings[]}], dessert: [...]}]}` — `safeCount`/`excludedCount` = dezelfde unie-over-alle-profielen-cijfers als in `WeekMenuProposal` (§5), zodat de ai-service haar §8-retour 1-op-1 even van vorm kan maken. `X-User-Id` + `X-Household-Id` vereist. Níét via de gateway routeerbaar (de gateway kent alleen `/planning/**`). |
+> | DELETE | `/internal/households/{id}` | (door auth-service) Cascade bij `DELETE /auth/households/{id}` (§3): alle maaltijden + aanwezigheid + **boodschappenlijst** (v0.1.34) van het huishouden. `X-User-Id` vereist; `204`. Níét via de gateway routeerbaar. |
 
 ## 6. stock-service (`/stock`) — Postgres
 
@@ -522,7 +657,8 @@ Beveiliging:
 | PUT | `/ai/settings` | (OWNER) Body `{baseUrl, apiKey?, model?}` → retour dezelfde view. `baseUrl` verplicht, moet met `http://` of `https://` beginnen (anders `400 VALIDATION_ERROR`); `apiKey` verplicht bij het **eerste** opslaan, weggelaten bij latere wijziging = de bestaande key blijft; `model` leeg = wissen. |
 | DELETE | `/ai/settings` | (OWNER) Instelling (incl. opgeslagen key) definitief wissen → `204`. |
 | GET | `/ai/models` | (lid) Proxy → `{base}/models` met de **opgeslagen** key als Bearer-token. `[{id, owned_by?}]` voor de dropdown. Nog geen instelling → `400 LLM_CONFIG_MISSING`; fout provider-side → `502 LLM_UPSTREAM_ERROR` met Nederlands `message` (nooit met de key). |
-| POST | `/ai/suggest-menu` | (lid) `{weekFrom, presentProfiles?}` → context-gathering (planning: aanwezigheid + scores + allergenen; stock: voorraad + restjes; recipe: beschikbare recepten) → LLM met JSON-schema → **gevalideerd** `MenuSuggestion`: `{days: [{date, recipeId, reason?, warnings[]}], missingItems: [...]}`. App kan in 1 tap inplannen. |
+| POST | `/ai/suggest-menu` | (lid) **AI-weekmenu (v0.1.33)** — `{from?}` (default eerstvolgende maandag; vóór v0.1.33 was dit `weekFrom`, niet meer geldig). Server-side: roept de **deterministische planning-motor** aan via `POST /internal/week-menu` op planning-service (tenant-headers doorgeven) → die levert per dag de **veilige, gescorede kandidatenlijsten** (strikt-gefilterd op allergenen + te-voorkomende producten van de **aanwezige** profielen die dag, met verjaardag-×2 en `birthdayAbsent`). De **LLM rangschikt alleen onder die veilige opties** en geeft per dag een `reason`; het JSON-schema beperkt elke dag tot één `main` (uit die dag's `main`-lijst) en, op een verjaardagsdag, één `dessert` (uit die dag's `dessert`-lijst). **Server-side validatie:** een dag buiten de veilige lijsten (hallucineerde/andere `recipeId`) valt terug op de **best beoordeelde** optie van die dag; `reason` blijft optioneel. Retour = **`WeekMenuProposal`** (zelfde vorm als `POST /planning/week-menu`, §5) met daarin per dag een optionele `reason` (max 200 tekens). `missingItems` bestaat niet meer (die komt met de boodschappenlijst, latere release). De app kan het voorstel in 1 tap `apply`-en via `POST /planning/week-menu/apply`. |
+| POST | `/ai/suggest-menu/cancel` | (lid) **Server-side annulering (v0.1.33)** — zelfde patroon als `POST /ai/generate-recipe/cancel`: header `X-Request-Id` (verplicht) breekt de in-vlucht-provider-call af (géén credits meer na annulering). Tenant-check: de id hoort bij exact één huishouden; andermans/andere-huishouden → `404 NOT_FOUND`. |
 | POST | `/ai/generate-recipe` | (lid) **AI-recept-voorstel (v0.1.26)** — `200` + `RecipeProposal`. Request `{description? (max 500 tekens), category? (recept-categorie-slug, §4), portions? (1–30)}`. Context wordt **server-side** verzameld uit de zusterservices (tenant alleen via gateway-headers, nooit uit de body): alle producten van het huishouden (globaal + eigen, via `GET /recipes/products?scope=global|household` — géén voorraadniveau), de namen van de eigen recepten (om overklap te vermijden), de product-categorie-masterlist (voor `newProducts[].category`), de allergen-masterlist, en de **allergenen + te-voorkomende producten van alle leden én kinderen** (auth-service; lege lijsten mogen). `newProducts[].storage` = voorgestelde opslagregels (conventie §4 Product). Ingrediënt met `productId: null` moet op naam overeenkomen met één `newProducts[]`-entry. Optionele header `X-Request-Id` (client-gegenereerd) = de correlatie-id voor `POST /ai/generate-recipe/cancel`; ontbreekt die, genereert de server een UUID. |
 | POST | `/ai/generate-recipe/cancel` | (lid) **Server-side annulering (v0.1.27)** — `204`. Header `X-Request-Id` (verplicht) = de correlatie-id die de client bij `POST /ai/generate-recipe` meestuurde. Breekt de in-vlucht-provider-call af (de socket naar de provider sluit — de provider stopt, er verbranden **géén credits meer** nadat de gebruiker op "Annuleer" drukt). Tenant-check (AGENTS.md): de `X-Request-Id` hoort bij exact één huishouden; een `X-Household-Id` van een ander huishouden vindt de call niet. Id onbekend (reeds afgerond) óf andermans request → `404 NOT_FOUND`. |
 
@@ -630,19 +766,104 @@ afgegeven.
 
 `GET /planning/shoppinglist/events` · `Content-Type: text/event-stream`
 
+**Operatief vanaf v0.1.34** (planning-service; de gateway-route en
+`spring.sse.timeout` stonden daar al klaar). Elke boodschappenmutatie
+(§5 Boodschappenlijst / missing-items) broadcast een event naar alle
+openstaande streams van **dat huishouden**.
+
 | `event` | `data` (JSON) |
 |---|---|
-| `item-added` | `{item}` |
-| `item-changed` | `{item}` (o.a. `checked`, `checkedBy`) |
+| `item-added` | `{item}` — het volledige `ShoppingListItem` (§5-model) |
+| `item-changed` | `{item}` — het bijgewerkte `ShoppingListItem` (o.a. `checked`, `checkedBy`) |
 | `item-removed` | `{id, name}` |
 | `list-cleared` | `{}` |
-| `pong` | `{}` (keep-alive elke 25 s) |
+| `pong` | `{}` (keep-alive elke 25 s, zodat de stream openblijft en de gateway/intermediaries hem niet als inactief afsluiten) |
 
 Client: bij `401` → sessie verlopen → login-scherm. Bij stream-herstel: eerst
 `GET /planning/shoppinglist` om de volledige staat te syncen, daarna events verwerken.
 
 ## Changelog
 
+- **0.1.34** (2026-12-18) — **Boodschappenlijst + missing-items: planning-service.**
+  - **§5 planning-service — model** `ShoppingListItem` (per huishouden;
+    `name` + optionele `quantity`/`unit` (zelfde conventie als §6 v0.1.32),
+    `checked` + `checkedBy`, `addedBy`, `createdAt`/`updatedAt`).
+  - **§5 planning-service — Boodschappenlijst** (één gezamenlijke lijst per
+    huishouden, elk lid mag schrijven, géén OWNER-grenzen):
+    `GET /planning/shoppinglist` (volledige staat = re-sync-bron),
+    `POST /planning/shoppinglist` (`201`),
+    `PATCH /planning/shoppinglist/{id}` (o.a. `checked` → vult `checkedBy`;
+    ontvinken wist `checkedBy`), `DELETE /planning/shoppinglist/{id}`,
+    `DELETE /planning/shoppinglist` (alles wissen). **Duplikaat-rijen
+    toegestaan**; server-retour = `createdAt`-volgorde.
+  - **§5 planning-service — missing-items** (v0.1.34, oorspronkelijk
+    gecontracteerd als "to-shopping"): `GET /planning/missing-items?from=`
+    (tekorten over het 7-daags venster, voorraad-aftrek met unit-match,
+    `customName`-ingredienten meegenomen met ruwe hoeveelheid,
+    `avoidedBy`-merking op te-voorkomende producten) +
+    `POST /planning/shoppinglist/from-missing` (zelfde berekening, toevoegt
+    aan de lijst, slaat al-ongevinkte items over → `{added, skipped}`).
+  - **§11 SSE** wordt **operationeel**: `GET /planning/shoppinglist/events`
+    levert nu de events (`item-added`, `item-changed`, `item-removed`,
+    `list-cleared`, `pong` elke 25 s) van alle boodschappenmutaties.
+    Gateway-route + `spring.sse.timeout: 0` stonden daar al klaar (v0.1.33).
+  - **§5 Internal:** `DELETE /internal/households/{id}` cascade uitgebreid
+    met de boodschappenlijst.
+  - **Foutcodes:** `400 VALIDATION_ERROR` (naam/quantity/eenheid),
+    `404 RESOURCE_NOT_FOUND` (item buiten het huishouden),
+    `502 CONTEXT_UNAVAILABLE` (stock/recipe onbereikbaar bij missing-items).
+
+- **0.1.33** (2026-12-17) — **Weekmenu: planning-service operationeel (week, maaltijden, aanwezigheid, suggestions, weekmenu + apply) + AI-weekmenu met verjaardag-bonus.**
+  - **§3 auth-service:** `GET /auth/households/{id}/members` bevat voortaan `birthDate?`
+    per lid (zelfde bron als `User.birthDate`; kindprofielen hadden hem al).
+  - **§5 planning-service wordt operationeel** (vóór: leeg scaffold, al het §5-oppervlak
+    leverde `404`): modellen `Meal` (`type: MAIN|DESSERT`, uniek per
+    huishouden + dag + type) en `DayPresence` (alleen **afwezige** profielen
+    bewaard; géén rij = iedereen aanwezig). Endpoints:
+    `GET /planning/week?from=`, `POST/PATCH/DELETE /planning/meals`,
+    `GET /planning/suggestions?date=&type=MAIN|DESSERT` (de veilige picker),
+    `GET /planning/presence` + `PATCH /planning/presence/{date}`
+    (volledige vervanging, onbekend profiel → `404`),
+    `POST /planning/week-menu` (deterministische generator) en
+    `POST /planning/week-menu/apply` (atome vervanging van het 7-daags
+    venster; één `404` = niets gewijzigd).
+  - **Generatorregels (weekmenu):** veiligheid-vóór-keur —
+    **strikte filter per dag op de aanwezige profielen** (allergenen én
+    `avoidProducts` van álle aanwezigen, leden én kinderen); ingrediënt met
+    `customName` zonder `productId` → recept blijft toegelaten, dag krijgt
+    een `warnings`-entry. **Scoring** = gewogen gemiddelde van de
+    recept-ratings (API.md §4) van de aanwezige profielen die dag (profiel
+    zonder rating telt níét mee); de **jarige** van de dag weegt
+    **×2** (config `planning.birthday-weight`, default `2`). **Variëteit:**
+    reeds in de week gepland recept wordt beboet
+    (`planning.variety-penalty`, default `3`). **Dessert** alleen op een
+    verjaardagsdag (categorie `desserts-gebak`, zelf strikt-gefilterd);
+    `birthdayAbsent` = `true` als de jarige die dag afwezig staat → de app
+    vraagt "alsnog een dessert?". Geen veilig recept op een dag →
+    `main: null` + `warnings`.
+  - **§8 ai-service:** `POST /ai/suggest-menu` geïmplementeerd: roept
+    `POST /internal/week-menu` (planning-service, deterministische motor)
+    aan → per dag de **veilige, gescorede kandidatenlijsten**; de LLM
+    rangschikt **alleen** onder die opties + `reason` per dag (max 200
+    tekens). Server-side validatie: hallucineerde/onveilige `recipeId` →
+    fallback op de best beoordeelde veilige optie van die dag. Retour =
+    `WeekMenuProposal` (zelfde vorm als planning + `reason`);
+    `missingItems` verdwenen (komt met de boodschappenlijst). Nieuw
+    `POST /ai/suggest-menu/cancel` (zelfde `X-Request-Id`-patroon als
+    generate-recipe; géén credits meer na annulering). Request was vóór
+    `{weekFrom}` — nu `{from?}` (default eerstvolgende maandag).
+  - **§3 cascade:** `DELETE /auth/households/{id}` roept voortaan ook
+    `DELETE /internal/households/{id}` op planning-service (maaltijden +
+    aanwezigheid) aan. `/internal/**` op planning-service is níét via de
+    gateway routeerbaar (zelfde conventie als stock-service).
+  - **Frontend:** de Planning-tab (stub) wordt de echte weekmenu-pagina:
+    weekview (7 dagen, 🎂-badge), profiel-chips per dag (afwezig/aanwezig),
+    voorstelscherm (picker per dag, dessert-vraag bij afwezige jarige,
+    exclusie-hint, deterministisch óf AI), `apply` en beheren van de
+    bewaarde week (wijzigen/wissen per dag).
+  - Buiten scope (blijven gecontracteerd, latere releases): kookstatussen,
+    meal-ratings, missing-items/`to-shopping`, boodschappenlijst + SSE
+    (§11), roosters, restjes-flow.
 - **0.1.32** (2026-12-17) — **Structuurde hoeveelheden: getal + statische eenheid per item, server trekt af (§6).**
   - `InventoryItem`: `customUnit` + `quantityText` (vrije tekst) → `unit`
     (statische eenheid per item: "gram", "stuk", "liter", …) + `quantity`

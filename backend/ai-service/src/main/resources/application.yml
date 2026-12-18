@@ -26,6 +26,9 @@ ai:
   # Compose-servicenamen in infra; localhost voor standalone dev.
   recipe-base-url: ${RECIPE_BASE_URL:http://localhost:8082}
   auth-base-url: ${AUTH_BASE_URL:http://localhost:8081}
+  # Zusterservice voor het AI-weekmenu (API.md §8 v0.1.33: POST /ai/suggest-menu):
+  # de deterministische planning-motor (veilige, gescorede kandidatenlijsten).
+  planning-base-url: ${PLANNING_BASE_URL:http://localhost:8083}
 
 management:
   endpoints:

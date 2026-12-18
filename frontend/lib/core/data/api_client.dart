@@ -126,6 +126,32 @@ class ApiClient {
     return _decode(response.body);
   }
 
+  /// Open een lange GET (SSE, API.md §11) **zonder** de body te
+  /// bufferen: levert de [http.StreamedResponse] op zodat de caller
+  /// [http.StreamedResponse.stream] zelf, frame-voor-frame, verwerkt.
+  ///
+  /// Zelfde token-injectie (API.md §2.2) als [call]; géén response-
+  /// timeout — een event-stream moet moeiteloos open blijven (de
+  /// gateway heeft die route expres zonder timeout, API.md §10).
+  /// [headers] = extra request-headers (bv. `Accept`).
+  Future<http.StreamedResponse> openStream(
+    String path, {
+    Map<String, String> headers = const {},
+  }) async {
+    final req = http.Request('GET', ApiConfig.uriFor(path));
+    req.headers.addAll(headers);
+    final pair = await tokens;
+    if (pair.hasTokens) {
+      req.headers['Authorization'] = 'Bearer ${pair.accessToken}';
+      req.headers['X-Refresh-Token'] = pair.refreshToken!;
+    }
+    try {
+      return await _client.send(req);
+    } on SocketException catch (e) {
+      throw NetworkException(e);
+    }
+  }
+
   /// Ruwe response-bytes van een 2xx-call — voor binaire payloads zoals
   /// afbeeldingen (`GET /files/{path…}`). De bytes komen **ongedecodeerd**
   /// uit de stream; JSON-parsing zou de binaire data corrupt maken.

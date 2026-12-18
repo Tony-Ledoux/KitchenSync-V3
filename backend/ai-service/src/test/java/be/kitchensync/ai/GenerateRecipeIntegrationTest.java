@@ -92,7 +92,7 @@ class GenerateRecipeIntegrationTest {
             {
               "name": "Kaasfondue met appel",
               "description": "Smerig en zoet.",
-              "category": "hoofdmaaltijd",
+              "category": "hoofdgerechten",
               "portions": 2,
               "prepMinutes": 15,
               "cookMinutes": 20,
@@ -274,12 +274,12 @@ class GenerateRecipeIntegrationTest {
 
         ResponseEntity<String> res = call(HttpMethod.POST, "/ai/generate-recipe",
                 "u-2", "hh-gen", "MEMBER",
-                "{\"description\":\"vlot iets met kaas\",\"category\":\"hoofdmaaltijd\",\"portions\":2}");
+                "{\"description\":\"vlot iets met kaas\",\"category\":\"hoofdgerechten\",\"portions\":2}");
 
         assertThat(res.getStatusCode().value()).as(res.getBody()).isEqualTo(200);
         Map<String, Object> p = json(res.getBody());
         assertThat(p.get("name")).isEqualTo("Kaasfondue met appel");
-        assertThat(p.get("category")).isEqualTo("hoofdmaaltijd");
+        assertThat(p.get("category")).isEqualTo("hoofdgerechten");
         assertThat(p.get("portions")).isEqualTo(2);
         assertThat((List<?>) p.get("ingredients")).hasSize(2);
         List<?> newProducts = (List<?>) p.get("newProducts");
@@ -417,7 +417,7 @@ class GenerateRecipeIntegrationTest {
         // De POST sturen (rauwe socket, blijft open = de app wacht op het
         // antwoord), wachten tot de provider "berekent", en dan "Annuleer"
         // drukken via de cancel-endpoint met de zelfde X-Request-Id.
-        String reqBody = "{\"description\":\"vlot iets\",\"category\":\"hoofdmaaltijd\",\"portions\":2}";
+        String reqBody = "{\"description\":\"vlot iets\",\"category\":\"hoofdgerechten\",\"portions\":2}";
         Socket client = new Socket("127.0.0.1", port);
         try {
             OutputStream out = client.getOutputStream();

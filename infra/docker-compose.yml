@@ -91,6 +91,7 @@ services:
       DB_URL: jdbc:postgresql://postgres-planning:5432/planningdb
       DB_USER: ${DB_USER:-kitchensync}
       DB_PASSWORD: ${DB_PASSWORD:-kitchensync}
+      AUTH_BASE_URL: http://auth-service:8081
       STOCK_BASE_URL: http://stock-service:8084
       RECIPE_BASE_URL: http://recipe-service:8082
     depends_on:

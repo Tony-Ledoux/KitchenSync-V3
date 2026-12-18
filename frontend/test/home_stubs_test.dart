@@ -14,15 +14,16 @@ import 'package:frontend/features/auth/models/user.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
 import 'package:frontend/features/home/pages/home_page.dart';
 import 'package:frontend/features/home/widgets/stub_page.dart';
+import 'package:frontend/features/shopping/pages/shopping_page.dart';
 import 'package:frontend/features/settings/pages/settings_page.dart';
 
 import 'test_helpers.dart';
 
-/// Tests voor het dashboard-frame (home → 7 tabs): de stub-tabs
-/// (Planning, Boodschappen) renderen hun "binnenkort"-pagina,
-/// Inventaris/Recepten/Producten hun feature-pagina's (v0.1.29:
-/// Inventaris is geen stub meer), de Home-tab blijft het
-/// dashboard, en "Instellingen" pusht het instellingen-scherm.
+/// Tests voor het dashboard-frame (home → 7 tabs): alle feature-tabs
+/// (Inventaris, Recepten, Producten, Planning, Boodschappen) renderen
+/// hun feature-pagina's — er zijn geen "binnenkort"-stubs meer
+/// (Planning sinds v0.1.33, Boodschappen sinds v0.1.34) — de Home-tab
+/// blijft het dashboard, en "Instellingen" pusht het instellingen-scherm.
 http.Response _json(int status, Object body) => http.Response(
       jsonEncode(body),
       status,
@@ -102,10 +103,11 @@ void main() {
     expect(find.text('Testhuis'), findsOneWidget);
   });
 
-  testWidgets('Elke stub-tab toont zijn "binnenkort"-pagina', (tester) async {
-    // Producten én Recepten zijn geen stubs meer (eigen feature-pagina's):
-    // de mock levert voor die routes lege lijsten, voor de rest 404
-    // (best-effort masterlists → leeg).
+  testWidgets('De feature-tabs tonen hun pagina\'s (geen "binnenkort"-stubs)',
+      (tester) async {
+    // Planning (v0.1.33), Producten én Recepten zijn geen stubs meer
+    // (eigen feature-pagina's): de mock levert voor die routes lege
+    // lijsten/overzichten, voor de rest 404 (best-effort → leeg).
     final auth = _auth(MockClient((request) async {
       if (request.method == 'GET' &&
           request.url.path == '/recipes/products') {
@@ -151,19 +153,14 @@ void main() {
     await tester.pumpWidget(_app(HomePage(auth: auth)));
     await tester.pumpAndSettle();
 
-    // (tab-label, stub-titel, stub-subtitle) — de titel staat óók in de
-    // balk, dus zoeken binnen de [StubPage] zelf.
-    const tabs = [
-      ('Planning', 'Planning', 'Maaltijden per dag plannen op basis van je recepten en voorraad — binnenkort in de app.'),
-      ('Boodschappen', 'Boodschappen', 'Samengestelde boodschappenlijst op basis van je voorraad — binnenkort in de app.'),
-    ];
-    for (final (tab, title, subtitle) in tabs) {
-      await tapMenuItem(tester, tab);
-      expect(find.widgetWithText(StubPage, title), findsOneWidget,
-          reason: 'stub "$tab" toont niet zijn titel');
-      expect(find.text(subtitle), findsOneWidget,
-          reason: 'stub "$tab" toont niet zijn uitleg');
-    }
+    // Boodschappen (v0.1.34): geen stub meer maar een feature-pagina
+    // (gedrag gedekt in shopping_page_test.dart). De mock levert voor
+    // de planning-routes 404 → de pagina toont zijn fout-staat; het
+    // widget-type zelf bewijst dat het géén StubPage is.
+    await tapMenuItem(tester, 'Boodschappen');
+    expect(find.byType(ShoppingPage), findsOneWidget,
+        reason: 'Boodschappen-tab is geen feature-pagina meer');
+    expect(find.byType(StubPage), findsNothing);
 
     // Inventaris-tab (v0.1.29): feature-pagina — lege voorraad + FAB.
     await tapMenuItem(tester, 'Inventaris');
