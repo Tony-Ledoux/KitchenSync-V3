@@ -11,8 +11,15 @@
     <!-- Camera is optioneel: de app start ook zonder (avatar via galerij
          blijft werken). -->
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <!-- INTERNET hoort hier (main), niet alleen in debug/profile: zonder dit
+         heeft een release-APK geen netwerktoegang. usesCleartextTraffic:
+         de dev-backend draait via http://<LAN-IP>:8080 (localhost is een
+         uitzondering, een LAN-IP niet) — zonder dit blokkeert Android 9+
+         alle API-calls naar een ander toestel. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
-        android:label="frontend"
+        android:label="Kitchensync"
+        android:usesCleartextTraffic="true"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
