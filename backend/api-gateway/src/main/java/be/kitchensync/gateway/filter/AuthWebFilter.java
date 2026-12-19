@@ -141,11 +141,22 @@ public class AuthWebFilter implements WebFilter {
                     if (!outcome.ok()) {
                         return WebErrors.write(exchange, outcome.status(), outcome.code(), outcome.message());
                     }
+                    // De nieuwe access token is autoritatief: de auth-service
+                    // her-checkt het lidmaatschap en mint met de actuele rol.
+                    // Annoteren met de VERLOPEN token zou een (bijv.)
+                    // gedemote gebruikers één request met de oude rol doorgeven.
+                    AccessToken fresh;
+                    try {
+                        fresh = verifier.parse(outcome.accessToken());
+                    } catch (GatewayAuthException e) {
+                        return WebErrors.write(exchange, 500, "INTERNAL",
+                                "De sessie-verlenging is mislukt — probeer het opnieuw.");
+                    }
                     // Nieuwe tokens terug in response-headers (API.md §2.2 — de app
                     // vervangt beide). De response is hier nog niet verzonden.
                     exchange.getResponse().getHeaders().set("X-Access-Token", outcome.accessToken());
                     exchange.getResponse().getHeaders().set("X-Refresh-Token", outcome.refreshToken());
-                    return chain.filter(exchange.mutate().request(stripAndAnnotate(request, access)).build());
+                    return chain.filter(exchange.mutate().request(stripAndAnnotate(request, fresh)).build());
                 })
                 .onErrorResume(GatewayAuthException.class, e ->
                         WebErrors.write(exchange, e.getStatus(), e.getCode(), e.getMessage()));
@@ -160,6 +171,14 @@ public class AuthWebFilter implements WebFilter {
         return request.mutate().headers(headers -> {
             headers.remove(HttpHeaders.AUTHORIZATION);
             headers.remove("X-Refresh-Token");
+            // Huishouden-headers ALTIJD eerst weghalen: een client-meegegeven
+            // X-Household-Id/-Role mag nooit doorvliegen — de token-claims
+            // (of hun afwezigheid) zijn de enige bron van waarheid. Zonder
+            // deze remove kon een setup-sessie een vervalst huishouden door
+            // de gateway smokkelen (AGENTS.md: tenant-context alleen uit
+            // gateway-headers).
+            headers.remove("X-Household-Id");
+            headers.remove("X-Household-Role");
             headers.set("X-User-Id", access.userId());
             // Setup-sessie (API.md §2.1): géén huishouden-claims → géén huishouden-headers.
             if (access.householdId() != null) {

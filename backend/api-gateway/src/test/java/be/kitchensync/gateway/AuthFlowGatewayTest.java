@@ -89,6 +89,13 @@ class AuthFlowGatewayTest {
                     "accessToken", TestKeys.validToken(USER_ID, HOUSEHOLD_ID, "OWNER"),
                     "refreshToken", "rotated-refresh");
             send(exchange, 200, out);
+        } else if (body.contains("demoted-refresh")) {
+            // Auth-service mint met de actuele rol (OWNER → MEMBER): de gateway
+            // moet de request met de NIEUWE claims annoteren, niet met de oude.
+            Map<String, Object> out = Map.of(
+                    "accessToken", TestKeys.validToken(USER_ID, HOUSEHOLD_ID, "MEMBER"),
+                    "refreshToken", "rotated-refresh");
+            send(exchange, 200, out);
         } else if (body.contains("reused-refresh")) {
             Map<String, Object> out = Map.of(
                     "code", "SESSION_COMPROMISED",
@@ -166,6 +173,57 @@ class AuthFlowGatewayTest {
         // Token-strippen geldt ook hier.
         assertThat(headers.containsKey("authorization")).isFalse();
         assertThat(headers.containsKey("x-refresh-token")).isFalse();
+    }
+
+    // ── Vervalste tenant-headers (regressie: stripAndAnnotate) ────────
+
+    @Test
+    void setupTokenWithForgedHouseholdHeadersIsStripped() throws Exception {
+        // Setup-sessie (geen huishouden-claims) + client-meegegeven
+        // X-Household-Id/-Role: die vervalste headers mogen NIET doorvliegen
+        // — alleen de token-claims zijn de bron van waarheid.
+        JsonNode echoed = get("/auth/households",
+                Map.of("Authorization", "Bearer " + TestKeys.setupToken(USER_ID),
+                        "X-Refresh-Token", "client-refresh-secret",
+                        "X-Household-Id", "99999999-9999-4999-8999-999999999999",
+                        "X-Household-Role", "OWNER"));
+
+        Map<String, JsonNode> headers = lowerCasedHeaders(echoed.path("headers"));
+        assertThat(headers.get("x-user-id").toString()).contains(USER_ID);
+        assertThat(headers.containsKey("x-household-id")).isFalse();
+        assertThat(headers.containsKey("x-household-role")).isFalse();
+    }
+
+    @Test
+    void validTokenWithForgedHouseholdHeadersUsesTokenClaims() throws Exception {
+        // Geldige token met eigen huishouden + vervalste headers: de
+        // downstream moet de TOKEN-claims zien, niet de client-waarden.
+        JsonNode echoed = get("/recipes/whatever",
+                Map.of("Authorization", "Bearer " + TestKeys.validToken(USER_ID, HOUSEHOLD_ID, "MEMBER"),
+                        "X-Household-Id", "99999999-9999-4999-8999-999999999999",
+                        "X-Household-Role", "OWNER"));
+
+        Map<String, JsonNode> headers = lowerCasedHeaders(echoed.path("headers"));
+        assertThat(headers.get("x-household-id").toString()).contains(HOUSEHOLD_ID);
+        assertThat(headers.get("x-household-role").toString()).contains("MEMBER");
+    }
+
+    @Test
+    void refreshAnnotatesWithNewTokenClaims() throws Exception {
+        // Verlopen OWNER-token; de refresh-stub antwoordt met een MEMBER-token
+        // (actuele rol). De doorgevoerde request moet MEMBER zien, niet OWNER.
+        String responseBody = client.get().uri("/recipes/whatever")
+                .header("Authorization", "Bearer " + TestKeys.expiredToken(USER_ID, HOUSEHOLD_ID, "OWNER"))
+                .header("X-Refresh-Token", "demoted-refresh")
+                .exchange()
+                .expectStatus().isOk()
+                .expectHeader().valueEquals("X-Refresh-Token", "rotated-refresh")
+                .expectBody(String.class)
+                .returnResult().getResponseBody();
+        Map<String, JsonNode> headers =
+                lowerCasedHeaders(MAPPER.readTree(responseBody).path("headers"));
+        assertThat(headers.get("x-household-id").toString()).contains(HOUSEHOLD_ID);
+        assertThat(headers.get("x-household-role").toString()).contains("MEMBER");
     }
 
     // ── Foutpad zonder/geldige token ─────────────────────────────────
