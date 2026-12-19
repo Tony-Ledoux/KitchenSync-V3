@@ -20,8 +20,6 @@ env:
     file-service
     ai-service
     api-gateway
-  # JSON-lijst: rechtstreeks bruikbaar in `fromJSON(...)` voor de matrix.
-  DOCKER_MODULES: '["auth-service","recipe-service","planning-service","stock-service","file-service","ai-service","api-gateway","mail-service"]'
 
 jobs:
   # ── Stroom: welke services hebben wijzigingen? ─────────────────────────
@@ -118,10 +116,16 @@ jobs:
   docker-images:
     name: Docker image (${{ matrix.module }}, amd64+arm64)
     runs-on: ubuntu-latest
-    needs: build-and-test
+    # `detect-changes` levert de gewijzigde lijst; `build-and-test` moet
+    # geslaagd zijn ÓF overgeslagen zijn (lege test-matrix, bv. als alleen
+    # mail-service veranderde) — anders werd deze job ook overgeslagen.
+    needs: [detect-changes, build-and-test]
     # Alleen push-events: PR's mogen de GHCR-tags (vooral `latest`) niet
     # overschrijven. Handmatig: "Actions → CI → Run workflow".
-    if: github.event_name == 'push'
+    if: >-
+      github.event_name == 'push' &&
+      (needs.build-and-test.result == 'success' ||
+       needs.build-and-test.result == 'skipped')
     permissions:
       contents: read
       packages: write
@@ -129,7 +133,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        module: ${{ fromJSON(env.DOCKER_MODULES) }}
+        # Statische lijst (alle 8 services): `env` is géén geldige context
+        # in `strategy.matrix`, dus geen `fromJSON(env...)` hier.
+        include:
+          - module: auth-service
+          - module: recipe-service
+          - module: planning-service
+          - module: stock-service
+          - module: file-service
+          - module: ai-service
+          - module: api-gateway
+          - module: mail-service
     steps:
       - uses: actions/checkout@v4
 
@@ -142,6 +156,17 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Bepaal image-base (lowercase — GHCR-eis)
+        id: image
+        env:
+          OWNER: ${{ github.repository_owner }}
+          REPO: ${{ github.repository }}
+          MODULE: ${{ matrix.module }}
+        run: |
+          # GHA-expressies kennen geen `| lowercase`-filter; lowercasing
+          # gebeurt dus hier in bash (`tr`), één bron voor alle tags.
+          echo "base=ghcr.io/$(echo "$OWNER" | tr 'A-Z' 'a-z')/$(echo "$REPO" | tr 'A-Z' 'a-z')/$MODULE" >> "$GITHUB_OUTPUT"
 
       - name: Bevat deze service wijzigingen?
         id: changed
@@ -160,7 +185,7 @@ jobs:
       - name: Is deze service al ooit gebouwd (image in GHCR)?
         id: existing
         env:
-          BASE: ghcr.io/${{ github.repository_owner | lowercase }}/${{ github.repository | lowercase }}/${{ matrix.module }}
+          BASE: ${{ steps.image.outputs.base }}
         run: |
           # `docker manifest inspect` raadt de GHCR-API (auth via de login
           # hierboven). `latest` ontbreekt alleen als de service nog nooit
@@ -188,8 +213,8 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |
-            ghcr.io/${{ github.repository_owner | lowercase }}/${{ github.repository | lowercase }}/${{ matrix.module }}:latest
-            ghcr.io/${{ github.repository_owner | lowercase }}/${{ github.repository | lowercase }}/${{ matrix.module }}:sha-${{ github.sha }}
+            ${{ steps.image.outputs.base }}:latest
+            ${{ steps.image.outputs.base }}:sha-${{ github.sha }}
 
   compose-config:
     name: Compose file validation
