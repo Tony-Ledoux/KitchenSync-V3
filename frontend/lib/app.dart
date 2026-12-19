@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'package:frontend/core/data/app_theme.dart';
+import 'package:frontend/core/data/onboarding_prefs.dart';
 import 'package:frontend/features/auth/data/email_change_link.dart';
 import 'package:frontend/features/auth/data/invite_link.dart';
 import 'package:frontend/features/auth/data/reset_link.dart';
@@ -11,6 +12,7 @@ import 'package:frontend/features/auth/pages/login_page.dart';
 import 'package:frontend/features/auth/pages/reset_password_page.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
 import 'package:frontend/features/home/pages/home_page.dart';
+import 'package:frontend/features/onboarding/pages/onboarding_page.dart';
 import 'package:frontend/features/settings/pages/settings_page.dart';
 
 /// Flow (API.md §2.1 v0.1.17):
@@ -19,6 +21,10 @@ import 'package:frontend/features/settings/pages/settings_page.dart';
 ///   - 2+ huishoudens, nog geen actief → eenmalige keuze op het dashboard
 ///     (daarna verdwijnt de lijst — wisselen zit in de instellingen);
 ///   - actief huishouden → welkomstscherm met de huishoudenskaart.
+/// **Onboarding (v0.1.36):** vóór al die routing toont een ingelogde user
+/// eerst [OnboardingPage] zolang de geredde setup-flow voor diens
+/// e-mailadres niet voltooid is (`OnboardingPrefs`) — daarna pas
+/// dashboard/instellingen.
 /// De **balk onderaan** het dashboard gaat naar [SettingsPage] (ook vóór
 /// aanmelden bereikbaar via ⚙️ op het loginscherm, voor o.a. de server-URL).
 /// [SettingsPage] --uitloggen--> [LoginPage].
@@ -200,18 +206,33 @@ class _RootPageState extends State<_RootPage> {
           if (!session.isLoggedIn) {
             return LoginPage(auth: auth);
           }
-          // 0 huishoudens (nieuw account of uit het laatste huishouden
-          // gestapt/verwijderd) → **direct het instellingen-scherm**: daar
-          // zitten "Nieuw huishouden aanmaken" en "Ik heb een uitnodiging".
-          // Zodra er weer een huishouden is (aangemaakt of uitnodiging
-          // geaccepteerd) schakelt de root terug naar het dashboard.
-          if ((session.result?.households ?? const []).isEmpty) {
-            return SettingsPage(auth: auth);
-          }
-          // Ingelogd (v0.1.17, vervangt het oude setup-scherm): dashboard
-          // met de huishoudestaat (actief / kiezen) en de instellingen via
-          // de balk onderaan.
-          return HomePage(auth: auth);
+          // Onboarding (v0.1.36): zolang de geredde setup-flow voor dit
+          // e-mailadres niet voltooid is (per-gebruiker bewaard in
+          // [OnboardingPrefs]), toont die flow i.p.v. het dashboard of de
+          // instellingen. [OnboardingPrefs.changed] herbouwt zodra de flow
+          // afsluit, zodat de gebruiker daarna direct op het juiste scherm
+          // terechtkomt (terugkerende users en nieuwe accounts op hetzelfde
+          // apparaat werken via de per-gebruiker voltooi-lijst).
+          return ListenableBuilder(
+            listenable: OnboardingPrefs.changed,
+            builder: (context, _) {
+              if (!OnboardingPrefs.isComplete(session.result?.user.email)) {
+                return OnboardingPage(auth: auth);
+              }
+              // 0 huishoudens (nieuw account of uit het laatste huishouden
+              // gestapt/verwijderd) → **direct het instellingen-scherm**: daar
+              // zitten "Nieuw huishouden aanmaken" en "Ik heb een uitnodiging".
+              // Zodra er weer een huishouden is (aangemaakt of uitnodiging
+              // geaccepteerd) schakelt de root terug naar het dashboard.
+              if ((session.result?.households ?? const []).isEmpty) {
+                return SettingsPage(auth: auth);
+              }
+              // Ingelogd (v0.1.17, vervangt het oude setup-scherm): dashboard
+              // met de huishoudensstand (actief / kiezen) en de instellingen via
+              // de balk onderaan.
+              return HomePage(auth: auth);
+            },
+          );
         },
       );
 }

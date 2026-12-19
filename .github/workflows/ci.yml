@@ -9,8 +9,10 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Per-service matrixen (één lijst per job; mail-service heeft géén
+# Maven-testmatrix — die bouwt alleen een image, zelfde als vóórheen).
 env:
-  MODULES: >-
+  TEST_MODULES: >-
     auth-service
     recipe-service
     planning-service
@@ -18,22 +20,77 @@ env:
     file-service
     ai-service
     api-gateway
+  # JSON-lijst: rechtstreeks bruikbaar in `fromJSON(...)` voor de matrix.
+  DOCKER_MODULES: '["auth-service","recipe-service","planning-service","stock-service","file-service","ai-service","api-gateway","mail-service"]'
 
 jobs:
+  # ── Stroom: welke services hebben wijzigingen? ─────────────────────────
+  # Elke latere job gebruikt dit: een service wordt enkel getest/gebouwd
+  # als er daadwerkelijk code in `backend/<service>/` veranderde (of het
+  # image nog niet bestaat — dat checkt de docker-job zelf).
+  detect-changes:
+    name: Detecteer gewijzigde services
+    runs-on: ubuntu-latest
+    outputs:
+      test_modules: ${{ steps.list.outputs.test_modules }}
+      all_modules: ${{ steps.list.outputs.all_modules }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Lijst de services met wijzigingen
+        id: list
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          TEST_MODULES: ${{ env.TEST_MODULES }}
+          MAIL: mail-service
+        run: |
+          set -euo pipefail
+          # Diff-bereik per eventtype:
+          #  - PR: merge-base(base) → head;
+          #  - push: vorige tip → nu (gehele push, niet alleen de laatste commit);
+          #  - nieuwe branch / ontbrekende voorloper: de hele boom = "nieuw"
+          #    (dat dekt óók "er is nog geen build" → alles bouwen).
+          if [ "$EVENT" = "pull_request" ]; then
+            CHANGED="$(git diff --name-only "origin/${GITHUB_BASE_REF}...origin/${GITHUB_HEAD_REF}")"
+          elif [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            CHANGED="$(git diff --name-only "$BEFORE" "$GITHUB_SHA")"
+          else
+            CHANGED="$(git ls-files)"
+          fi
+
+          in_diff() { printf '%s\n' "$CHANGED" | grep -q "^backend/$1/"; }
+
+          test_list="[]"
+          for m in $TEST_MODULES; do
+            if in_diff "$m"; then
+              test_list="$(jq --arg m "$m" '. + [$m]' <<<"$test_list")"
+            fi
+          done
+
+          all_list="$test_list"
+          if in_diff "$MAIL"; then
+            all_list="$(jq --arg m "$MAIL" '. + [$m]' <<<"$all_list")"
+          fi
+
+          echo "test_modules=$test_list" >> "$GITHUB_OUTPUT"
+          echo "all_modules=$all_list" >> "$GITHUB_OUTPUT"
+          echo "Test  → ${test_list}"
+          echo "Docker → ${all_list}"
+
+  # ── Build + tests: alleen de gewijzigde services ───────────────────────
+  # Leeg matrix-lijst → job wordt overgeslagen (geen enkele service
+  # gewijzigd), dus geen nutteloze Maven-runs.
   build-and-test:
     name: Build + tests (${{ matrix.module }})
     runs-on: ubuntu-latest
+    needs: detect-changes
     strategy:
       fail-fast: false
       matrix:
-        module:
-          - auth-service
-          - recipe-service
-          - planning-service
-          - stock-service
-          - file-service
-          - ai-service
-          - api-gateway
+        module: ${{ fromJSON(needs.detect-changes.outputs.test_modules) }}
     defaults:
       run:
         working-directory: backend/${{ matrix.module }}
@@ -49,37 +106,97 @@ jobs:
       - name: Compile + unit + integration tests (Testcontainers)
         run: mvn -B verify
 
+  # ── Docker-images: per service bouwen óf overslaan ─────────────────────
+  # Per module bouwen als:
+  #  - de service wijzigingen bevat (dit commit-venster), óf
+  #  - de service nog **nooit** is gebouwd (géén `latest` in GHCR) —
+  #    dekt "er is nog geen build" (eerste push / gewiste image).
+  # Anders over: een ongewijzigde service heeft nog het `latest`-image
+  # van de vorige build — herbouwen levert een identiek image op en
+  # kost 2× arch-tijd voor niets. (Een handmatige her-run van dezelfde
+  # SHA wordt óók overgeslagen: `latest` staat dan al in GHCR.)
   docker-images:
-    name: Docker image build (${{ matrix.module }})
+    name: Docker image (${{ matrix.module }}, amd64+arm64)
     runs-on: ubuntu-latest
     needs: build-and-test
+    # Alleen push-events: PR's mogen de GHCR-tags (vooral `latest`) niet
+    # overschrijven. Handmatig: "Actions → CI → Run workflow".
+    if: github.event_name == 'push'
+    permissions:
+      contents: read
+      packages: write
+    timeout-minutes: 90   # arm64 bouwt via QEMU-emulatie (Maven in de container)
     strategy:
       fail-fast: false
       matrix:
-        module:
-          - auth-service
-          - recipe-service
-          - planning-service
-          - stock-service
-          - file-service
-          - ai-service
-          - api-gateway
+        module: ${{ fromJSON(env.DOCKER_MODULES) }}
     steps:
       - uses: actions/checkout@v4
 
-      - uses: docker/setup-buildx-action@v3
+      - name: Set up Docker Buildx (met QEMU voor linux/arm64)
+        uses: docker/setup-buildx-action@v3
 
-      - name: Build image (context + Dockerfile in de servicedir)
+      - name: Log in op GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Bevat deze service wijzigingen?
+        id: changed
+        env:
+          MODULE: ${{ matrix.module }}
+          CHANGED: ${{ needs.detect-changes.outputs.all_modules }}
+        run: |
+          if echo "$CHANGED" | tr '[]",' '   ' | grep -qw "$MODULE"; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "::$MODULE:: wijzigingen aangetroffen → bouwen."
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "::$MODULE:: ongewijzigd."
+          fi
+
+      - name: Is deze service al ooit gebouwd (image in GHCR)?
+        id: existing
+        env:
+          BASE: ghcr.io/${{ github.repository_owner | lowercase }}/${{ github.repository | lowercase }}/${{ matrix.module }}
+        run: |
+          # `docker manifest inspect` raadt de GHCR-API (auth via de login
+          # hierboven). `latest` ontbreekt alleen als de service nog nooit
+          # gepusht is (= "er is nog geen build").
+          if docker manifest inspect "$BASE:latest" >/dev/null 2>&1; then
+            echo "has_latest=true" >> "$GITHUB_OUTPUT"
+            echo "::${BASE}:latest staat al in GHCR."
+          else
+            echo "has_latest=false" >> "$GITHUB_OUTPUT"
+            echo "::${BASE}:latest staat nog níét in GHCR (nooit gebouwd?)."
+          fi
+
+      - name: Overgeslagen (ongewijzigd + er bestaat al een build)
+        if: steps.changed.outputs.changed != 'true' && steps.existing.outputs.has_latest == 'true'
+        run: |
+          echo "::notice::${{ matrix.module }}: ongewijzigd en er bestaat al een build (latest) → overgeslagen."
+
+      - name: Build + push multi-arch (linux/amd64 + linux/arm64)
+        if: |
+          steps.changed.outputs.changed == 'true'
+          || steps.existing.outputs.has_latest != 'true'
         uses: docker/build-push-action@v6
         with:
           context: backend/${{ matrix.module }}
-          tags: kitchensync/${{ matrix.module }}:ci-${{ github.sha }}
-          load: true
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner | lowercase }}/${{ github.repository | lowercase }}/${{ matrix.module }}:latest
+            ghcr.io/${{ github.repository_owner | lowercase }}/${{ github.repository | lowercase }}/${{ matrix.module }}:sha-${{ github.sha }}
 
   compose-config:
     name: Compose file validation
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Validate docker-compose.yml
-        run: docker compose -f infra/docker-compose.yml config --quiet
+      - name: Validate docker-compose.yml (dev + prod)
+        run: |
+          docker compose -f infra/docker-compose.yml config --quiet
+          docker compose -f infra/docker-compose.prod.yml config --quiet

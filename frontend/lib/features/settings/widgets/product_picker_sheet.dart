@@ -1,14 +1,13 @@
-import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
-import 'package:frontend/core/data/api_exception.dart';
 import 'package:frontend/core/widgets/app_empty_state.dart';
-import 'package:frontend/core/widgets/app_error_retry.dart';
-import 'package:frontend/core/widgets/app_loading_view.dart';
+import 'package:frontend/core/widgets/app_list_state.dart';
 import 'package:frontend/core/widgets/app_picker_row.dart';
 import 'package:frontend/core/widgets/app_text_field.dart';
+import 'package:frontend/core/widgets/photo_tile.dart';
+import 'package:frontend/core/widgets/search_debounce.dart';
 import 'package:frontend/features/settings/models/product.dart';
 import 'package:frontend/features/settings/services/product_catalog_service.dart';
 
@@ -53,12 +52,11 @@ class ProductPickerSheet extends StatefulWidget {
 }
 
 class _ProductPickerSheetState extends State<ProductPickerSheet> {
-  static const Duration _searchDebounce = Duration(milliseconds: 350);
   static const double _loadMoreThreshold = 240;
 
   final TextEditingController _search = TextEditingController();
   final ScrollController _scroll = ScrollController();
-  Timer? _searchTimer;
+  late final DebouncedSearch _debounce;
 
   /// Werkselectie (product-ids, volgorde = volgorde van toevoegen) +
   /// de O(1)-set erachter (geïnit in [initState]: een veld-initilizer
@@ -97,6 +95,10 @@ class _ProductPickerSheetState extends State<ProductPickerSheet> {
     super.initState();
     _selectionKeys = _selection.toSet();
     _scroll.addListener(_onScroll);
+    _debounce = DebouncedSearch(const Duration(milliseconds: 350), () {
+      final query = _search.text.trim();
+      _loadFirst(search: query.isEmpty ? null : query, categoryId: _categoryId);
+    });
     _loadCategories();
     _loadFirst();
   }
@@ -113,7 +115,7 @@ class _ProductPickerSheetState extends State<ProductPickerSheet> {
 
   @override
   void dispose() {
-    _searchTimer?.cancel();
+    _debounce.dispose();
     _search.dispose();
     _scroll.dispose();
     super.dispose();
@@ -191,18 +193,12 @@ class _ProductPickerSheetState extends State<ProductPickerSheet> {
     }
   }
 
-  void _searchChanged(String _) {
-    _searchTimer?.cancel();
-    _searchTimer = Timer(_searchDebounce, () {
-      final query = _search.text.trim();
-      _loadFirst(search: query.isEmpty ? null : query, categoryId: _categoryId);
-    });
-  }
+  void _searchChanged(String _) => _debounce.schedule();
 
   void _toggleCategory(String categoryId) {
     final next = _categoryId == categoryId ? null : categoryId;
     _categoryId = next;
-    _searchTimer?.cancel();
+    _debounce.cancel();
     _loadFirst(
       search: _search.text.trim().isEmpty ? null : _search.text.trim(),
       categoryId: next,
@@ -353,89 +349,44 @@ class _ProductPickerSheetState extends State<ProductPickerSheet> {
   }
 
   Widget _buildList(ThemeData theme) {
-    if (_loadingFirst) {
-      return const AppLoadingView();
-    }
-    if (_error != null) {
-      return AppErrorRetry(
-        message: _errorMessage(_error!),
-        onRetry: () => _loadFirst(
-          search: _search.text.trim(),
-          categoryId: _categoryId,
-        ),
-      );
-    }
-    if (_products.isEmpty) {
-      final query = _search.text.trim();
-      return AppEmptyState(
+    final query = _search.text.trim();
+    return AppListState(
+      loading: _loadingFirst,
+      error: _error,
+      fallback: 'De productlijst kon niet geladen worden.',
+      onRetry: () => _loadFirst(
+        search: query,
+        categoryId: _categoryId,
+      ),
+      hasItems: _products.isNotEmpty,
+      empty: AppEmptyState(
         icon: Icons.search_off,
         title: query.isEmpty
             ? 'Geen (globale) producten gevonden.'
             : 'Geen producten gevonden op "$query".',
-      );
-    }
-
-    final rows = <Widget>[
-      for (final p in _products)
-        AppPickerRow(
-          title: p.name,
-          subtitle: _categoryName(p.category),
-          leading: _ProductPhoto(
-            ref: p.photoRef,
-            loader: widget.photoLoader,
-          ),
-          selected: _selectionKeys.contains(p.id),
-          onTap: () => _toggle(p),
-        ),
-      if (_canLoadMore || _loadingMore)
-        const Padding(
-          padding: EdgeInsets.symmetric(vertical: 12),
-          child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-        ),
-    ];
-
-    return ListView(
-      controller: _scroll,
-      children: rows,
-    );
-  }
-
-  String _errorMessage(Object e) {
-    if (e is ApiException) return e.message;
-    if (e is NetworkException) return e.message;
-    return 'De productlijst kon niet geladen worden.';
-  }
-}
-
-/// Foto-tile: laadt de bytes via [photoLoader] (`GET /files/{ref}`) en
-/// toont een fallback-icoon bij een afwezige foto of mislukte ophaling.
-class _ProductPhoto extends StatelessWidget {
-  const _ProductPhoto({required this.ref, required this.loader});
-
-  final String? ref;
-  final Future<Uint8List?> Function(String ref)? loader;
-
-  @override
-  Widget build(BuildContext context) {
-    final r = ref;
-    final l = loader;
-    if (r == null || r.isEmpty || l == null) {
-      return const Icon(Icons.image_not_supported_outlined, size: 18);
-    }
-    return FutureBuilder<Uint8List?>(
-      future: l(r),
-      builder: (context, snapshot) {
-        final bytes = snapshot.data;
-        if (bytes == null || bytes.isEmpty) {
-          return const Icon(Icons.image_not_supported_outlined, size: 18);
-        }
-        return Image.memory(
-          bytes,
-          width: 28,
-          height: 28,
-          fit: BoxFit.cover,
-        );
-      },
+      ),
+      content: ListView(
+        controller: _scroll,
+        children: [
+          for (final p in _products)
+            AppPickerRow(
+              title: p.name,
+              subtitle: _categoryName(p.category),
+              leading: PhotoTile(
+                ref: p.photoRef,
+                loader: widget.photoLoader,
+                size: 28,
+              ),
+              selected: _selectionKeys.contains(p.id),
+              onTap: () => _toggle(p),
+            ),
+          if (_canLoadMore || _loadingMore)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+            ),
+        ],
+      ),
     );
   }
 }

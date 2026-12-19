@@ -4,8 +4,7 @@ import 'package:frontend/core/data/api_exception.dart';
 import 'package:frontend/core/widgets/app_confirm_dialog.dart';
 import 'package:frontend/core/widgets/app_shell.dart';
 import 'package:frontend/core/widgets/app_empty_state.dart';
-import 'package:frontend/core/widgets/app_error_retry.dart';
-import 'package:frontend/core/widgets/app_loading_view.dart';
+import 'package:frontend/core/widgets/app_list_state.dart';
 import 'package:frontend/core/widgets/app_snackbar.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
 import 'package:frontend/features/auth/widgets/drawer_avatar.dart';
@@ -139,11 +138,6 @@ class _ChildProfilesPageState extends State<ChildProfilesPage> {
     }
   }
 
-  String _message(Object e) {
-    if (e is ApiException) return e.message;
-    if (e is NetworkException) return e.message;
-    return 'De kindprofielen konden niet geladen worden.';
-  }
 
   // ── Acties ───────────────────────────────────────────────────────────
 
@@ -226,33 +220,32 @@ class _ChildProfilesPageState extends State<ChildProfilesPage> {
       onSettings: () => Navigator.of(context).pop(),
       onLogout: () => SettingsNav.logout(context, widget.auth),
       drawerAvatar: drawerAvatarFor(widget.auth),
-      body: _loading
-          ? const AppLoadingView()
-          : _loadError != null
-              ? AppErrorRetry(
-                  message: _message(_loadError!),
-                  onRetry: _load,
-                )
-              : _children.isEmpty
-                  ? const AppEmptyState(
-                      icon: Icons.child_care_outlined,
-                      title: 'Nog geen kindprofielen.',
-                      subtitle:
-                          'Een kindprofiel is een profiel zonder account — '
-                          'voor aanwezigheid en allergenen.',
-                    )
-                  : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-                      itemCount: _children.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 12),
-                      itemBuilder: (context, index) => ChildProfileCard(
-                        child: _children[index],
-                        allergenNames: _allergenNames,
-                        avoidProductNames: _avoidNames,
-                        onEdit: () => _openEdit(_children[index]),
-                        onDelete: () => _confirmDelete(_children[index]),
-                      ),
-                    ),
+      body: AppListState(
+        loading: _loading,
+        error: _loadError,
+        fallback: 'De kindprofielen konden niet geladen worden.',
+        onRetry: _load,
+        hasItems: _children.isNotEmpty,
+        empty: const AppEmptyState(
+          icon: Icons.child_care_outlined,
+          title: 'Nog geen kindprofielen.',
+          subtitle:
+              'Een kindprofiel is een profiel zonder account — '
+              'voor aanwezigheid en allergenen.',
+        ),
+        content: ListView.separated(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+          itemCount: _children.length,
+          separatorBuilder: (_, _) => const SizedBox(height: 12),
+          itemBuilder: (context, index) => ChildProfileCard(
+            child: _children[index],
+            allergenNames: _allergenNames,
+            avoidProductNames: _avoidNames,
+            onEdit: () => _openEdit(_children[index]),
+            onDelete: () => _confirmDelete(_children[index]),
+          ),
+        ),
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _openCreate,
         icon: const Icon(Icons.child_care_outlined),

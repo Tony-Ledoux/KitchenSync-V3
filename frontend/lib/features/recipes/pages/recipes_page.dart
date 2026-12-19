@@ -1,14 +1,12 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
 import 'package:frontend/core/widgets/app_confirm_dialog.dart';
 import 'package:frontend/core/widgets/app_empty_state.dart';
-import 'package:frontend/core/widgets/app_error_retry.dart';
-import 'package:frontend/core/widgets/app_loading_view.dart';
+import 'package:frontend/core/widgets/app_list_state.dart';
 import 'package:frontend/core/widgets/app_snackbar.dart';
 import 'package:frontend/core/widgets/app_text_field.dart';
+import 'package:frontend/core/widgets/search_debounce.dart';
 import 'package:frontend/features/ai/services/ai_service.dart';
 import 'package:frontend/features/ai/widgets/ai_recipe_sheet.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
@@ -81,8 +79,7 @@ class _RecipesPageState extends State<RecipesPage> {
   /// Server-side naam-zoekveld; de invoer wordt gedebounced (350 ms)
   /// vóórdat de lijst wordt herladen.
   final TextEditingController _search = TextEditingController();
-
-  Timer? _searchTimer;
+  late final DebouncedSearch _debounce;
 
   /// Geselecteerde recept-categorie-slug in de dropdown (API.md §4);
   /// `null` = "Alle".
@@ -98,8 +95,6 @@ class _RecipesPageState extends State<RecipesPage> {
   /// "nog geen recepten").
   bool get _filtering =>
       _search.text.trim().isNotEmpty || _category != null || _personal;
-
-  static const Duration _searchDebounce = Duration(milliseconds: 350);
 
   // ── Gecombineerde lijst-state ────────────────────────────────────────
   /// Eén lijst: eigen recepten eerst, daarna de globale catalogus
@@ -120,6 +115,7 @@ class _RecipesPageState extends State<RecipesPage> {
   @override
   void initState() {
     super.initState();
+    _debounce = DebouncedSearch(const Duration(milliseconds: 350), _load);
     _load();
     _loadAllergenNames();
     _loadAiAvailability();
@@ -127,16 +123,9 @@ class _RecipesPageState extends State<RecipesPage> {
 
   @override
   void dispose() {
-    _searchTimer?.cancel();
+    _debounce.dispose();
     _search.dispose();
     super.dispose();
-  }
-
-  /// Gedebounced herladen van de lijst (zelfde patroon als
-  /// [ProductPickerSheet]).
-  void _searchChanged(String _) {
-    _searchTimer?.cancel();
-    _searchTimer = Timer(_searchDebounce, _load);
   }
 
   /// Dropdown-selectie (categorie-slug of "Alle") — `null` = "Alle"
@@ -272,12 +261,6 @@ class _RecipesPageState extends State<RecipesPage> {
     }
   }
 
-  String _message(Object e) {
-    if (e is ApiException) return e.message;
-    if (e is NetworkException) return e.message;
-    return 'De recepten konden niet geladen worden.';
-  }
-
   // ── Acties ───────────────────────────────────────────────────────────
 
   /// Form-sheet (nieuw recept of wijzigen); de sheet pop't `true` na
@@ -398,16 +381,13 @@ class _RecipesPageState extends State<RecipesPage> {
 
   @override
   Widget build(BuildContext context) {
-    final Widget content;
-    if (_loading) {
-      content = const AppLoadingView();
-    } else if (_loadError != null) {
-      content = AppErrorRetry(
-        message: _message(_loadError!),
-        onRetry: _load,
-      );
-    } else if (_items.isEmpty) {
-      content = _filtering
+    final Widget content = AppListState(
+      loading: _loading,
+      error: _loadError,
+      fallback: 'De recepten konden niet geladen worden.',
+      onRetry: _load,
+      hasItems: _items.isNotEmpty,
+      empty: _filtering
           ? const AppEmptyState(
               icon: Icons.search_off,
               title: 'Geen recepten gevonden.',
@@ -417,9 +397,8 @@ class _RecipesPageState extends State<RecipesPage> {
               icon: Icons.restaurant_menu,
               title: 'Nog geen recepten.',
               subtitle: 'Voeg je eerste eigen recept toe.',
-            );
-    } else {
-      content = ListView.separated(
+            ),
+      content: ListView.separated(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
         itemCount: _items.length,
         separatorBuilder: (_, _) => const SizedBox(height: 12),
@@ -438,8 +417,8 @@ class _RecipesPageState extends State<RecipesPage> {
             onDelete: isOwn ? () => _confirmDelete(recipe) : null,
           );
         },
-      );
-    }
+      ),
+    );
 
     return Column(
       children: [
@@ -452,7 +431,7 @@ class _RecipesPageState extends State<RecipesPage> {
             label: 'Zoeken',
             icon: Icons.search,
             hint: 'Bijv. kipstoofpot of shake',
-            onChanged: _searchChanged,
+            onChanged: (_) => _debounce.schedule(),
           ),
         ),
         // Filter-rij: het aparte "Persoonlijk"-filter (chip; globale

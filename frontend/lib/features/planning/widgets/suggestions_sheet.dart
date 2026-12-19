@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'package:frontend/core/data/api_exception.dart';
-import 'package:frontend/core/widgets/app_error_retry.dart';
-import 'package:frontend/core/widgets/app_loading_view.dart';
+import 'package:frontend/core/widgets/app_list_state.dart';
 import 'package:frontend/features/planning/models/planning.dart';
 import 'package:frontend/features/planning/services/planning_service.dart';
 
@@ -67,26 +65,18 @@ class _SuggestionsSheetState extends State<SuggestionsSheet> {
     }
   }
 
-  String _message(Object e) {
-    if (e is ApiException) return e.message;
-    if (e is NetworkException) return e.message;
-    return 'De receptenvoorstellen konden niet geladen worden.';
-  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    final Widget body;
-    if (_loading) {
-      body = const AppLoadingView();
-    } else if (_error != null) {
-      body = AppErrorRetry(
-        message: _message(_error!),
-        onRetry: _load,
-      );
-    } else if (_items.isEmpty) {
-      body = Center(
+    final Widget body = AppListState(
+      loading: _loading,
+      error: _error,
+      fallback: 'De receptenvoorstellen konden niet geladen worden.',
+      onRetry: _load,
+      hasItems: _items.isNotEmpty,
+      empty: Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(
@@ -109,9 +99,8 @@ class _SuggestionsSheetState extends State<SuggestionsSheet> {
             ],
           ),
         ),
-      );
-    } else {
-      body = ListView(
+      ),
+      content: ListView(
         children: [
           for (final item in _items)
             ListTile(
@@ -133,8 +122,8 @@ class _SuggestionsSheetState extends State<SuggestionsSheet> {
                   : null,
             ),
         ],
-      );
-    }
+      ),
+    );
 
     return DraggableScrollableSheet(
       initialChildSize: 0.55,

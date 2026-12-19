@@ -1,0 +1,307 @@
+# KitchenSync — productiestack (server, bv. Linode).
+#
+# Verschilt van docker-compose.yml (dev) in:
+#   - **trekt** de multi-arch images uit GHCR (geen lokaal bouwen — de
+#     GitHub-Action `CI → docker-images` bouwt linux/amd64 + linux/arm64);
+#   - publiceert alleen poort **8080** (gateway); RustFS-console en
+#     Mailpit-web krijgen géén host-poorten;
+#   - heeft **geheugengrenzen** (mem_limit) zodat de JVM's
+#     (MaxRAMPercentage=75 in de Dockerfile) op een kleine server
+#     schaalen en de OOM-killer niet willekeurig een container doodt.
+#
+# Gebruik (vanuit deze map of met -f):
+#   cp .env.example .env && vi .env        # secrets + BASE_URL
+#   docker compose -f docker-compose.prod.yml up -d
+#
+# Images: ghcr.io/<owner>/<repo>/<service> (eigen repo →
+# https://github.com/<owner>/<repo>/packages). De tags zijn via
+# IMAGE_TAG overschrijfbaar (default `latest`; voor een specifieke
+# build: IMAGE_TAG=sha-<commit>).
+
+name: kitchensync
+
+services:
+  api-gateway:
+    image: ${GHCR_REGISTRY:-ghcr.io/tony-ledoux/kitchensync-v3}/api-gateway:${IMAGE_TAG:-latest}
+    ports:
+      - "8080:8080"
+    mem_limit: 192m
+    networks:
+      - kitchensync
+      - kitchensync-edge
+    environment:
+      AUTH_URI: http://auth-service:8081
+      RECIPE_URI: http://recipe-service:8082
+      PLANNING_URI: http://planning-service:8083
+      STOCK_URI: http://stock-service:8084
+      FILE_URI: http://file-service:8085
+      AI_URI: http://ai-service:8086
+      AUTH_REFRESH_URL: http://auth-service:8081/auth/refresh
+      JWT_PUBLIC_KEY_FILE: /keys/public.pem
+      RATE_LIMIT_RPM: ${RATE_LIMIT_RPM:-120}
+      # De app is een Flutter-app (native HTTP) — CORS is er voor
+      # browsers; zet eventueel je eigen origine hier.
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000}
+    volumes:
+      - ./keys:/keys:ro
+    restart: unless-stopped
+    depends_on:
+      - auth-service
+      - recipe-service
+      - planning-service
+      - stock-service
+      - file-service
+      - ai-service
+
+  auth-service:
+    image: ${GHCR_REGISTRY:-ghcr.io/tony-ledoux/kitchensync-v3}/auth-service:${IMAGE_TAG:-latest}
+    mem_limit: 192m
+    networks:
+      - kitchensync
+    environment:
+      DB_URL: jdbc:postgresql://postgres-auth:5432/authdb
+      DB_USER: ${DB_USER:-kitchensync}
+      DB_PASSWORD: ${DB_PASSWORD:-kitchensync}
+      JWT_PRIVATE_KEY_FILE: /keys/private.pem
+      MAIL_BASE_URL: http://mail-service:8087
+      BASE_URL: ${BASE_URL:-http://localhost:3000}
+      CASCADE_BASE_URLS: http://stock-service:8084 http://ai-service:8086
+    volumes:
+      - ./keys:/keys:ro
+    restart: unless-stopped
+    depends_on:
+      postgres-auth:
+        condition: service_healthy
+      mail-service:
+        condition: service_started
+
+  recipe-service:
+    image: ${GHCR_REGISTRY:-ghcr.io/tony-ledoux/kitchensync-v3}/recipe-service:${IMAGE_TAG:-latest}
+    mem_limit: 160m
+    networks:
+      - kitchensync
+    environment:
+      MONGO_URI: mongodb://kitchensync:${MONGO_PASSWORD:-kitchensync}@mongodb:27017/recipes?authSource=admin
+    restart: unless-stopped
+    depends_on:
+      mongodb:
+        condition: service_healthy
+
+  planning-service:
+    image: ${GHCR_REGISTRY:-ghcr.io/tony-ledoux/kitchensync-v3}/planning-service:${IMAGE_TAG:-latest}
+    mem_limit: 160m
+    networks:
+      - kitchensync
+    environment:
+      DB_URL: jdbc:postgresql://postgres-planning:5432/planningdb
+      DB_USER: ${DB_USER:-kitchensync}
+      DB_PASSWORD: ${DB_PASSWORD:-kitchensync}
+      AUTH_BASE_URL: http://auth-service:8081
+      STOCK_BASE_URL: http://stock-service:8084
+      RECIPE_BASE_URL: http://recipe-service:8082
+    restart: unless-stopped
+    depends_on:
+      postgres-planning:
+        condition: service_healthy
+
+  stock-service:
+    image: ${GHCR_REGISTRY:-ghcr.io/tony-ledoux/kitchensync-v3}/stock-service:${IMAGE_TAG:-latest}
+    mem_limit: 160m
+    networks:
+      - kitchensync
+    environment:
+      DB_URL: jdbc:postgresql://postgres-stock:5432/stockdb
+      DB_USER: ${DB_USER:-kitchensync}
+      DB_PASSWORD: ${DB_PASSWORD:-kitchensync}
+    restart: unless-stopped
+    depends_on:
+      postgres-stock:
+        condition: service_healthy
+
+  file-service:
+    image: ${GHCR_REGISTRY:-ghcr.io/tony-ledoux/kitchensync-v3}/file-service:${IMAGE_TAG:-latest}
+    mem_limit: 160m
+    networks:
+      - kitchensync
+    environment:
+      S3_ENDPOINT: http://rustfs:9000
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-kitchensync}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-kitchensync}
+      S3_BUCKET: ${S3_BUCKET:-kitchensync-media}
+    restart: unless-stopped
+    depends_on:
+      rustfs:
+        condition: service_started
+
+  ai-service:
+    image: ${GHCR_REGISTRY:-ghcr.io/tony-ledoux/kitchensync-v3}/ai-service:${IMAGE_TAG:-latest}
+    mem_limit: 160m
+    networks:
+      - kitchensync
+    environment:
+      DB_URL: jdbc:postgresql://postgres-ai:5432/aidb
+      DB_USER: ${DB_USER:-kitchensync}
+      DB_PASSWORD: ${DB_PASSWORD:-kitchensync}
+      # 64 hex chars — production: écht willekeurige key in .env
+      # (openssl rand -hex 32).
+      AI_ENCRYPTION_KEY: ${AI_ENCRYPTION_KEY:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
+      RECIPE_BASE_URL: http://recipe-service:8082
+      PLANNING_BASE_URL: http://planning-service:8083
+      STOCK_BASE_URL: http://stock-service:8084
+      AUTH_BASE_URL: http://auth-service:8081
+    restart: unless-stopped
+    depends_on:
+      postgres-ai:
+        condition: service_healthy
+
+  # SMTP-relay: in deze stack is Mailpit de inbox (dev/demo-conventie).
+  # Mail uit de app landt in de Mailpit-webinterface — in de dev-stack
+  # op poort 8025. Hier geéén host-poort: vervang eventueel door een
+  # echte SMTP-provider (MAIL_HOST/MAIL_PORT wijzigen in je eigen
+  # mail-container of deze service vervangen).
+  mail-service:
+    image: ${GHCR_REGISTRY:-ghcr.io/tony-ledoux/kitchensync-v3}/mail:${IMAGE_TAG:-latest}
+    mem_limit: 96m
+    networks:
+      - kitchensync
+    environment:
+      MAIL_HOST: mailpit
+      MAIL_PORT: 1025
+    restart: unless-stopped
+    depends_on:
+      mailpit:
+        condition: service_started
+
+  # ---------- infrastructure ----------
+
+  postgres-auth:
+    image: postgres:16
+    mem_limit: 96m
+    networks:
+      - kitchensync
+    environment:
+      POSTGRES_DB: authdb
+      POSTGRES_USER: ${DB_USER:-kitchensync}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-kitchensync}
+    volumes:
+      - pg-auth-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kitchensync -d authdb"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+  postgres-planning:
+    image: postgres:16
+    mem_limit: 96m
+    networks:
+      - kitchensync
+    environment:
+      POSTGRES_DB: planningdb
+      POSTGRES_USER: ${DB_USER:-kitchensync}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-kitchensync}
+    volumes:
+      - pg-planning-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kitchensync -d planningdb"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+  postgres-stock:
+    image: postgres:16
+    mem_limit: 96m
+    networks:
+      - kitchensync
+    environment:
+      POSTGRES_DB: stockdb
+      POSTGRES_USER: ${DB_USER:-kitchensync}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-kitchensync}
+    volumes:
+      - pg-stock-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kitchensync -d stockdb"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+  postgres-ai:
+    image: postgres:16
+    mem_limit: 96m
+    networks:
+      - kitchensync
+    environment:
+      POSTGRES_DB: aidb
+      POSTGRES_USER: ${DB_USER:-kitchensync}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-kitchensync}
+    volumes:
+      - pg-ai-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kitchensync -d aidb"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+  mongodb:
+    image: mongo:8
+    mem_limit: 128m
+    networks:
+      - kitchensync
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: kitchensync
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:-kitchensync}
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+  # Objectopslag (RustFS, S3-compatibel): alleen intern bereikbaar.
+  rustfs:
+    image: rustfs/rustfs:1.0.7
+    mem_limit: 96m
+    networks:
+      - kitchensync
+    environment:
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY:-kitchensync}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_KEY:-kitchensync}
+    volumes:
+      - rustfs-data:/data
+    command: ["/data"]
+    restart: unless-stopped
+
+  # Inbox voor de mail-service (SMTP-poort 1025 is alleen intern nodig;
+  # de webinbox is niet gepubliceerd — zie het mail-service-commentaar).
+  mailpit:
+    image: axllent/mailpit:latest
+    mem_limit: 64m
+    networks:
+      - kitchensync
+    environment:
+      MP_SMTP_ENABLED: "true"
+      MP_UI_ENABLED: "false"
+    volumes:
+      - mailpit-data:/data
+    restart: unless-stopped
+
+volumes:
+  pg-auth-data:
+  pg-planning-data:
+  pg-stock-data:
+  pg-ai-data:
+  mongo-data:
+  rustfs-data:
+  mailpit-data:
+
+networks:
+  kitchensync:
+    name: kitchensync-internal
+  kitchensync-edge:
+    name: kitchensync-edge

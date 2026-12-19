@@ -1,6 +1,6 @@
 # KitchenSync API-contract
 
-Versie: **0.1.34** · Datum: 2026-12-18
+Versie: **0.1.35** · Datum: 2026-12-19
 Dit document is het **enkele bron van waarheid** voor de API. Frontend (Flutter) en backend
 bouwen beide hierop; wijzigingen alleen via dit bestand + changelog onderaan.
 
@@ -364,19 +364,24 @@ ShoppingListItem {         // boodschappenlijst (v0.1.34)
 > voorraad, in 1 tap op de lijst). De overige §5-endpoints — kookstatussen
 > (`start-cooking`/`complete`), meal-ratings, **roosters** en `leftovers` —
 > blijven **gecontracteerd maar niet-geïmplementeerd** en komen in latere
-> releases; tot die tijd leverden ze vóór v0.1.33 `404`.
+> releases; tot die tijd leverden ze vóór v0.1.33 `404`. **Vanaf v0.1.38 is
+> het verleden alleen-lezen:** maaltijden op een dag vóór vandaag kunnen
+> niet meer gepland, gewijzigd of verwijderd worden (`400
+> VALIDATION_ERROR`); lezen (weekoverzicht, missing-items) en aanwezigheid
+> bijsturen blijven wél mogelijk, en het recept beoordeelen gaat via
+> recipe-service (§4) en is dus onbeperkt in de tijd.
 
 | Methode | Path | Omschrijving |
 |---|---|---|
 | GET | `/planning/week?from=YYYY-MM-DD` | (lid) Weekoverzicht (7 dagen vanaf `from`, default = eerstvolgende maandag): `{from, days: [{date, main?, dessert?, birthday: [profileId], birthdayAbsent: bool, present: [profileId], absent: [profileId]}]}` — `main`/`dessert` = de geplande `Meal` (`recipeId`, `recipeSnapshotName`, `type`) of `null`; `birthday` = de profielen met verjaardag op die dag; `birthdayAbsent` = `true` als **minstens één** van die jarigen die dag afwezig staat; `present`/`absent` afgeleid van `DayPresence` (present = alle profielen minus afwezig). |
-| POST | `/planning/meals` | (lid) `{date, recipeId, type: MAIN\|DESSERT}` → maaltijd plannen. Het recept moet van **dit** huishouden óf globaal zijn (anders `404 RESOURCE_NOT_FOUND`). Al een maaltijd met hetzelfde `type` op die dag → `409 CONFLICT`. Retour = de aangemaakte `Meal`. |
-| PATCH | `/planning/meals/{id}` | (lid) `{date?, recipeId?}` — dag verplaatsen en/of recept wijzigen (alleen meegegeven velden; recept-`404`/dubbel-`409` zoals bij `POST`). Retour = de bijgewerkte `Meal`. |
-| DELETE | `/planning/meals/{id}` | (lid) Verwijderen → `204`. |
+| POST | `/planning/meals` | (lid) `{date, recipeId, type: MAIN\|DESSERT}` → maaltijd plannen. Het recept moet van **dit** huishouden óf globaal zijn (anders `404 RESOURCE_NOT_FOUND`). Al een maaltijd met hetzelfde `type` op die dag → `409 CONFLICT`. **`date` vóór vandaag → `400 VALIDATION_ERROR`** (verleden is alleen-lezen, v0.1.38). Retour = de aangemaakte `Meal`. |
+| PATCH | `/planning/meals/{id}` | (lid) `{date?, recipeId?}` — dag verplaatsen en/of recept wijzigen (alleen meegegeven velden; recept-`404`/dubbel-`409` zoals bij `POST`). **Maaltijd op een verleden-dag óf `date` vóór vandaag → `400 VALIDATION_ERROR`** (v0.1.38). Retour = de bijgewerkte `Meal`. |
+| DELETE | `/planning/meals/{id}` | (lid) Verwijderen → `204`. **Maaltijd op een verleden-dag → `400 VALIDATION_ERROR`** (v0.1.38). |
 | GET | `/planning/suggestions?date=YYYY-MM-DD&type=MAIN\|DESSERT` | (lid) De **picker**: de veiligheidsgefilterde recepten voor die dag, gerangschikt (zie "Weekmenu" voor de filter + scoring): `[{recipeId, name, score?, warnings[]}]`. `type` verplicht: `DESSERT` = alleen recept-categorie `desserts-gebak`; `MAIN` = alles **behalve** `desserts-gebak`. `score` = gewogen gemiddelde van de ratings van de **aanwezige** profielen die dag (verjaardag ×2); `score: null` = geen enkele aanwezige heeft gerateerd (neutraal). `warnings` bij een onbekend ingrediënt (niet controleerbaar, zie "Weekmenu"). |
 | GET | `/planning/presence?from=YYYY-MM-DD&to=YYYY-MM-DD` | (lid) Per dag in het venster: `{date, absent: [profileId]}` (alleen expliciet afwezig; leeg = iedereen aanwezig). |
 | PATCH | `/planning/presence/{date}` | (lid) `{absentProfileIds: [profileId]}` — **volledige vervanging** voor die dag (`[]` = iedereen aanwezig). Ieder id moet lid **óf** kind zijn (auth-service), anders `404 RESOURCE_NOT_FOUND`. Retour = `{date, absent: [...]}`. |
 | POST | `/planning/week-menu` | (lid) **Weekmenu genereren** (deterministisch, AI-vrij, werkt zonder LLM-instelling): `{from?}` (default eerstvolgende maandag). Zie de uitleg "Weekmenu" hieronder. Retour = `WeekMenuProposal` (één `main` + eventueel één `dessert` per dag, **niet opgeslagen**). |
-| POST | `/planning/week-menu/apply` | (lid) Het voorstel opslaan: `{from, days: [{date, recipeId, type}]}`. Het 7-daags venster `[from … from+6]` wordt **atoom** vervangen door de meegegeven maaltijden (bestaande maaltijden in dat venster worden eerst verwijderd). Elke `recipeId` moet van dit huishouden óf globaal zijn — één `404` = **niets** gewijzigd. Retour = `{from, meals: [Meal]}`. |
+| POST | `/planning/week-menu/apply` | (lid) Het voorstel opslaan: `{from, days: [{date, recipeId, type}]}`. Het 7-daags venster `[from … from+6]` wordt **atoom** vervangen door de meegegeven maaltijden (bestaande maaltijden in dat venster worden eerst verwijderd). Elke `recipeId` moet van dit huishouden óf globaal zijn — één `404` = **niets** gewijzigd. **`from` vóór vandaag → `400 VALIDATION_ERROR`** (verleden is alleen-lezen, v0.1.38). Retour = `{from, meals: [Meal]}`. |
 
 #### Boodschappenlijst (v0.1.34)
 
@@ -541,7 +546,24 @@ InventoryItem {          // per tenant
   placedAt                           // Instant — sinds wanneer het item in zijn huidige locatie/Inname
                                      // ligt (automatisch bijgewerkt door de server bij elke wissel)
 }
+DiscardStats {           // per tenant (v0.1.35) — Home-dashboard-stats "weggegooid & verlopen"
+  week:   Period,          // laatste 7 dagen
+  month:  Period,          // laatste 30 dagen
+  year:   Period           // laatste 365 dagen
+}
+DiscardStats.Period {    // (v0.1.35)
+  expired,                 // aantal items dat al VERLOPEN was op het moment van verwijderen
+  discarded                // aantal items dat (nog) NIET verlopen was (weggegooid)
+}
 ```
+
+**Discard-log (v0.1.35):** elk `DELETE /stock/inventory/{id}` registreert een
+discard-logregel (naam, hoeveelheid en eenheid op het moment van verwijderen +
+reden). De classificatie is **automatisch**: de vervaldatum ligt vóór de dag
+van verwijderen → `expired` (verlopen); anders → `discarded` (weggegooid).
+`consume` (gebruiken tijdens het koken) logt **niet** — verbruiken is géén
+afval. Een item telt 1, ongeacht de hoeveelheid. De cascade bij
+`DELETE /auth/households/{id}` wist de logregels mee (§3).
 
 **Fysieke locatie + unieke identiteit (v0.1.19):** `type` is een **label**
 (ijskast, vriezer, kast, …) en `name` de naam van het toestel ("koelkast",
@@ -608,10 +630,11 @@ weggezet; terugbrengen met `PATCH {staged: true}`.
 | GET | `/stock/inventory?locationId=&staged=&expiringWithin=&search=` | (lid) Voorraad; filters: `locationId` = items op die locatie, `staged=true\|false` = alleen Inname / alleen weggezet (v0.1.18), `expiringWithin=N` = verval binnen N dagen (ook al verlopen), `search` = tekst in `customName`, `unit` of het getal van `quantity` (v0.1.32; case-insensitief). Sortering: snelst verlopend eerst (zonder verval achteraan), daarna nieuwste eerst. |
 | POST | `/stock/inventory` | (lid) `{locationId?, productId? \| customName?, quantity, unit, expiresAt?, source?, thawed?, openedAt?}` — `locationId` optioneel: afwezig = Inname (v0.1.18); aangegeven moet het een locatie van dit huishouden zijn, anders `404`. Exact één van `productId` óf `customName` (`400`). **Hoeveelheid (v0.1.32):** `quantity` (getal > 0) + `unit` (statisch per item — de basis-eenheid van het product of een eigen eenheid) verplicht (`400`). **Restjes-default (v0.1.29):** `source.type = PREPARED_MEAL` + `expiresAt` afwezig → verval = vandaag + per locatietype (koelkast/Inname +3d, vriezer +90d, kast/ander +2d). |
 | PATCH | `/stock/inventory/{id}` | (lid) Aantal/locatie/verval/thaw-status wijzigen (alleen meegegeven velden): `{locationId?, staged?, quantity?, expiresAt?, thawed?, openedAt?, confirmRefreeze?}` — `staged: true` brengt het item terug naar de Inname (wint van `locationId`); `locationId` moet van dit huishouden zijn, anders `404`. `quantity` (v0.1.32) = de **nieuwe totale** hoeveelheid (getal > 0, `400` bij ≤ 0; afwezig = ongewijzigd). **Thaw (v0.1.29):** verplaatsen **uit** een `DIEPVRIEZER`-locatie zet `thawed = true` (automatisch); `thawed: false` in de body = user-override (wint). Verplaatsen **naar** een `DIEPVRIEZER`-locatie met `thawed = true` en **zonder** `confirmRefreeze: true` → `409 REFREEZE_CONFIRMATION_REQUIRED` (met `confirmRefreeze: true` toegestaan). **Geopend (v0.1.30):** locatie-wissel **en** een nieuwe `quantity` = deels verplaatst = aangebroken → `openedAt = vandaag` als het nog níét geopend was (bestaande `openedAt` blijft staan); volledige verplaatsing (zonder `quantity`) raakt `openedAt` níét aan. |
-| DELETE | `/stock/inventory/{id}` | (lid) Verwijderen. |
+| DELETE | `/stock/inventory/{id}` | (lid) Verwijderen. **v0.1.35:** registreert een discard-log (zie boven) — `expired` als de vervaldatum al was verstreken, anders `discarded`; telt mee in `/discard-stats`. |
 | POST | `/stock/inventory/{id}/consume` | (lid) `{usedQuantity?, usedUnit?}` — boeking tijdens kookflow. Zonder `usedQuantity` = **volledig** verbruiken (item verdwijnt, `204`). Met `usedQuantity` (v0.1.32) = **deels** verbruiken: het veld is <b>wat je gebruikt hebt</b> (getal > 0) — de <b>server trekt af</b> (`rest = quantity − usedQuantity`): rest ≤ 0 → item verdwijnt (`204`); meer gebruikt dan er was → `400`. `usedUnit` optioneel: indien aanwezig moet hij op de `unit` van het item slaan (case-insensitief), anders `400`. Raakt `thawed` én locatie **niet** aan (v0.1.29: de rest ligt waar het al lag). |
 | POST | `/stock/inventory/{id}/split` | (lid, v0.1.29; structuurde hoeveelheid v0.1.32) Een deel van het item afsplitsen als **nieuw** item (bv. "250 g wegnemen uit 1 kg"): `{splitQuantity, splitUnit?, locationId?, confirmRefreeze?}` — de client stuurt alleen het **nieuwe** stuk: `splitQuantity` (getal > 0, `400` bij afwezig/≤ 0) = wat het nieuwe item krijgt; de <b>server trekt af</b> — het originele item houdt `quantity − splitQuantity` (rest ≤ 0 → `400`, een volledige verplaatsing hoort bij `PATCH`). `splitUnit` optioneel: indien aanwezig moet hij op de `unit` van het item slaan (case-insensitief), anders `400`. Het originele item blijft op z'n locatie; het nieuwe item krijgt `splitQuantity` (+ dezelfde `unit`), de aangegeven `locationId` (afwezig = Inname, moet van dit huishouden zijn anders `404`) en erfde naam/product/expiry/`openedAt`/`source`. **Thaw:** het stuk is `thawed` als het origineel dat al was, óf het uit een `DIEPVRIEZER`-locatie gehaald is en níét in een vriezer gaat; plaatsing in een vriezer met `thawed = true` + zonder `confirmRefreeze: true` → `409 REFREEZE_CONFIRMATION_REQUIRED`. **Geopend (v0.1.30):** splitsen is per definitie aangebroken → het originele item krijgt `openedAt = vandaag` als het nog níét geopend was (bestaande datum blijft staan); het nieuwe stuk erfde die status (zelfde datum). → `200` + het **nieuwe** item. |
 | GET | `/stock/inventory/expiring?days=7` | (lid) Spoedig verlopend (Home-dashboard): `expiresAt` ≤ vandaag+`days`, inclusief al verlopen (die gaan het hardst weg); default `days` = `stock.expiry-warning-days` (config, dev 7). |
+| GET | `/stock/inventory/discard-stats` | (lid, v0.1.35) Cumulatieve tellers weggegooid & verlopen voor het Home-dashboard: `{week, month, year}`, elk `{expired, discarded}` (laatste 7/30/365 dagen). Bron: de discard-logs van `DELETE /stock/inventory/{id}` — `consume` telt níét mee. |
 | POST | `/stock/inventory` (intern, door planning-service) | Restjes-aanmaak uit planning (zelfde contract, plus `source: {type: PREPARED_MEAL, mealId, recipeId}`). |
 | DELETE | `/internal/households/{id}` (intern, door auth-service) | Cascade bij `DELETE /auth/households/{id}` (§3): al de voorraad + opslaglocaties van het huishouden. `X-User-Id`-header vereist; `204`. Níét via de gateway routeerbaar (de gateway kent alleen `/stock/**`). |
 
@@ -783,6 +806,22 @@ Client: bij `401` → sessie verlopen → login-scherm. Bij stream-herstel: eers
 `GET /planning/shoppinglist` om de volledige staat te syncen, daarna events verwerken.
 
 ## Changelog
+
+- **0.1.35** (2026-12-19) — **Discard-log + weggegooid/verlopen-stats: stock-service.**
+  - **§6 stock-service — model** `DiscardStats` (per huishouden;
+    `{week, month, year}`, elk `{expired, discarded}`) + `DiscardStats.Period`.
+  - **§6 stock-service — discard-log (v0.1.35):** `DELETE
+    /stock/inventory/{id}` registreert nu een discard-logregel (naam,
+    hoeveelheid, eenheid op het moment van verwijderen + reden). Automatische
+    classificatie: vervaldatum vóór de dag van verwijderen → `expired`,
+    anders `discarded`. `consume` (verbruiken) logt níét — dat is géén afval.
+  - **§6 stock-service — nieuw endpoint** `GET
+    /stock/inventory/discard-stats` (lid; read-only): de cumulatieve tellers
+    over de laatste 7 / 30 / 365 dagen voor het Home-dashboard.
+  - **§3 cascade:** `DELETE /auth/households/{id}` wist nu ook de
+    discard-logs van het huishouden (`/stock/internal/households/{id}`).
+  - Frontend: de Home-tab toont hiermee de "weggegooid & verlopen"-stats
+    (week/maand/jaar) naast de bestaande dashboard-kaarten.
 
 - **0.1.34** (2026-12-18) — **Boodschappenlijst + missing-items: planning-service.**
   - **§5 planning-service — model** `ShoppingListItem` (per huishouden;

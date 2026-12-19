@@ -1,14 +1,18 @@
 package be.kitchensync.stock.service;
 
+import be.kitchensync.stock.domain.DiscardLog;
+import be.kitchensync.stock.domain.DiscardReason;
 import be.kitchensync.stock.domain.InventoryItem;
 import be.kitchensync.stock.domain.ItemSourceType;
 import be.kitchensync.stock.domain.LocationType;
 import be.kitchensync.stock.domain.StorageLocation;
+import be.kitchensync.stock.repository.DiscardLogRepository;
 import be.kitchensync.stock.repository.InventoryRepository;
 import be.kitchensync.stock.repository.LocationRepository;
 import be.kitchensync.stock.web.ApiException;
 import be.kitchensync.stock.web.dto.ConsumeRequest;
 import be.kitchensync.stock.web.dto.CreateItemRequest;
+import be.kitchensync.stock.web.dto.DiscardStatsDto;
 import be.kitchensync.stock.web.dto.ItemDto;
 import be.kitchensync.stock.web.dto.PatchItemRequest;
 import be.kitchensync.stock.web.dto.SplitRequest;
@@ -61,6 +65,13 @@ import java.util.UUID;
  *       trekken af; {@code patch} krijgt de nieuwe totale hoeveelheid.
  *       Vóór: vrije tekst {@code quantityText}, de server rekende niet —
  *       dev-database gewist, géén migratie.</li>
+ *   <li><b>Discard-log (v0.1.35)</b> — {@code DELETE} van een voorraaditem
+ *       registreert een {@link DiscardLog} (naam/hoeveelheid/eenheid
+ *       op het moment van verwijderen, reden: {@code EXPIRED} als de
+ *       vervaldatum al was verstreken, anders {@code DISCARDED}).
+ *       {@code consume} logt níét (verbruik ≠ afval). Geaggregeerd via
+ *       {@code GET /stock/inventory/discard-stats} (week/maand/jaar)
+ *       voor het Home-dashboard.</li>
  * </ul>
  */
 @Service
@@ -69,6 +80,7 @@ public class InventoryService {
 
     private final InventoryRepository inventory;
     private final LocationRepository locations;
+    private final DiscardLogRepository discards;
 
     /**
      * Standaard-verval per locatietype voor gekookte restjes zonder
@@ -79,12 +91,14 @@ public class InventoryService {
 
     public InventoryService(InventoryRepository inventory,
                             LocationRepository locations,
+                            DiscardLogRepository discards,
                             @Value("${stock.leftovers-default-days.IJSKAST:3}") int fridge,
                             @Value("${stock.leftovers-default-days.DIEPVRIEZER:90}") int freezer,
                             @Value("${stock.leftovers-default-days.KAST:2}") int cabinet,
                             @Value("${stock.leftovers-default-days.ANDER:2}") int other) {
         this.inventory = inventory;
         this.locations = locations;
+        this.discards = discards;
         this.leftoverDefaultDays = Map.of(
                 LocationType.IJSKAST, fridge,
                 LocationType.DIEPVRIEZER, freezer,
@@ -250,8 +264,38 @@ public class InventoryService {
         return ItemDto.from(item);
     }
 
+    /**
+     * Verwijderen (v0.1.35: met discard-log). Het item verdwijnt én er
+     * komt een {@link DiscardLog} in de log: de server classificeert
+     * <b>automatisch</b> — vervaldatum vóór de dag van verwijderen =
+     * {@code EXPIRED} (verlopen), anders {@code DISCARDED} (weggegooid).
+     * "Gebruikt tijdens het koken" ({@code consume}) logt níét: dat is
+     * verbruik, geen afval.
+     */
     public void delete(String householdId, String id) {
-        inventory.delete(find(householdId, id));
+        InventoryItem item = find(householdId, id);
+        LocalDate today = LocalDate.now();
+        boolean expired = item.getExpiresAt() != null
+                && item.getExpiresAt().isBefore(today);
+        discards.save(new DiscardLog(
+                householdId,
+                item.getCustomName(),
+                item.getQuantity(),
+                item.getUnit(),
+                expired ? DiscardReason.EXPIRED : DiscardReason.DISCARDED));
+        inventory.delete(item);
+    }
+
+    /**
+     * Cumulatieve tellers weggegooid & verlopen voor het Home-dashboard
+     * (v0.1.35): de laatste 7 / 30 / 365 dagen, per venster
+     * {@code EXPIRED} vs. {@code DISCARDED}.
+     */
+    @Transactional(readOnly = true)
+    public DiscardStatsDto discardStats(String householdId) {
+        Instant yearAgo = Instant.now().minusSeconds(365L * 24L * 3600L);
+        return DiscardStatsDto.from(
+                discards.findByHouseholdIdAndDiscardedAtAfter(householdId, yearAgo));
     }
 
     /**

@@ -392,11 +392,3 @@ class AuthService {
     );
   }
 }
-
-/// Fout-melding helper: toont de Nederlandse API-fout (API.md §1.1) —
-/// bij ontbreken een valback per situatie.
-String? errorMessage(Object e, {String fallback = 'Iets ging mis. Probeer het opnieuw.'}) {
-  if (e is ApiException) return e.message;
-  if (e is NetworkException) return e.message;
-  return fallback;
-}

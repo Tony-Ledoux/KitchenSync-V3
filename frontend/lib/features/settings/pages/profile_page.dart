@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
+import 'package:frontend/core/widgets/app_button.dart';
 import 'package:frontend/core/widgets/app_shell.dart';
 import 'package:frontend/core/widgets/app_snackbar.dart';
 import 'package:frontend/core/widgets/error_box.dart';
@@ -473,22 +474,12 @@ class _ProfilePageState extends State<ProfilePage> {
         top: false,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-          child: SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: (_saving || !_hasChanges) ? null : _save,
-              icon: _saving
-                  ? const SizedBox.square(
-                      dimension: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.save_outlined),
-              label: Text(
-                _saving
-                    ? 'Wordt bijgewerkt…'
-                    : (_hasChanges ? 'Bewaren' : 'Geen wijzigingen'),
-              ),
-            ),
+          child: AppButton(
+            label: _hasChanges ? 'Bewaren' : 'Geen wijzigingen',
+            onPressed: (_saving || !_hasChanges) ? null : _save,
+            icon: Icons.save_outlined,
+            loading: _saving,
+            loadingLabel: 'Wordt bijgewerkt…',
           ),
         ),
       ),

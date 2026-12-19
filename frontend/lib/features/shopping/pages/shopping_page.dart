@@ -4,8 +4,7 @@ import 'package:frontend/core/data/api_exception.dart';
 import 'package:frontend/core/widgets/app_card.dart';
 import 'package:frontend/core/widgets/app_confirm_dialog.dart';
 import 'package:frontend/core/widgets/app_empty_state.dart';
-import 'package:frontend/core/widgets/app_error_retry.dart';
-import 'package:frontend/core/widgets/app_loading_view.dart';
+import 'package:frontend/core/widgets/app_list_state.dart';
 import 'package:frontend/core/widgets/app_snackbar.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
 import 'package:frontend/features/settings/models/child_profile.dart';
@@ -116,12 +115,6 @@ class _ShoppingPageState extends State<ShoppingPage> {
             m.userId: m.displayName,
           for (final c in children) c.childId: c.name,
         });
-  }
-
-  String _message(Object e) {
-    if (e is ApiException) return e.message;
-    if (e is NetworkException) return e.message;
-    return 'De boodschappenlijst kon niet geladen worden.';
   }
 
   // ── Acties ────────────────────────────────────────────────────────────
@@ -286,26 +279,22 @@ class _ShoppingPageState extends State<ShoppingPage> {
     final theme = Theme.of(context);
     final items = _sync.items;
 
-    final Widget content;
-    if (_starting) {
-      content = const AppLoadingView();
-    } else if (_loadError != null) {
-      content = AppErrorRetry(
-        message: _message(_loadError!),
-        onRetry: _start,
-      );
-    } else if (items.isEmpty) {
-      content = const AppEmptyState(
+    final unchecked = [for (final i in items) if (!i.checked) i];
+    final checked = [for (final i in items) if (i.checked) i];
+    final Widget content = AppListState(
+      loading: _starting,
+      error: _loadError,
+      fallback: 'De boodschappenlijst kon niet geladen worden.',
+      onRetry: _start,
+      hasItems: items.isNotEmpty,
+      empty: const AppEmptyState(
         icon: Icons.shopping_cart_outlined,
         title: 'Nog geen boodschappen.',
         subtitle:
             'Voeg iets toe — of vul de ontbrekende ingrediënten in voor '
             'de geplande week.',
-      );
-    } else {
-      final unchecked = [for (final i in items) if (!i.checked) i];
-      final checked = [for (final i in items) if (i.checked) i];
-      content = ListView(
+      ),
+      content: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
         children: [
           for (final item in unchecked) _itemRow(item),
@@ -323,8 +312,8 @@ class _ShoppingPageState extends State<ShoppingPage> {
             for (final item in checked) _itemRow(item),
           ],
         ],
-      );
-    }
+      ),
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

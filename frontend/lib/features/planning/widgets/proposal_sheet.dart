@@ -318,12 +318,6 @@ class _MenuProposalSheetState extends State<MenuProposalSheet> {
     setState(() => _dessertKeuze[date] = keep);
   }
 
-  String _message(Object e) {
-    if (e is String) return e;
-    if (e is ApiException) return e.message;
-    if (e is NetworkException) return e.message;
-    return 'Het weekmenu kon niet gegenereerd worden.';
-  }
 
   // ── UI ────────────────────────────────────────────────────────────────
 
@@ -639,7 +633,11 @@ class _MenuProposalSheetState extends State<MenuProposalSheet> {
       padding: const EdgeInsets.only(top: 16),
       child: Column(
         children: [
-          ErrorBox(message: _message(_error!)),
+          ErrorBox(
+              message: errorMessage(
+            _error!,
+            fallback: 'Het weekmenu kon niet gegenereerd worden.',
+          )),
           const SizedBox(height: 12),
           Text(
             'Je bestaande planning is niet aangeraakt.',

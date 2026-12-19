@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
+import 'package:frontend/core/widgets/app_button.dart';
 import 'package:frontend/core/widgets/app_confirm_dialog.dart';
 import 'package:frontend/core/widgets/app_section_header.dart';
 import 'package:frontend/core/widgets/app_snackbar.dart';
 import 'package:frontend/core/widgets/app_text_field.dart';
+import 'package:frontend/core/widgets/star_rating_row.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
 import 'package:frontend/features/settings/services/household_service.dart';
 
@@ -317,27 +319,12 @@ class _RecipeRatingSectionState extends State<RecipeRatingSection> {
           const SizedBox(height: 12),
         ],
         // Sterren (1..5) — tappable; 0 = nog niet gekozen.
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (var i = 1; i <= 5; i++)
-              IconButton(
-                key: ValueKey('star-$i'),
-                tooltip: '$i ster${i == 1 ? '' : 'ren'}',
-                padding: const EdgeInsets.symmetric(horizontal: 2),
-                iconSize: 34,
-                icon: Icon(
-                  i <= _stars ? Icons.star : Icons.star_border,
-                  color: i <= _stars
-                      ? theme.colorScheme.primary
-                      : theme.colorScheme.outline,
-                ),
-                onPressed: _saving
-                    ? null
-                    : () => setState(() => _stars = i),
-              ),
-            const SizedBox(width: 8),
-          ],
+        StarRatingRow(
+          value: _stars,
+          enabled: !_saving,
+          onChanged: (v) => setState(() => _stars = v),
+          size: 34,
+          filledColor: theme.colorScheme.primary,
         ),
         AppTextField(
           controller: _comment,
@@ -345,16 +332,12 @@ class _RecipeRatingSectionState extends State<RecipeRatingSection> {
           hint: 'Bijv. "mooi, maar minder zout"',
         ),
         const SizedBox(height: 12),
-        FilledButton.icon(
+        AppButton(
+          label: 'Beoordeling opslaan',
           onPressed: (_stars == 0 || _saving) ? null : _save,
-          icon: _saving
-              ? const SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.check, size: 18),
-          label: Text(_saving ? 'Opslaan…' : 'Beoordeling opslaan'),
+          icon: Icons.check,
+          loading: _saving,
+          loadingLabel: 'Opslaan…',
         ),
         // Bestaande ratingen per profiel (naam + sterren + opmerking +
         // verwijder-actie). Alleen als er iets is én niet bezig.
@@ -385,19 +368,11 @@ class _RecipeRatingSectionState extends State<RecipeRatingSection> {
                       ],
                     ),
                   ),
-                  // Mini-sterren (toonbaar aantal).
-                  Flexible(
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        for (var i = 1; i <= 5; i++)
-                          Icon(
-                            i <= rating.value ? Icons.star : Icons.star_border,
-                            size: 16,
-                            color: theme.colorScheme.primary,
-                          ),
-                      ],
-                    ),
+                  // Mini-sterren (toonbaar aantal) — zelfde atoom, read-only.
+                  StarRatingRow(
+                    value: rating.value,
+                    size: 16,
+                    filledColor: theme.colorScheme.primary,
                   ),
                   IconButton(
                     key: ValueKey('remove-${rating.profileId}'),

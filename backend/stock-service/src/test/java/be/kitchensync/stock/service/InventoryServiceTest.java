@@ -4,11 +4,15 @@ import be.kitchensync.stock.domain.InventoryItem;
 import be.kitchensync.stock.domain.ItemSourceType;
 import be.kitchensync.stock.domain.LocationType;
 import be.kitchensync.stock.domain.StorageLocation;
+import be.kitchensync.stock.domain.DiscardLog;
+import be.kitchensync.stock.domain.DiscardReason;
+import be.kitchensync.stock.repository.DiscardLogRepository;
 import be.kitchensync.stock.repository.InventoryRepository;
 import be.kitchensync.stock.repository.LocationRepository;
 import be.kitchensync.stock.web.ApiException;
 import be.kitchensync.stock.web.dto.ConsumeRequest;
 import be.kitchensync.stock.web.dto.CreateItemRequest;
+import be.kitchensync.stock.web.dto.DiscardStatsDto;
 import be.kitchensync.stock.web.dto.ItemDto;
 import be.kitchensync.stock.web.dto.ItemSource;
 import be.kitchensync.stock.web.dto.PatchItemRequest;
@@ -50,13 +54,15 @@ class InventoryServiceTest {
     InventoryRepository inventory;
     @Mock
     LocationRepository locations;
+    @Mock
+    DiscardLogRepository discards;
 
     InventoryService service;
 
     @BeforeEach
     void setUp() {
         // Defaults per locatietype: koelkast 3, vriezer 90, kast 2, ander 2.
-        service = new InventoryService(inventory, locations, 3, 90, 2, 2);
+        service = new InventoryService(inventory, locations, discards, 3, 90, 2, 2);
     }
 
     private static InventoryItem item(String householdId, String locationId) {
@@ -646,6 +652,103 @@ class InventoryServiceTest {
 
         List<ItemDto> sorted = service.list(HOUSEHOLD, null, null, null, null);
         assertThat(sorted).extracting(ItemDto::customName).containsExactly("soon", "later", "none");
+    }
+
+    // ── Discard-log (v0.1.35) ───────────────────────────────────────────
+
+    @Test
+    void deleteExpiredItemLogsExpired() {
+        InventoryItem item = item(HOUSEHOLD, LOCATION_ID);
+        item.setExpiresAt(LocalDate.now().minusDays(1)); // al verlopen
+        when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item));
+        when(discards.save(any(DiscardLog.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        service.delete(HOUSEHOLD, ITEM_ID);
+
+        verify(discards).save(org.mockito.ArgumentMatchers.argThat(log ->
+                log.getReason() == DiscardReason.EXPIRED
+                        && "Melk".equals(log.getItemName())
+                        && HOUSEHOLD.equals(log.getHouseholdId())));
+        verify(inventory).delete(item);
+    }
+
+    @Test
+    void deleteUnexpiredItemLogsDiscarded() {
+        InventoryItem item = item(HOUSEHOLD, LOCATION_ID);
+        item.setExpiresAt(LocalDate.now().plusDays(5)); // nog goed
+        when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item));
+        when(discards.save(any(DiscardLog.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        service.delete(HOUSEHOLD, ITEM_ID);
+
+        verify(discards).save(org.mockito.ArgumentMatchers.argThat(log ->
+                log.getReason() == DiscardReason.DISCARDED
+                        && "Melk".equals(log.getItemName())));
+        verify(inventory).delete(item);
+    }
+
+    @Test
+    void deleteItemWithoutExpiryLogsDiscarded() {
+        InventoryItem item = item(HOUSEHOLD, LOCATION_ID);
+        item.setExpiresAt(null); // geen verval → niet "verlopen"
+        when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item));
+        when(discards.save(any(DiscardLog.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        service.delete(HOUSEHOLD, ITEM_ID);
+
+        verify(discards).save(org.mockito.ArgumentMatchers.argThat(log ->
+                log.getReason() == DiscardReason.DISCARDED));
+        verify(inventory).delete(item);
+    }
+
+    @Test
+    void deleteForeignTenantThrows404WithoutLog() {
+        when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item(OTHER_TENANT, LOCATION_ID)));
+
+        assertThatThrownBy(() -> service.delete(HOUSEHOLD, ITEM_ID))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(404));
+        verify(discards, never()).save(any(DiscardLog.class));
+    }
+
+    @Test
+    void consumeFullDeletionDoesNotLogDiscard() {
+        InventoryItem item = item(HOUSEHOLD, LOCATION_ID);
+        item.setExpiresAt(LocalDate.now().minusDays(1)); // ook verlopen → mag níét loggen
+        when(inventory.findById(ITEM_ID)).thenReturn(Optional.of(item));
+
+        assertThat(service.consume(HOUSEHOLD, ITEM_ID, null)).isEmpty();
+
+        // Consume = verbruiken, géén afval → géén discard-log.
+        verify(discards, never()).save(any(DiscardLog.class));
+        verify(inventory).delete(item);
+    }
+
+    @Test
+    void discardStatsBucketsByWindow() {
+        java.time.Instant now = java.time.Instant.now();
+        List<DiscardLog> logs = List.of(
+                new DiscardLog(HOUSEHOLD, "A", 1, "stuks",
+                        DiscardReason.EXPIRED, now.minusSeconds(2L * 24 * 3600)),      // 2 d geleden → week + maand + jaar
+                new DiscardLog(HOUSEHOLD, "B", 1, "stuks",
+                        DiscardReason.DISCARDED, now.minusSeconds(20L * 24 * 3600)),    // 20 d geleden → maand + jaar (buiten week)
+                new DiscardLog(HOUSEHOLD, "C", 1, "stuks",
+                        DiscardReason.EXPIRED, now.minusSeconds(400L * 24 * 3600)));     // 400 d geleden → buiten alle vensters
+        when(discards.findByHouseholdIdAndDiscardedAtAfter(
+                org.mockito.ArgumentMatchers.eq(HOUSEHOLD), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(logs);
+
+        DiscardStatsDto stats = service.discardStats(HOUSEHOLD);
+
+        // week: alleen A (expired)
+        assertThat(stats.week().expired()).isEqualTo(1);
+        assertThat(stats.week().discarded()).isZero();
+        // maand: A (expired) + B (discarded)
+        assertThat(stats.month().expired()).isEqualTo(1);
+        assertThat(stats.month().discarded()).isEqualTo(1);
+        // jaar: A + B (C is 400 d geleden, buiten de 365)
+        assertThat(stats.year().expired()).isEqualTo(1);
+        assertThat(stats.year().discarded()).isEqualTo(1);
     }
 
 }

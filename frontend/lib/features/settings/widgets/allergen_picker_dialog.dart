@@ -180,7 +180,10 @@ class _AllergenPickerDialogState extends State<AllergenPickerDialog> {
                     ? const AppLoadingView()
                     : _loadError != null
                     ? AppErrorRetry(
-                        message: _errorMessage(_loadError!),
+                        message: errorMessage(
+                          _loadError!,
+                          fallback: 'De allergenlijst kon niet geladen worden.',
+                        ),
                         onRetry: _load,
                       )
                     : rows.isEmpty
@@ -215,9 +218,4 @@ class _AllergenPickerDialogState extends State<AllergenPickerDialog> {
     );
   }
 
-  String _errorMessage(Object e) {
-    if (e is ApiException) return e.message;
-    if (e is NetworkException) return e.message;
-    return 'De allergenlijst kon niet geladen worden.';
-  }
 }

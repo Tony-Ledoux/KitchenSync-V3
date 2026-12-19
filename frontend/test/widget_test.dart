@@ -10,6 +10,7 @@ import 'package:shared_preferences_platform_interface/shared_preferences_async_p
 import 'package:frontend/core/data/api_client.dart';
 import 'package:frontend/core/data/api_config.dart';
 import 'package:frontend/core/data/app_theme.dart';
+import 'package:frontend/core/data/onboarding_prefs.dart';
 import 'package:frontend/core/data/token_backend.dart';
 import 'package:frontend/core/data/token_store.dart';
 import 'package:frontend/core/widgets/app_text_field.dart';
@@ -97,11 +98,15 @@ void main() {
     SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.empty();
     ApiConfig.resetForTests();
     AppTheme.resetForTests();
+    // Deze suite test de bestaande-user-flow (login → dashboard/instellingen),
+    // dus de onboarding-flow (v0.1.36) moet deze accounts als voltooid zien.
+    OnboardingPrefs.setCompleteAllForTests(true);
   });
 
   tearDown(() {
     SharedPreferencesAsyncPlatform.instance = null;
     AppTheme.resetForTests();
+    OnboardingPrefs.setCompleteAllForTests(false);
   });
 
   testWidgets('Login-scherm toont e-mail + wachtwoordveld', (tester) async {

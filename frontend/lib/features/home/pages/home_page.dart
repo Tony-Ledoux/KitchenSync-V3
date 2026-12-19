@@ -67,6 +67,20 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
+  /// Snelkoppeling vanuit het Home-dashboard (v0.1.35): rechtstreeks
+  /// naar tab 1..5 (Inventaris, Recepten, Producten, Planning,
+  /// Boodschappen). Index 6 = Instellingen (push, géén tab — zelfde
+  /// conventie als het hamburgermenu).
+  void _openTab(int tab) {
+    if (tab == 6) {
+      _openSettings();
+      return;
+    }
+    if (tab >= 0 && tab < 6) {
+      setState(() => _tab = tab);
+    }
+  }
+
   void _openSettings() {
     Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => SettingsPage(auth: widget.auth)),
@@ -89,6 +103,7 @@ class _HomePageState extends State<HomePage> {
         0 => HomeContent(
             auth: widget.auth,
             onOpenInventory: _openInventory,
+            onOpenTab: _openTab,
           ),
         1 => InventoryPage(
             auth: widget.auth,

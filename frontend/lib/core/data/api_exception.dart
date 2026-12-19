@@ -61,3 +61,17 @@ class NetworkException implements Exception {
   @override
   String toString() => 'NetworkException: $message';
 }
+
+/// Fout-melding helper: toont de Nederlandse API-fout (API.md §1.1) —
+/// bij een onbekende exception een valback per situatie.
+///
+/// De app-brede eenheid voor het herhaalde
+/// `if (e is ApiException) return e.message; if (e is NetworkException) …`-
+/// patroon (alle pagina's en sheets).
+String errorMessage(Object e,
+    {String fallback = 'Iets ging mis. Probeer het opnieuw.'}) {
+  if (e is ApiException) return e.message;
+  if (e is NetworkException) return e.message;
+  if (e is String) return e;
+  return fallback;
+}

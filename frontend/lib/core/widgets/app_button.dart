@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 
 /// Gedeelde primaire knop met ingebouwde "laden"-toestand
 /// (spinner vervangt de label; knop wordt uitgeschakeld).
+///
+/// [loadingLabel] dekt de varianten die overal handmatig met
+/// `FilledButton.icon` + spinner-tertieër werden gebouwd (profiel-/AI-
+/// save-balk, …) — één stijl, één gedrag.
 class AppButton extends StatelessWidget {
   const AppButton({
     super.key,
@@ -10,6 +14,7 @@ class AppButton extends StatelessWidget {
     this.icon,
     this.loading = false,
     this.expanded = true,
+    this.loadingLabel = 'Even geduld…',
   });
 
   final String label;
@@ -17,6 +22,10 @@ class AppButton extends StatelessWidget {
   final IconData? icon;
   final bool loading;
   final bool expanded;
+
+  /// Label tijdens [loading] (standaard 'Even geduld…'; bv.
+  /// 'Wordt bijgewerkt…' voor de profiel-save).
+  final String loadingLabel;
 
   bool get _enabled => onPressed != null && !loading;
 
@@ -36,7 +45,7 @@ class AppButton extends StatelessWidget {
             : icon == null
                 ? const SizedBox.shrink()
                 : Icon(icon),
-        label: Text(loading ? 'Even geduld…' : label),
+        label: Text(loading ? loadingLabel : label),
       ),
     );
   }

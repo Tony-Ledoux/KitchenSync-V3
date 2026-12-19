@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
 
-import 'package:frontend/core/data/api_exception.dart';
 import 'package:frontend/core/widgets/app_empty_state.dart';
-import 'package:frontend/core/widgets/app_error_retry.dart';
-import 'package:frontend/core/widgets/app_loading_view.dart';
+import 'package:frontend/core/widgets/app_list_state.dart';
 import 'package:frontend/features/ai/services/ai_service.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
 import 'package:frontend/features/planning/models/planning.dart';
@@ -138,12 +136,6 @@ class _PlanningPageState extends State<PlanningPage> {
     }
   }
 
-  String _message(Object e) {
-    if (e is ApiException) return e.message;
-    if (e is NetworkException) return e.message;
-    return 'De planning kon niet geladen worden.';
-  }
-
   // ── Acties ────────────────────────────────────────────────────────────
 
   /// `◀ ▶`: het 7-daags venster met één week verplaatsen.
@@ -164,6 +156,7 @@ class _PlanningPageState extends State<PlanningPage> {
       isScrollControlled: true,
       builder: (_) => DayDetailSheet(
         planning: _planning,
+        auth: widget.auth,
         date: day.date,
         main: day.main,
         dessert: day.dessert,
@@ -176,10 +169,34 @@ class _PlanningPageState extends State<PlanningPage> {
     }
   }
 
+  /// De generator is alleen zinvol voor vensters die (mede) vandaag of
+  /// in de toekomst liggen (v0.1.38: een verstreken venster weigert de
+  /// server met `400`) → de FAB verbergen zodra het **getoonde** venster
+  /// volledig in het verleden ligt.
+  bool get _canGenerate {
+    final from = parseIsoDate(_week?.from);
+    if (from == null) return false;
+    // Het venster is `[from … from+6]`; volledig verstreken alleen als
+    // `from+6` vóór vandaag ligt (de server weigert dan met `400`).
+    final end = from.add(const Duration(days: 6));
+    final today = DateTime.now().copyWith(
+        hour: 0, minute: 0, second: 0, millisecond: 0, microsecond: 0);
+    return !end.isBefore(today);
+  }
+
   /// "Genereer weekmenu" → het voorstelscherm; pop't `true` na "Pas toe"
-  /// (de sheet bevestigt zelf) → de week opnieuw laden.
+  /// (de sheet bevestigt zelf) → de week opnieuw laden. Een venster dat
+  /// (deels) in het verleden ligt wordt ge-clamped naar vandaag —
+  /// `apply` op een verstreken `from` faalt (v0.1.38, `400`).
   Future<void> _openProposal() async {
     final context = this.context;
+    final todayIso = toIsoDate(DateTime.now().copyWith(
+        hour: 0, minute: 0, second: 0, millisecond: 0, microsecond: 0));
+    // Het getoonde venster als basis (de week is het enige dat toepasbaar
+    // is; `week.from` is de start die de server teruggegeven heeft).
+    final windowFrom = _week?.from ?? _from;
+    final proposalFrom =
+        windowFrom.compareTo(todayIso) < 0 ? todayIso : windowFrom;
     final applied = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -187,7 +204,7 @@ class _PlanningPageState extends State<PlanningPage> {
       builder: (_) => MenuProposalSheet(
         planning: _planning,
         ai: _ai,
-        from: _from,
+        from: proposalFrom,
         aiAvailable: _aiAvailable,
         profileNames: _profileNames,
       ),
@@ -213,34 +230,30 @@ class _PlanningPageState extends State<PlanningPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    final Widget content;
-    if (_loading) {
-      content = const AppLoadingView();
-    } else if (_loadError != null) {
-      content = AppErrorRetry(
-        message: _message(_loadError!),
-        onRetry: _loadWeek,
-      );
-    } else if (_week == null || _week!.days.isEmpty) {
-      content = const AppEmptyState(
+    final week = _week;
+    final Widget content = AppListState(
+      loading: _loading,
+      error: _loadError,
+      fallback: 'De planning kon niet geladen worden.',
+      onRetry: _loadWeek,
+      hasItems: week != null && week.days.isNotEmpty,
+      empty: const AppEmptyState(
         icon: Icons.calendar_month_outlined,
         title: 'Nog geen planning.',
         subtitle: 'Genereer een weekmenu om te starten.',
-      );
-    } else {
-      final week = _week!;
-      content = ListView(
+      ),
+      content: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
         children: [
-          for (final day in week.days)
+          for (final day in week?.days ?? const <WeekDay>[])
             PlanningDayCard(
               day: day,
               profileNames: _profileNames,
               onTap: () => _openDay(day),
             ),
         ],
-      );
-    }
+      ),
+    );
 
     return Column(
       children: [
@@ -275,7 +288,7 @@ class _PlanningPageState extends State<PlanningPage> {
           child: Stack(
             children: [
               content,
-              if (!_loading && _loadError == null)
+              if (!_loading && _loadError == null && _canGenerate)
                 Positioned(
                   right: 16,
                   bottom: 16,

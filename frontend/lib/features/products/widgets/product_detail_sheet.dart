@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'package:frontend/core/widgets/app_chip.dart';
 import 'package:frontend/core/widgets/app_section_header.dart';
+import 'package:frontend/core/widgets/photo_tile.dart';
 import 'package:frontend/features/settings/models/product.dart';
 import 'package:frontend/features/settings/models/storage_location.dart';
 import 'package:frontend/features/settings/widgets/allergen_icon.dart';
@@ -62,11 +63,12 @@ class ProductDetailSheet extends StatelessWidget {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
               children: [
-                // Foto (of fallback-icoon) bovenaan — zelfde patroon als
+                // Foto (of fallback-icoon) bovenaan — zelfde atoom als
                 // het detail-scherm van recepten.
-                _DetailPhoto(
+                PhotoTile(
                   ref: p.photoRef,
                   loader: photoLoader,
+                  height: 140,
                 ),
                 const SizedBox(height: 16),
                 Text(
@@ -194,51 +196,4 @@ List<String> describeStorageLines(ProductStorage storage) {
     }
   }
   return parts;
-}
-
-/// Breed foto-blok (of een herkenbaar fallback-icoon) bovenin het
-/// detail-scherm — zelfde conventie als het receptdetail.
-class _DetailPhoto extends StatelessWidget {
-  const _DetailPhoto({required this.ref, required this.loader});
-
-  final String? ref;
-  final Future<Uint8List?> Function(String ref)? loader;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final fallback = Container(
-      height: 140,
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Center(
-        child: Icon(
-          Icons.image_not_supported_outlined,
-          size: 48,
-          color: theme.colorScheme.outline,
-        ),
-      ),
-    );
-    final r = ref;
-    final l = loader;
-    if (r == null || r.isEmpty || l == null) return fallback;
-    return FutureBuilder<Uint8List?>(
-      future: l(r),
-      builder: (context, snapshot) {
-        final bytes = snapshot.data;
-        if (bytes == null || bytes.isEmpty) return fallback;
-        return ClipRRect(
-          borderRadius: BorderRadius.circular(12),
-          child: Image.memory(
-            bytes,
-            height: 140,
-            width: double.infinity,
-            fit: BoxFit.cover,
-          ),
-        );
-      },
-    );
-  }
 }

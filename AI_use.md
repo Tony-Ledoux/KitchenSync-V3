@@ -6013,3 +6013,476 @@ weekmenu-generatie (basis + AI) daar direct op kan draaien.
 API-contractwijziging (alleen bestaande §5-endpoints:
 `GET /planning/presence`, `PATCH /planning/presence/{date}`).
 `flutter analyze` schoon, 353/353 tests groen.
+
+---
+
+## Feature 65 — Home-dashboard: weekmenu + boodschappen + weggegooid/verlopen-stats + snelkoppelingen (API v0.1.35) (2026-12-19)
+
+Gebruikerstaak: de Home-tab moet het **huis-dashboard** zijn — alle
+schermen in één oogopslag: spoedig verlopend (al bestaand, v0.1.29),
+dit-week-menu, boodschappen die nog afgevinkt moeten, cumulatieve
+weggegooid/verlopen-tellers (week/maand/jaar), en snelkoppelingen naar
+de andere tabs.
+
+**AI (OpenCode/Qwen):**
+- **Backend (stock-service):**
+
+  - `domain/DiscardReason.java`: enum `EXPIRED` | `DISCARDED`.
+  - `domain/DiscardLog.java`: entity `discard_logs` (per tenant:
+    `householdId`, `itemName` = customName op het moment van
+    verwijderen, `quantity`, `unit`, `reason`, `discardedAt`);
+    extra constructor met expliciet `discardedAt` voor tests.
+  - `repository/DiscardLogRepository.java`:
+    `findByHouseholdIdAndDiscardedAtAfter`, `deleteByHouseholdId`.
+  - `service/InventoryService.java`: `delete()` schrijft **vóór** het
+    verwijderen een discard-log — automatische classificatie:
+    `expiresAt < vandaag` → `EXPIRED`, anders `DISCARDED`. Nieuwe methode
+    `discardStats(householdId)` die de logs bucketiseert in 7/30/365
+    dagen. `consume()` blijft ongewijzigd — verbruiken is géén afval en
+    logt dus níét (bewust ontworpen, gedekt door unit-test).
+  - `web/InventoryController.java`: nieuw
+    `GET /stock/inventory/discard-stats` (lid; `{week, month, year}`,
+    elk `{expired, discarded}`).
+  - `service/HouseholdCleanupService.java`: de huishouden-cascade wist
+    nu ook de discard-logs.
+  - **Tests:** 6 unit-tests in `InventoryServiceTest` (expired/unexpired
+    classificatie, geen-expiry → discarded, foreign-tenant 404 zonder
+    log, consume → géén log, bucket-window) + 4 integration-tests in
+    `StockIntegrationTest` (expired telt als expired, unexpired als
+    discarded, consume telt nooit, huishoudens-isolatie) +
+    `discardLogs.count()==0` in de cascade-test.
+
+- **Contract (`docs/API.md`):** versie **0.1.35**; §6 model
+  `DiscardStats`/`DiscardStats.Period` + discard-log-conventie;
+  §6 endpoint-rij voor `GET /stock/inventory/discard-stats` +
+  DELETE-annotatie; cascade-annotatie §3; changelog-entry.
+
+- **Frontend (Flutter):**
+
+  - `features/inventory/models/inventory_item.dart`: modellen
+    `DiscardStatsPeriod` + `DiscardStats` (1-op-1 met API.md §6).
+  - `features/inventory/services/inventory_service.dart`:
+    `discardStats()`.
+  - `features/home/widgets/home_content.dart`: herschreven als
+    dashboard. Volgorde: groet+huishouden → **Voorraad** (bestaand
+    v0.1.29: spoedig verlopend top-3 + Inname-teller, deep-links) →
+    **`_WeekMenuCard`** (`PlanningService.week()`, 7 dagen met
+    hoofdgerecht + dessert, "N/7 dagen"-indicator, tik → Planning-tab) →
+    **`_ShoppingCard`** (`ShoppingService.list()`, aantal nog ongevinkt
+    + top 3 + "… en nog N", tik → Boodschappen-tab) →
+    **`_DiscardStatsCard`** (3 kolommen week/maand/jaar: totaal +
+    "N verlopen · M weggegooid"; verfrist op `InventoryService.changed`)
+    → **`_QuickLinksCard`** (5 tegels: Inventaris, Recepten, Producten,
+    Planning, Boodschappen → tab-index 1..5). Nieuwe
+    `_LoadingCard`/`_ErrorCard`: alle kaarten zijn best-effort — een
+    mislukte ophaling breekt het dashboard niet.
+  - `features/home/pages/home_page.dart`: `_openTab(int)` (tab 1..5,
+    index 6 = Instellingen-push — zelfde conventie als het
+    hamburgermenu) + `onOpenTab: _openTab` doorgegeven aan
+    `HomeContent`.
+
+  - **Resultaten:** `flutter analyze` **No issues found**,
+    **353/353** widget/service-tests groen (de 404-mocks in
+    `home_stubs_test.dart` vallen nu op de best-effort-foutkaarten).
+
+**Mens (beslissingen):**
+- Dashboard-inhoud en kaarten-volgorde (groet → voorraad → weekmenu →
+  boodschappen → afvalstats → snelkoppelingen).
+- Discard-tracking = **nieuw server-endpoint** (geen client-side
+  heuristiek): de server kent de vervaldatum op het moment van
+  verwijderen — betrouwbaar bij offline/vertraging.
+- `consume` telt **niet** mee als weggegooid: verbruiken tijdens het
+  koken is géén afval (bewuste productkeuze).
+- "1 item = 1 teller" ongeacht de hoeveelheid.
+- UI-teksten Nederlands (API-namen EN, conform API.md §1.1).
+
+**Status (2026-12-19):** compleet — contract v0.1.35 +
+implementatie + tenancy-checks + 10 tests (6 unit + 4 integration) +
+dashboard. `mvn verify` (stock-service) **groen (77/77)**,
+`flutter analyze` schoon, 353/353 tests groen.
+
+---
+
+## Feature 66 — GitHub-Actions: multi-arch GHCR-images + productie-compose (2026-12-19)
+
+Gebruikerstaak: de Docker-images moeten naablegbaar zijn op GitHub
+(GHCR) voor **zowel linux/amd64 als linux/arm64**, zodat de stack
+draait op een Linode (1 GB) waar nog géén Docker draait.
+
+**AI (OpenCode/Qwen):**
+- **`.github/workflows/ci.yml` — `docker-images` job herschreven:**
+  - bouwt nu met buildx + QEMU op `platforms: linux/amd64,linux/arm64`
+    (één manifest per image → `docker pull` werkt op beide archs);
+  - **push naar GHCR**: `ghcr.io/tony-ledoux/kitchensync-v3/<service>`
+    met tags `latest` + `sha-<commit>`; login via `GITHUB_TOKEN`
+    (`packages: write`);
+  - `if: github.event_name == 'push'` (PR's schrijven `latest` níét
+    over); handmatig triggerbaar via "Run workflow";
+  - `mail-service` toegevoegd aan de matrix (zat al in
+    `docker-compose.yml` maar ontbrak in CI);
+  - `timeout-minutes: 90` (arm64 = Maven-build onder QEMU-emulatie).
+  - `compose-config` job valideert nu óók `docker-compose.prod.yml`.
+- **`infra/docker-compose.prod.yml` (nieuw):** dezelfde stack als de
+  dev-compose maar: trekt de GHCR-images (`GHCR_REGISTRY`/`IMAGE_TAG`
+  overschrijfbaar), géén build-contexts, alleen poort **8080**
+  gepubliceerd (RustFS-console + Mailpit-web weg), `mem_limit` per
+  service (de Dockerfile's draaien `MaxRAMPercentage=75` → JVM's
+  schalen mee), `restart: unless-stopped`. `docker compose config`
+  **OK** (lokaal gevalideerd).
+
+**Mens (beslissingen):**
+- Doel: images op GitHub (GHCR), **beide archs** amd64 + arm64.
+- Draait op een Linode 1 GB; Docker staat daar nog níét.
+
+**Status (2026-12-19):** workflow + prod-compose klaar en gevalideerd;
+eerste push na push naar main. Let op: 1 GB RAM is **te krap** voor
+8 JVM's + 4× Postgres + Mongo + RustFS (min. ~1,5–2 GB incl.
+swap) — zie de Linode-instructies.
+
+---
+
+## Feature 67 — Geduide onboarding-flow voor nieuwe gebruikers (v0.1.36) (2026-12-19)
+
+Gebruikerstaak: een nieuw geregistreerde account landde op de ruwe
+instellingen-pagina, waar "Nieuw huishouden aanmaken" begraven zat
+onder Account/URL-acties. De flow moet de gebruiker nu stappenvoor-
+stappen leiden: huishouden → opslaglocaties (geprefilled defaults) →
+kindprofielen (optioneel) → dashboard.
+
+**AI (OpenCode/Qwen):**
+- **Nieuw `frontend/lib/core/data/onboarding_prefs.dart`:**
+  static state (zelfde patroon als `ApiConfig`/`AppTheme`):
+  - **per-user voltooi-lijst** (`onboarding_completed_users`, JSON-set):
+    `markComplete(email)` / `isComplete(email)` — e-mail genormaliseerd
+    (trim + lowercase); éénmalige flow per account; nieuwe accounts op
+    hetzelfde apparaat zien de flow wél;
+  - **per-huishouden banner-dismissal** (`onboarding_banner_dismissed`):
+    `dismissBanner(householdId)` / `isBannerDismissed(householdId)`;
+  - `ValueNotifier<int>` als [changed]-`Listenable` (mutatie via
+    `_version.value++` — `ValueNotifier` heeft géén `.notify()`), zodat
+    de [MyApp]-root + het dashboard direct herbouwen;
+  - `load()` bij app-start (`main.dart`), `resetForTests()` (wist óók
+    de test-flag), `setCompleteAllForTests(bool)` (bestaande suites
+    testen de bestaande-user-flow en moeten niet op de flow terechtkomen).
+- **Nieuw `frontend/lib/features/onboarding/pages/onboarding_page.dart`:**
+  3-stappen flow met voortgangspuntjes (`_ProgressDots`, AnimatedContainer),
+  elke stap overlaatsbaar ("Slip over voor nu"):
+  1. **Huishouden** — hergebruikte `CreateHouseholdDialog` /
+     `AcceptInvitationDialog` (bottom sheets, geen nieuwe endpoints);
+     na succes → locatiestap. Startstap = afgeleid van de sessie
+     (0 huishoudens → met huishoudensstap; anders → vanaf locaties,
+     dus een onderbroken flow na app-hernieuwen hervat bij stap 2);
+  2. **Opslaglocaties** — de standaardset IJskast (`IJSKAST`) /
+     Diepvriezer (`DIEPVRIEZER`) / Keukenkast (`KAST`) in de Keuken
+     als `CheckboxListTile`-rijen (alle drie geselecteerd);
+     "Standaardlocaties aanmaken" → `POST /stock/locations` per locatie,
+     `409 CONFLICT` (dubbel, API v0.1.19) slaat die over en de rest
+     gaat door; al bestaande locaties staan boven in een
+     "Al aanwezig"-lijst en krijgen géén dubbele keuzerij;
+  3. **Kindprofielen** — optioneel; hergebruikte `ChildProfileFormSheet`;
+     "Naar het dashboard" of opnieuw slippen.
+  Afsluiten (slippen óf "Naar het dashboard") roept
+  `OnboardingPrefs.markComplete` — de [MyApp]-root herbouwt daarna via
+  [changed] naar het dashboard óf de instellingen (0 huishoudens).
+- **Nieuw `frontend/lib/features/onboarding/widgets/finish_setup_banner.dart`:**
+  dashboard-banner "Instellingen afmaken" zodra in het actieve
+  huishouden nog **géén** opslaglocaties óf kindprofielen staan
+  (best-effort: twee read-only calls; een mislukte ophaling onderdrukt
+  de banner liever dan een valse melding). Per huishouden weg te zetten
+  (`dismissBanner`), deep-links naar `StorageLocationsPage` /
+  `ChildProfilesPage`.
+- **Routing (`app.dart` `_sessionRoute()`):** ingelogd én onboarding
+  **niet** voltooid voor dit e-mailadres → `OnboardingPage` i.p.v.
+  direct dashboard/instellingen; `OnboardingPrefs.changed` herbouwt de
+  root zodra de flow afsluit.
+- **`main.dart`:** `await OnboardingPrefs.load()` na de overige loads.
+- **`home_content.dart`:** [FinishSetupBanner] tussen het huishoudensblok
+  en de voorraadstats.
+- **Tests (nieuw):**
+  - `test/onboarding_prefs_test.dart` (10 unit-tests: normalisatie,
+    per-user onafhankelijkheid, per-huishouden dismissal, prefs-
+    persistentie via `resetForTests` + `load`, `changed`-signaal);
+  - `test/onboarding_page_test.dart` (10 widget-tests: stap-1-opties +
+    slippen, huishoudenaanmaken → sessie update → locatiestap,
+    3× POST-contract zonder `householdId` in de body, 409-sla-over,
+    bestaande-locatie géén dubbele rij, stap-3 + afsluiten, en
+    [MyApp]-routing onvoltooid → flow → instellingen);
+  - `widget_test.dart` + `profile_page_test.dart`:
+    `setCompleteAllForTests(true)` in `setUp` (deze suites testen de
+    bestaande-user-flow).
+- **Bugs tijdens het bouwen:**
+  - `Icons.setup_outlined` bestaat niet in deze Flutter-versie →
+    `Icons.settings_outlined`;
+  - `ValueNotifier.notify()` bestaat niet → `_version.value++`;
+  - Dart: ternary met collection-for als else-tak is géén geldige
+    expressie → herstructureerd naar `if/else`;
+  - soft-hyphen (U+00AD) geslopen in de `diepvriezer`-identifier via
+    copy-paste → `sed`-opgeruimd;
+  - switch-case-valthrough in `_loadForStep` (locatiestap laadde óók de
+    kindprofielen op) → expliciete `break`-statements.
+
+**Mens (beslissingen):**
+- Optie A (geduide flow) boven B (demo met voorbeelddata) en
+  D (alleen banner); elke stap **overlaatsbaar**.
+- Standaardlocaties: IJskast / Diepvriezer / Keukenkast, fysieke
+  ruimte "Keuken"; 409 = sla over (geen foutmelding).
+- Banner "instellingen afmaken" **mee**, toonconditie = géén locaties
+  ÓF géén kindprofielen, per huishouden weg te zetten.
+
+**Status (2026-12-19):** compleet — `flutter analyze` **No issues
+found**, **373/373** tests groen (incl. 20 nieuwe onboarding-tests).
+Geen contractwijziging (`docs/API.md` ongewijzigd), geen backend.
+
+---
+
+## Feature 68 — Responsive Home-dashboard: 2-koloms op brede schermen (v0.1.37) (2026-12-19)
+
+Gebruikerstaak: op tablet/breed venster stak het dashboard alles in
+één smalle kolom (max. 480 px) met een grote lege zijkant; de kaarten
+moeten de breedte benutten.
+
+**AI (OpenCode/Qwen):**
+- **`home_content.dart` `_activeHousehold`** nu een `LayoutBuilder`:
+  - **breed** (`maxWidth >= 720`): horizontale groet-rij (avatar links,
+    groet rechts) + **twee-koloms kaartenrijen** via `_cardRow`
+    (Voorraad | Weekmenu, Boodschappen | Afvalstats, Snelkoppelingen
+    full-width) — elke card `Expanded` binnen de rij, `maxWidth`-cap
+    op 560 px zodat de kaarten niet oneindig oprekken;
+  - **smal** (`< 720`): de oorspronkelijke één-koloms-stapel
+    (onveranderd) — `maxWidth: 480` blijft de reading-width.
+- **Nieuwe helpers:** `_welcome(User, {required bool wide})` (groet-rij,
+  breed = `Row` met avatar + tekst, smal = de oude `Column`) en
+  `_cardRow(Widget, Widget)` (flex-rij met gelijke `Expanded`-kaarten).
+- **Overflow-fix (gedekt door een debug-test):** de laadmeldingen van
+  `_LoadingCard` / `_DiscardStatsCard` ("Weggegooid & verlopen laden…")
+  liepen in de ~360 px-brede 2-koloms-kaarten 69 px over →
+  `Expanded` + `maxLines: 1` + `TextOverflow.ellipsis`.
+
+**Mens (beslissingen):**
+- Drempel "breed" = **720 px** (tablet-portret = 768 px → breed;
+  telefoon = smal);
+- Kaartenparen: Voorraad|Weekmenu, Boodschappen|Afvalstats,
+  Snelkoppelingen full-width (volgorde zelfde als de 1-koloms).
+
+**Status (2026-12-19):** compleet — `flutter analyze` **No issues
+found**, **373/373** tests groen (de 4 `home_stubs_test`-tests die de
+800×600-testview gebruiken, renderen nu in de 2-koloms-mode zonder
+overflow). Geen contractwijziging.
+
+---
+
+## Feature 69 — GitHub-Actions: per-service conditionele builds (2026-12-19)
+
+Gebruikerstaak: CI bouwde bij **elke** push alle 7 Maven-services
+(tests) + alle 8 docker-images (amd64+arm64) — ook wanneer alleen
+`frontend/`, `docs/` of één enkele service was gewijzigd. Regel:
+**een service bouwen enkel als er een wijziging aan die service is,
+of er nog geen build van die service is.**
+
+**AI (OpenCode/Qwen):**
+- **`.github/workflows/ci.yml` herschreven (1 workflow, 3 jobs):**
+  - **`detect-changes` (nieuw):** bepaalt per eventtype het
+    diff-bereik — PR: `merge-base(base) → head`; push:
+    `github.event.before → github.sha` (gehele push, niet alleen de
+    laatste commit); nieuwe branch/ontbrekende voorloper (before =
+    40×0 of niet-bestaand): de **hele boom** = gewijzigd (veilig:
+    dekt óók "er is nog geen build" → alles bouwen). Per module
+    checkt `backend/<module>/` in de diff-lijst en produceert twee
+    JSON-lijsten: `test_modules` (7 Maven-services) en `all_modules`
+    (+ mail-service);
+  - **`build-and-test`:** matrix = `fromJSON(test_modules)` —
+    **lege lijst → job wordt overgeslagen** (geen enkele service
+    gewijzigd → geen nutteloze `mvn verify`-runs); per gewijzigde
+    service een eigen job (zelfde `fail-fast: false`-matrix als
+    voorheen);
+  - **`docker-images`:** matrix blijft alle 8 (ook `mail-service`),
+    maar per module twee checks vóór de build:
+    - `changed` — zit de module in `all_modules`;
+    - `has_latest` — `docker manifest inspect <repo>/<module>:latest`
+      (GHCR-API, auth via de login): `latest` ontbreekt alleen als
+      de service nog **nooit** is gepusht (= "er is nog geen build");
+    - **bouw-conditie:** `changed == 'true' || has_latest != 'true'`
+      — ongewijzigd + `latest` bestaat → overgeslagen met
+      `::notice::` (dekt óók handmatige her-runs van dezelfde SHA:
+      `latest` staat dan al);
+  - service-lijsten één keer gedefinieerd in de workflow-`env`
+    (`TEST_MODULES` voor bash-loops, `DOCKER_MODULES` als JSON-lijst
+    voor `fromJSON(env.DOCKER_MODULES)` in de matrix) — geen
+    dubbele hardcoded matrixen meer.
+- **Gevolg:** een push die alleen `frontend/` of `docs/` raakt,
+  triggert **geen** Maven-tests en **geen** image-builds (tenzij
+  een service nog nooit is gebouwd); een push die alleen
+  `stock-service/` raakt, bouwt/tests alleen die ene.
+
+**Mens (beslissingen):**
+- Eén workflow met per-service jobs (niet 8 aparte workflow-bestanden
+  — die logiek zou 8× gedupliceerd worden); "no build exists" = de
+  service heeft nog géén `latest`-image in GHCR.
+
+**Status (2026-12-19):** workflow herschreven; YAML gevalideerd
+(`yaml.safe_load`) + alle `run`-scripts door `bash -n`; matrix-
+expressies en outputs gecheckt (script). Live-validatie = eerste
+push.
+
+## Feature 70 — Planning: read-only verleden + rolling window + maaltijd-ratings + restjes (v0.1.38) (2026-12-19)
+
+Gebruikerstaak: "op het homescreen wil ik voor de planning een
+rolling windows van eergisteren tot 7 dagen verder. in de settingspage
+mag voor het verleden niet meer gewijzigd of gepland kunnen worden
+wat wel moet kunnen is het recept raten conform de wijze in de
+recept-service. dus verleden is read-only but rating allowed. voor de
+planning van vandaag moet raten ook mogelijk zijn voor toekomstige
+maaltijden nog niet." + "integreer op vandaag ook de mogelijkheid om
+restjes in de inventaris te plaatsen."
+
+Regels: home-kaart = rolling window **eergisteren → vandaag+7**
+(9 dagen); verstreken dagen = maaltijden **read-only** (server-side
+enforcement, `400`), **rateren mag wél** (zelfde API als
+recept-service); **vandaag** = raten + **restjes in de inventaris**;
+toekomst = nog géén raten.
+
+**AI (OpenCode/Qwen):**
+
+*Backend (planning-service):*
+- `PastGuard.java` (nieuw): `requireTodayOrLater(LocalDate, label)` →
+  `400 VALIDATION_ERROR` met "alleen-lezen"-melding; aangesloten in
+  `MealService.create/patch/delete` (op `date`) en
+  `WeekMenuService.apply` (op `from`). Leesendpoints (`week`,
+  `missing-items`) en `PATCH /presence/{date}` blijven op
+  verstreken dagen werken.
+- `PlanningIntegrationTest`: `TODAY`/`day(offset)`-helpers; alle
+  vaste 2026-06-dates op de beveiligde schrijf-endpoints
+  omgeschreven naar vandaag-relatieve dates; 4 nieuwe tests
+  (`plannenInHetVerledenIsVerboden`,
+  `verhuisdVerledenMaaltijdKanNietGewijzigdOfVerwijderdWorden`,
+  `applyOpVerledenVensterIsVerboden`, `leesendpointsBlijkenWerkenOpVerleden`).
+  Alle planning-service tests groen (27/27 integratie + unit).
+
+*Contract (docs/API.md §5):*
+- Read-only-verleden-regel + `400` op `POST/PATCH/DELETE /planning/meals`
+  en `POST /planning/week-menu/apply`; statusparagraaf vermeldt dat
+  sinds v0.1.38 het verleden alleen-lezen is (rateren via
+  recept-service §4 blijft tijdsloos).
+
+*Frontend (Flutter):*
+- `home_content.dart` `_WeekMenuCard`: rolling window via **twee
+  parallelle** `GET /planning/week`-calls (`from` = gisteren en
+  vandaag+6; de server levert per call exact 7 dagen), samengevoegd
+  over `[gisteren … vandaag+7]` (9 dagen); **vandaag gemarkeerd**
+  (icoon + accent), verstreken dagen gedimd; teller "x/9 dagen".
+  Best-effort: één mislukte call levert de overgebleven dagen op.
+- `day_detail_sheet.dart`: nieuwe `auth`-parameter;
+  `_isPast`/`_isToday`/`_canRate`-getters. Verstreken dag:
+  read-only-bannertekst, géén Kies/Wijzig/Verwijder, neutrale
+  "Geen {type} gepland."; **vandaag + verleden**: "Beoordeel"-knop;
+  **alleen vandaag**: "Restjes toevoegen". Afwezigheden blijven
+  instelbaar (contract).
+- `meal_rating_sheet.dart` (nieuw): 1–5 sterren, optionele
+  opmerking, "Beoordeel voor…" (jezelf + kindprofielen van het
+  actieve huishouden) → `POST /recipes/{id}/ratings` — **dezelfde
+  call** als de recept-service (`forProfileId` = "namens kind");
+  geen nieuwe planning-endpoint, tenant-context uit gateway-headers.
+- `add_item_sheet.dart`: `initialRecipe` + `mealId`-parameters →
+  sheet opent direct in **Restje-modus** met het recept al gekoppeld,
+  naam `"{receptnaam} (restje)"` en +3-dagen-voorstel; opslag
+  stuurt `sourceType: 'PREPARED_MEAL'` + `source.mealId` +
+  `source.recipeId` (herleidbaar naar de geplande maaltijd).
+- `planning_page.dart`: "Genereer weekmenu"-FAB **verborgen** zodra
+  het getoonde venster volledig verstreken is (`week.from+6 <
+  vandaag`); voorstelscherm start ge-clamped op `max(from, vandaag)`.
+- Tests: `planning_readonly_rating_test.dart` (5 tests: rolling
+  window 2-vensters/9 dagen/vandaag-marker, verstreken dag read-only
+  + Beoordeel zonder restjes, rating-call met sterren/opmerking/
+  namens-kind, vandaag edit+raten+restjes met `mealId` in het
+  body, géén FAB bij volledig verstreken venster). **378/378
+  frontend tests + `flutter analyze` schoon.**
+
+**Mens (beslissingen):**
+- Verleden = server-side afdwingen (`400`); de app toont read-only
+  als presentatie (defense in depth) — niet alleen UI-locks.
+- Rateren via de bestaande recept-service-API (geen eigen
+  planning-endpoint); "namens kind" = `forProfileId`.
+- Restjes alleen op **vandaag** (niet verleden/toekomst), gekoppeld
+  aan de maaltijd (`PREPARED_MEAL` + `mealId`) voor herleidbaarheid.
+- Rolling window client-side als merge van 2 server-vensters
+  (server blijft 7 dagen per call — contract onveranderd).
+
+**Status (2026-12-19):** planning-service `mvn verify` groen
+(PlanningIntegrationTest 27/27 + Downstream502/Scaffold/MenuScoring/
+MissingItems/Safety/ShoppingList/WeekMenuService unit); frontend
+378/378 + analyze schoon; contract §5 bijgewerkt.
+
+## Feature 71 — Frontend-refactor: kleinste atomaire herbruikbare widgets (v0.1.39) (2026-12-19)
+
+Gebruikerstaak: "oke ga over de frontend en refactor naar de kleinste
+atomaire herbruikbare widgets. werk desnoods met callbacks". Doel:
+dubbel werk in de feature-widgets weghalen door herhaalbare atomen in
+`core/widgets` te extraheren, met callbacks voor gedrag. Geen
+gedragsverandering — puur structuur/herbruikbaarheid.
+
+**AI (OpenCode/Qwen):**
+
+*Nieuwe atomen (frontend/lib/core/widgets/):*
+- `star_rating_row.dart` (`StarRatingRow`): de app-brede
+  "geef 1–5 sterren"-eenheid (tappable met `onChanged`, of read-only
+  als `onChanged == null`). Tappable rijen krijgen `star-N`-keys,
+  read-only rijen niet (zo collidert de display-variant niet met de
+  editbare op hetzelfde scherm).
+- `photo_tile.dart` (`PhotoTile`): foto-tile of fallback-icoon —
+  vierkante `size`-variant (lijstrij) of brede `height`-variant
+  (detailbanner), bytes via een `loader`-callback (`GET /files/{ref}`).
+- `app_list_state.dart` (`AppListState`): de
+  "laden → fout → leeg → content"-statenscheiding die in alle
+  lijst-pagina's werd herhaald; de pagina zelf bouwt haar content +
+  leeg-état en stuurt die door, plus een `fallback`-melding die via
+  de `errorMessage`-helper de API-fout (API.md §1.1) toont.
+- `search_debounce.dart` (`DebouncedSearch`): de 350 ms zoek-debounce
+  (Timer + schedule/cancel/dispose) die in vier schermen werd
+  herhaald.
+
+*Gedeelde helpers:*
+- `api_exception.dart`: `errorMessage(e, {fallback})` toegevoegd —
+  toont de Nederlandse API-/Network-melding, anders de fallback.
+  Vervangt de ~12 lokale `_message`/`_errorMessage`-kopieën.
+- `app_button.dart`: `loadingLabel`-parameter (label tijdens opslaan,
+  bv. "Wordt bijgewerkt…") zodat de save-balken (profiel, AI, rating)
+  de handmatige `FilledButton.icon`+spinner-spel kunnen weglaten.
+
+*Migraties (feature-code → atomen):*
+- Sterren-rijen: `meal_rating_sheet` (1–5) en `recipe_rating_section`
+  (editbaar + read-only display) → `StarRatingRow`. De ster-icoontjes
+  in `day_detail_sheet` (Beoordeel-knop) en `suggestions_sheet`
+  (score-weergave) zijn géén rij en blijven zoals ze waren.
+- Foto's: `recipe_detail_sheet`, `product_detail_sheet` (banner),
+  `product_picker_sheet` (tile) → `PhotoTile`; lokale
+  `_DetailPhoto`/`_ProductPhoto`-klassen verwijderd.
+- Save-knoppen: `profile_page`, `ai_settings_page`,
+  `recipe_rating_section` → `AppButton` met `loadingLabel`.
+- Lijst-staten: `shopping_page`, `inventory_page`, `recipes_page`,
+  `products_page`, `planning_page`, `suggestions_sheet`,
+  `storage_locations_page`, `child_profiles_page`,
+  `product_picker_sheet` → `AppListState`; de inline
+  `if/else`-kettingen + dubbele `AppLoadingView/AppErrorRetry/
+  AppEmptyState`-selecties verdwenen.
+- Zoek-debounce: `product_picker_sheet`, `inventory_page`,
+  `recipes_page`, `products_page` → `DebouncedSearch`.
+- Foutmeldingen: alle pagina/sheets die een lokale
+  `_message`/`_errorMessage`-helper hadden → de gedeelde
+  `errorMessage`; de lokale kopieën verwijderd.
+
+*Onveranderd:* de `FilledButton.icon`-save-knoppen in de kleinere
+dialogs (wachtwoord, uitnodiging, …) en `members_page` (RefreshIndicator
+om de lijst) — daar is een atoom geen winst.
+
+**Mens (beslissingen):**
+- Atomen blijven in `core/widgets` (geen feature-koppeling); gedrag
+  komt via callbacks (`onChanged`, `loader`, `onRetry`), niet via
+  ingespoten services.
+- `StarRatingRow` read-only = geen keys, zodat display- en editbare
+  rijen op één scherm niet botsen.
+- Geen gedragsverandering: zelfde labels, iconen, fallback-meldingen
+  en endpoint-calls — alleen herbruikbare bouwstenen.
+
+**Status (2026-12-19):** `flutter analyze` schoon; **378/378 frontend
+tests groen** (de twee `recipe_rating_section`-tests die op de
+`star-N`-keys leunen slaan na de key-vrije display-rij).

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'package:frontend/core/widgets/app_chip.dart';
 import 'package:frontend/core/widgets/app_section_header.dart';
+import 'package:frontend/core/widgets/photo_tile.dart';
 import 'package:frontend/features/settings/widgets/allergen_icon.dart';
 
 import '../models/recipe.dart';
@@ -73,10 +74,12 @@ class RecipeDetailSheet extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
               children: [
                 // Hoofd-foto (of galerij-tile) bovenaan — breed, leesbaar.
-                _DetailPhoto(
+                PhotoTile(
                   ref: r.mainPhotoRef ??
                       (r.photoRefs.isEmpty ? null : r.photoRefs.first.ref),
                   loader: photoLoader,
+                  height: 140,
+                  fallbackIcon: Icons.restaurant_menu_outlined,
                 ),
                 const SizedBox(height: 16),
                 Row(
@@ -214,70 +217,6 @@ class RecipeDetailSheet extends StatelessWidget {
   /// 1.5 → "1.5") — zelfde conventie als het recept-formulier.
   static String _formatQuantity(double v) =>
       v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(1);
-}
-
-/// Breed foto-blok (of een herkenbaar fallback-icoon) bovenin het
-/// detail-scherm.
-class _DetailPhoto extends StatelessWidget {
-  const _DetailPhoto({required this.ref, required this.loader});
-
-  final String? ref;
-  final Future<Uint8List?> Function(String ref)? loader;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final r = ref;
-    final l = loader;
-    if (r == null || r.isEmpty || l == null) {
-      return Container(
-        height: 140,
-        decoration: BoxDecoration(
-          color: theme.colorScheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Center(
-          child: Icon(
-            Icons.restaurant_menu_outlined,
-            size: 48,
-            color: theme.colorScheme.outline,
-          ),
-        ),
-      );
-    }
-    return FutureBuilder<Uint8List?>(
-      future: l(r),
-      builder: (context, snapshot) {
-        final bytes = snapshot.data;
-        if (bytes == null || bytes.isEmpty) {
-          // Foto afwezig/ongeladen: hetzelfde neutrale blok.
-          return Container(
-            height: 140,
-            decoration: BoxDecoration(
-              color: theme.colorScheme.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Center(
-              child: Icon(
-                Icons.restaurant_menu_outlined,
-                size: 48,
-                color: theme.colorScheme.outline,
-              ),
-            ),
-          );
-        }
-        return ClipRRect(
-          borderRadius: BorderRadius.circular(12),
-          child: Image.memory(
-            bytes,
-            height: 140,
-            width: double.infinity,
-            fit: BoxFit.cover,
-          ),
-        );
-      },
-    );
-  }
 }
 
 /// Kleine neutrale leeg-aanduiding (géén `AppEmptyState` — die is voor

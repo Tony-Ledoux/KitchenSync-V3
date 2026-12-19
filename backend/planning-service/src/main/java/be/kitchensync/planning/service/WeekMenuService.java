@@ -213,6 +213,10 @@ public class WeekMenuService {
             throw new ApiException(400, "VALIDATION_ERROR",
                     "De invoer is onvolledig of ongeldig.");
         }
+        // Verleden is alleen-lezen (v0.1.38): het venster mag niet beginnen
+        // vóór vandaag — dan zou het verleden gewijzigd worden.
+        PastGuard.requireTodayOrLater(from,
+                "Je kan een weekmenu niet toepassen op een venster in het verleden — die dagen zijn alleen-lezen.");
         LocalDate end = from.plusDays(WEEK_DAYS - 1);
 
         // 1) Valideer alles vóór wijzigen (één 404 = niets gewijzigd).

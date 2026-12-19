@@ -4,8 +4,7 @@ import 'package:frontend/core/data/api_exception.dart';
 import 'package:frontend/core/widgets/app_confirm_dialog.dart';
 import 'package:frontend/core/widgets/app_shell.dart';
 import 'package:frontend/core/widgets/app_empty_state.dart';
-import 'package:frontend/core/widgets/app_error_retry.dart';
-import 'package:frontend/core/widgets/app_loading_view.dart';
+import 'package:frontend/core/widgets/app_list_state.dart';
 import 'package:frontend/core/widgets/app_snackbar.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
 import 'package:frontend/features/auth/widgets/drawer_avatar.dart';
@@ -81,11 +80,6 @@ class _StorageLocationsPageState extends State<StorageLocationsPage> {
     }
   }
 
-  String _message(Object e) {
-    if (e is ApiException) return e.message;
-    if (e is NetworkException) return e.message;
-    return 'De opslaglocaties konden niet geladen worden.';
-  }
 
   // ── Acties ───────────────────────────────────────────────────────────
 
@@ -167,31 +161,30 @@ class _StorageLocationsPageState extends State<StorageLocationsPage> {
       onSettings: () => Navigator.of(context).pop(),
       onLogout: () => SettingsNav.logout(context, widget.auth),
       drawerAvatar: drawerAvatarFor(widget.auth),
-      body: _loading
-          ? const AppLoadingView()
-          : _loadError != null
-              ? AppErrorRetry(
-                  message: _message(_loadError!),
-                  onRetry: _load,
-                )
-              : _items.isEmpty
-                  ? const AppEmptyState(
-                      icon: Icons.inventory_2_outlined,
-                      title: 'Nog geen opslaglocaties.',
-                      subtitle:
-                          'Een huishouden kan meerdere locaties hebben: '
-                          'ijskast, vriezer, kasten, …',
-                    )
-                  : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-                      itemCount: _items.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 12),
-                      itemBuilder: (context, index) => StorageLocationCard(
-                        location: _items[index],
-                        onEdit: () => _openEdit(_items[index]),
-                        onDelete: () => _confirmDelete(_items[index]),
-                      ),
-                    ),
+      body: AppListState(
+        loading: _loading,
+        error: _loadError,
+        fallback: 'De opslaglocaties konden niet geladen worden.',
+        onRetry: _load,
+        hasItems: _items.isNotEmpty,
+        empty: const AppEmptyState(
+          icon: Icons.inventory_2_outlined,
+          title: 'Nog geen opslaglocaties.',
+          subtitle:
+              'Een huishouden kan meerdere locaties hebben: '
+              'ijskast, vriezer, kasten, …',
+        ),
+        content: ListView.separated(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+          itemCount: _items.length,
+          separatorBuilder: (_, _) => const SizedBox(height: 12),
+          itemBuilder: (context, index) => StorageLocationCard(
+            location: _items[index],
+            onEdit: () => _openEdit(_items[index]),
+            onDelete: () => _confirmDelete(_items[index]),
+          ),
+        ),
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _openCreate,
         icon: const Icon(Icons.add_location_alt_outlined),

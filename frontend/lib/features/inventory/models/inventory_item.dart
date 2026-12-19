@@ -209,3 +209,48 @@ String expiryLabel(InventoryItem item, DateTime now) {
 /// 2-uur-hint bij bederfelijke items.
 int hoursInStaging(InventoryItem item, DateTime now) =>
     now.difference(item.placedAt).inHours;
+
+/// Eén venster van de discard-stats (API.md §6, v0.1.35:
+/// `DiscardStats.Period`): [expired] = items die al verlopen waren op het
+/// moment van verwijderen, [discarded] = items die (nog) niet verlopen
+/// waren (weggegooid). "Gebruikt tijdens het koken" (consume) telt níét
+/// mee — de server logt dat niet als afval.
+class DiscardStatsPeriod {
+  const DiscardStatsPeriod({required this.expired, required this.discarded});
+
+  final int expired;
+  final int discarded;
+
+  int get total => expired + discarded;
+
+  factory DiscardStatsPeriod.fromJson(Map<String, dynamic> json) =>
+      DiscardStatsPeriod(
+        expired: (json['expired'] as num?)?.toInt() ?? 0,
+        discarded: (json['discarded'] as num?)?.toInt() ?? 0,
+      );
+}
+
+/// Cumulatieve tellers weggegooid & verlopen (API.md §6, v0.1.35:
+/// `DiscardStats`) — Home-dashboard: de laatste 7 / 30 / 365 dagen.
+class DiscardStats {
+  const DiscardStats({
+    required this.week,
+    required this.month,
+    required this.year,
+  });
+
+  final DiscardStatsPeriod week;
+  final DiscardStatsPeriod month;
+  final DiscardStatsPeriod year;
+
+  factory DiscardStats.fromJson(Map<String, dynamic> json) => DiscardStats(
+        week: _period(json['week']),
+        month: _period(json['month']),
+        year: _period(json['year']),
+      );
+
+  static DiscardStatsPeriod _period(dynamic raw) =>
+      raw is Map<String, dynamic>
+          ? DiscardStatsPeriod.fromJson(raw)
+          : const DiscardStatsPeriod(expired: 0, discarded: 0);
+}

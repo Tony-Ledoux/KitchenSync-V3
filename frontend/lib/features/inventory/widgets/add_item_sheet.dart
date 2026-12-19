@@ -42,6 +42,8 @@ class AddItemSheet extends StatefulWidget {
     required this.locations,
     required this.onSaved,
     this.initialProduct,
+    this.initialRecipe,
+    this.mealId,
   });
 
   final InventoryService inventory;
@@ -59,6 +61,16 @@ class AddItemSheet extends StatefulWidget {
   /// (naam, eenheid-voorstel, voorkeurslocatie). `null` = leeg start.
   final Product? initialProduct;
 
+  /// Restjes-herkomst (v0.1.38, bv. vanuit de Planning): de sheet opent
+  /// direct in de **Restje**-modus met [initialRecipe] al gekoppeld (de
+  /// naam wordt voorgesteld als `"{receptnaam} (restje)"`). `null` = leeg.
+  final Recipe? initialRecipe;
+
+  /// De geplande maaltijd waar [initialRecipe] uit komt (Planning `Meal.id`):
+  /// wordt bij opslag meegegeven als `source.mealId` — het restje is dan
+  /// herleidbaar naar de maaltijd (API.md §6, `PREPARED_MEAL`).
+  final String? mealId;
+
   /// Toont de sheet; sluit na een succesvolle opslag.
   static Future<void> show(
     BuildContext context, {
@@ -68,6 +80,8 @@ class AddItemSheet extends StatefulWidget {
     required List<StorageLocation> locations,
     required VoidCallback onSaved,
     Product? initialProduct,
+    Recipe? initialRecipe,
+    String? mealId,
   }) {
     return showModalBottomSheet<void>(
       context: context,
@@ -80,6 +94,8 @@ class AddItemSheet extends StatefulWidget {
         locations: locations,
         onSaved: onSaved,
         initialProduct: initialProduct,
+        initialRecipe: initialRecipe,
+        mealId: mealId,
       ),
     );
   }
@@ -121,8 +137,25 @@ class _AddItemSheetState extends State<AddItemSheet> {
   @override
   void initState() {
     super.initState();
-    final initial = widget.initialProduct;
-    if (initial != null) _applyProduct(initial);
+    final product = widget.initialProduct;
+    if (product != null) {
+      _applyProduct(product);
+    } else {
+      // Restjes-herkomst (v0.1.38): direct in de Restje-modus, met de
+      // receptlink al gezet, de naam voorgesteld en het +3-dagen-
+      // vervalvoorstel (zelfde default als bij een modus-wissel).
+      final recipe = widget.initialRecipe;
+      if (recipe != null) {
+        _mode = 2;
+        _recipe = recipe;
+        if (_name.text.trim().isEmpty) {
+          _name.text = '${recipe.name} (restje)';
+        }
+        if (!_expiryTouched && _expiry.text.trim().isEmpty) {
+          _expiry.text = _displayDate(_leftoverDefault);
+        }
+      }
+    }
   }
 
   // ── Modus-wissel ──────────────────────────────────────────────────────
@@ -238,6 +271,7 @@ class _AddItemSheetState extends State<AddItemSheet> {
             unit: unit,
             expiresAt: expires,
             sourceType: 'PREPARED_MEAL',
+            mealId: widget.mealId,
             recipeId: _recipe?.id,
           );
           break;

@@ -4,6 +4,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import be.kitchensync.stock.repository.DiscardLogRepository;
 import be.kitchensync.stock.repository.InventoryRepository;
 import be.kitchensync.stock.repository.LocationRepository;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -57,6 +58,9 @@ class StockIntegrationTest {
     @Autowired
     InventoryRepository inventory;
 
+    @Autowired
+    DiscardLogRepository discardLogs;
+
     RestTemplate rest;
 
     @BeforeEach
@@ -73,6 +77,7 @@ class StockIntegrationTest {
         // De tests delen één context/DB (Testcontainers) — per test schoon beginnen.
         inventory.deleteAll();
         locations.deleteAll();
+        discardLogs.deleteAll();
     }
 
     // ── Opslaglocaties ──────────────────────────────────────────────
@@ -634,6 +639,87 @@ class StockIntegrationTest {
 
         assertThat(statusBody(headers, "/stock/locations")).isEmpty();
         assertThat(statusBody(headers, "/stock/inventory")).isEmpty();
+        assertThat(discardLogs.count()).isZero();
+    }
+
+    // ── Discard-log & stats (v0.1.35) ───────────────────────────────
+
+    @Test
+    void deleteExpiredItemIsCountedAsExpired() {
+        HttpHeaders headers = tenant("u-1", "h-1");
+        JsonNode item = createItem(headers, null, "Oude melk", 1, "fles",
+                LocalDate.now().minusDays(1).toString());
+
+        ResponseEntity<String> deleted = rest.exchange(
+                "http://localhost:" + port + "/stock/inventory/" + item.get("id").asString(),
+                HttpMethod.DELETE, new HttpEntity<>(headers), String.class);
+        assertThat(deleted.getStatusCode().value()).isEqualTo(204);
+
+        JsonNode stats = discardStats(headers);
+        assertThat(stats.get("week").get("expired").asLong()).isEqualTo(1);
+        assertThat(stats.get("month").get("expired").asLong()).isEqualTo(1);
+        assertThat(stats.get("year").get("expired").asLong()).isEqualTo(1);
+        // Niet weggegooid (nog in verval → "verlopen").
+        assertThat(stats.get("week").get("discarded").asLong()).isZero();
+    }
+
+    @Test
+    void deleteUnexpiredItemIsCountedAsDiscarded() {
+        HttpHeaders headers = tenant("u-1", "h-1");
+        JsonNode item = createItem(headers, null, "Melk", 1, "fles", null);
+
+        rest.exchange(
+                "http://localhost:" + port + "/stock/inventory/" + item.get("id").asString(),
+                HttpMethod.DELETE, new HttpEntity<>(headers), String.class);
+
+        JsonNode stats = discardStats(headers);
+        assertThat(stats.get("week").get("discarded").asLong()).isEqualTo(1);
+        assertThat(stats.get("year").get("discarded").asLong()).isEqualTo(1);
+        assertThat(stats.get("week").get("expired").asLong()).isZero();
+    }
+
+    @Test
+    void consumeIsNeverCountedAsDiscard() {
+        HttpHeaders headers = tenant("u-1", "h-1");
+        JsonNode item = createItem(headers, null, "Boter", 1, "pak",
+                LocalDate.now().minusDays(2).toString());
+
+        // Volledig verbruiken (body leeg = 204).
+        ResponseEntity<String> consumed = rest.exchange(
+                "http://localhost:" + port + "/stock/inventory/" + item.get("id").asString() + "/consume",
+                HttpMethod.POST, new HttpEntity<>(headers), String.class);
+        assertThat(consumed.getStatusCode().value()).isEqualTo(204);
+
+        JsonNode stats = discardStats(headers);
+        assertThat(stats.get("week").get("expired").asLong()).isZero();
+        assertThat(stats.get("week").get("discarded").asLong()).isZero();
+        assertThat(stats.get("year").get("expired").asLong()).isZero();
+    }
+
+    @Test
+    void discardStatsAreIsolatedPerHousehold() {
+        HttpHeaders h1 = tenant("u-1", "h-1");
+        HttpHeaders h2 = tenant("u-2", "h-2");
+
+        JsonNode item = createItem(h1, null, "Melk", 1, "fles",
+                LocalDate.now().minusDays(1).toString());
+        rest.exchange(
+                "http://localhost:" + port + "/stock/inventory/" + item.get("id").asString(),
+                HttpMethod.DELETE, new HttpEntity<>(h1), String.class);
+
+        // h-1 ziet 1 verlopen; h-2 ziet niets.
+        assertThat(discardStats(h1).get("week").get("expired").asLong()).isEqualTo(1);
+        JsonNode other = discardStats(h2);
+        assertThat(other.get("week").get("expired").asLong()).isZero();
+        assertThat(other.get("week").get("discarded").asLong()).isZero();
+    }
+
+    private JsonNode discardStats(HttpHeaders headers) {
+        ResponseEntity<String> response = rest.exchange(
+                "http://localhost:" + port + "/stock/inventory/discard-stats",
+                HttpMethod.GET, new HttpEntity<>(headers), String.class);
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
+        return json.readTree(response.getBody());
     }
 
     // ── Helpers ─────────────────────────────────────────────────────

@@ -1,5 +1,6 @@
 package be.kitchensync.stock.service;
 
+import be.kitchensync.stock.repository.DiscardLogRepository;
 import be.kitchensync.stock.repository.InventoryRepository;
 import be.kitchensync.stock.repository.LocationRepository;
 import lombok.RequiredArgsConstructor;
@@ -21,10 +22,12 @@ public class HouseholdCleanupService {
 
     private final InventoryRepository inventory;
     private final LocationRepository locations;
+    private final DiscardLogRepository discardLogs;
 
 
     public void deleteHouseholdData(String householdId) {
         inventory.deleteByHouseholdId(householdId);
         locations.deleteAllByHouseholdId(householdId);
+        discardLogs.deleteByHouseholdId(householdId);
     }
 }

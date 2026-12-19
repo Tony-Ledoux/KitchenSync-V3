@@ -1,14 +1,12 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
 import 'package:frontend/core/widgets/app_card.dart';
 import 'package:frontend/core/widgets/app_empty_state.dart';
-import 'package:frontend/core/widgets/app_error_retry.dart';
-import 'package:frontend/core/widgets/app_loading_view.dart';
+import 'package:frontend/core/widgets/app_list_state.dart';
 import 'package:frontend/core/widgets/app_snackbar.dart';
 import 'package:frontend/core/widgets/app_text_field.dart';
+import 'package:frontend/core/widgets/search_debounce.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
 import 'package:frontend/features/inventory/models/inventory_item.dart';
 import 'package:frontend/features/inventory/services/inventory_service.dart';
@@ -86,11 +84,10 @@ class _InventoryPageState extends State<InventoryPage> {
   static String _locFilterValue(String locationId) =>
       '$_locPrefix$locationId';
 
-  /// Server-side naam-zoek (350 ms gedebounced, zelfde patroon als
+  /// Server-side naam-zoek (350 ms gedebounced, zelfde atoom als
   /// de producten-/recepten-pagina's).
   final TextEditingController _search = TextEditingController();
-  Timer? _searchTimer;
-  static const Duration _searchDebounce = Duration(milliseconds: 350);
+  late final DebouncedSearch _debounce;
 
   List<InventoryItem> _items = const [];
   List<StorageLocation> _locations = const [];
@@ -107,6 +104,7 @@ class _InventoryPageState extends State<InventoryPage> {
     super.initState();
     _filter = widget.filter;
     InventoryService.changed.addListener(_reload);
+    _debounce = DebouncedSearch(const Duration(milliseconds: 350), _load);
     _load();
   }
 
@@ -122,7 +120,7 @@ class _InventoryPageState extends State<InventoryPage> {
   @override
   void dispose() {
     InventoryService.changed.removeListener(_reload);
-    _searchTimer?.cancel();
+    _debounce.dispose();
     _search.dispose();
     super.dispose();
   }
@@ -136,11 +134,6 @@ class _InventoryPageState extends State<InventoryPage> {
 
   bool get _filtering =>
       _filter != null || _search.text.trim().isNotEmpty;
-
-  void _searchChanged(String _) {
-    _searchTimer?.cancel();
-    _searchTimer = Timer(_searchDebounce, _load);
-  }
 
   void _setFilter(String? value) {
     if (_filter == value) return;
@@ -626,40 +619,35 @@ class _InventoryPageState extends State<InventoryPage> {
                 label: 'Zoeken',
                 icon: Icons.search,
                 hint: 'Naam of hoeveelheid (bv. melk, 250 g)',
-                onChanged: _searchChanged,
+                onChanged: (_) => _debounce.schedule(),
               ),
             ),
             // ── Lijst ──────────────────────────────────────────────────
             Expanded(
-              child: _loading
-                  ? const AppLoadingView()
-                  : _loadError != null
-                      ? AppErrorRetry(
-                          message: _loadError is ApiException
-                              ? (_loadError! as ApiException).message
-                              : 'De voorraad kon niet geladen worden.',
-                          onRetry: _load,
-                        )
-                      : _items.isEmpty
-                          ? (_filtering
-                              ? const AppEmptyState(
-                                  icon: Icons.search_off,
-                                  title: 'Geen resultaten.',
-                                  subtitle:
-                                      'Pas de zoekterm of het filter aan.',
-                                )
-                              : const AppEmptyState(
-                                  icon: Icons.inventory_2_outlined,
-                                  title: 'Nog geen voorraad.',
-                                  subtitle:
-                                      'Voeg je eerste item toe met de '
-                                          '"Voorraad toevoegen"-knop.',
-                                ))
-                          : ListView(
-                              padding: const EdgeInsets.fromLTRB(
-                                  16, 0, 16, 96),
-                              children: [_list(theme)],
-                            ),
+              child: AppListState(
+                loading: _loading,
+                error: _loadError,
+                fallback: 'De voorraad kon niet geladen worden.',
+                onRetry: _load,
+                hasItems: _items.isNotEmpty,
+                empty: _filtering
+                    ? const AppEmptyState(
+                        icon: Icons.search_off,
+                        title: 'Geen resultaten.',
+                        subtitle: 'Pas de zoekterm of het filter aan.',
+                      )
+                    : const AppEmptyState(
+                        icon: Icons.inventory_2_outlined,
+                        title: 'Nog geen voorraad.',
+                        subtitle:
+                            'Voeg je eerste item toe met de '
+                                '"Voorraad toevoegen"-knop.',
+                      ),
+                content: ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
+                  children: [_list(theme)],
+                ),
+              ),
             ),
           ],
         ),

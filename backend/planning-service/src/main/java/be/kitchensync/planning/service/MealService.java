@@ -40,12 +40,17 @@ public class MealService {
     private final AuthClient auth;
 
 
-    /** {@code POST /planning/meals}: maaltijd plannen. */
+    /**
+     * {@code POST /planning/meals}: maaltijd plannen. Verleden is
+     * alleen-lezen (v0.1.38): een datum vóór vandaag → {@code 400}.
+     */
     public MealDto create(String userId, String householdId, LocalDate date,
                           String recipeId, MealType type) {
         if (date == null || type == null) {
             throw new ApiException(400, "VALIDATION_ERROR", "De invoer is onvolledig of ongeldig.");
         }
+        PastGuard.requireTodayOrLater(date,
+                "Je kan geen maaltijd plannen in het verleden — die dag is alleen-lezen.");
         String name = recipes.requireRecipeName(userId, householdId, recipeId.trim());
         if (meals.existsByHouseholdIdAndDateAndType(householdId, date, type)) {
             throw new ApiException(409, "CONFLICT", "Er staat al een maaltijd van dat type op die dag.");
@@ -55,10 +60,18 @@ public class MealService {
         return MealDto.from(meals.save(meal));
     }
 
-    /** {@code PATCH /planning/meals/{id}}: dag verplaatsen en/of recept wijzigen. */
+    /**
+     * {@code PATCH /planning/meals/{id}}: dag verplaatsen en/of recept
+     * wijzigen. Verleden is alleen-lezen (v0.1.38): een maaltijd op een
+     * dag vóór vandaag kan niet meer gewijzigd worden, en verplaatsen naar
+     * een verleden-dag niet — allebei {@code 400}.
+     */
     public MealDto patch(String userId, String householdId, String mealId,
                          LocalDate newDate, String newRecipeId) {
         Meal meal = find(householdId, mealId);
+        LocalDate finalDate = newDate != null ? newDate : meal.getDate();
+        PastGuard.requireTodayOrLater(finalDate,
+                "Je kan een maaltijd uit het verleden niet meer wijzigen — die dag is alleen-lezen.");
         boolean changed = false;
         if (newDate != null && !newDate.equals(meal.getDate())) {
             meal.setDate(newDate);
@@ -83,9 +96,16 @@ public class MealService {
         return MealDto.from(meals.save(meal));
     }
 
-    /** {@code DELETE /planning/meals/{id}}: verwijderen. */
+    /**
+     * {@code DELETE /planning/meals/{id}}: verwijderen. Verleden is
+     * alleen-lezen (v0.1.38): een maaltijd op een dag vóór vandaag kan
+     * niet meer verwijderd worden — {@code 400}.
+     */
     public void delete(String householdId, String mealId) {
-        meals.delete(find(householdId, mealId));
+        Meal meal = find(householdId, mealId);
+        PastGuard.requireTodayOrLater(meal.getDate(),
+                "Je kan een maaltijd uit het verleden niet meer verwijderen — die dag is alleen-lezen.");
+        meals.delete(meal);
     }
 
     /**

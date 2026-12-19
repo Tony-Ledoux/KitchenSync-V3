@@ -113,11 +113,6 @@ class _MembersPageState extends State<MembersPage> {
     }
   }
 
-  String _message(Object e) {
-    if (e is ApiException) return e.message;
-    if (e is NetworkException) return e.message;
-    return 'De leden konden niet geladen worden.';
-  }
 
   // ── Acties ───────────────────────────────────────────────────────────
 
@@ -277,7 +272,10 @@ class _MembersPageState extends State<MembersPage> {
           ? const AppLoadingView()
           : _loadError != null
               ? AppErrorRetry(
-                  message: _message(_loadError!),
+                  message: errorMessage(
+                    _loadError!,
+                    fallback: 'De leden konden niet geladen worden.',
+                  ),
                   onRetry: _load,
                 )
               : RefreshIndicator(

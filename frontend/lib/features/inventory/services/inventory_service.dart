@@ -70,6 +70,16 @@ class InventoryService {
   Future<List<InventoryItem>> expiring({int days = 7}) =>
       _list('GET', '/stock/inventory/expiring?days=$days');
 
+  /// `GET /stock/inventory/discard-stats` (v0.1.35) — cumulatieve tellers
+  /// weggegooid & verlopen voor het Home-dashboard: de laatste 7/30/365
+  /// dagen, elk `{expired, discarded}`. Bron: de discard-logs van
+  /// `DELETE /stock/inventory/{id}`; `consume` telt níét mee.
+  Future<DiscardStats> discardStats() async {
+    final json = await _api.call('GET', '/stock/inventory/discard-stats')
+        as Map<String, dynamic>;
+    return DiscardStats.fromJson(json);
+  }
+
   /// `POST /stock/inventory` — nieuw voorraaditem.
   ///
   /// Exact één van [productId] óf [customName] (server: `400`).

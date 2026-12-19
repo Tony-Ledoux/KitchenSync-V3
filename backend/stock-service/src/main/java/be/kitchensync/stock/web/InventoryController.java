@@ -3,6 +3,7 @@ package be.kitchensync.stock.web;
 import be.kitchensync.stock.service.InventoryService;
 import be.kitchensync.stock.web.dto.ConsumeRequest;
 import be.kitchensync.stock.web.dto.CreateItemRequest;
+import be.kitchensync.stock.web.dto.DiscardStatsDto;
 import be.kitchensync.stock.web.dto.ItemDto;
 import be.kitchensync.stock.web.dto.PatchItemRequest;
 import be.kitchensync.stock.web.dto.SplitRequest;
@@ -53,6 +54,17 @@ public class InventoryController {
                                   @RequestHeader("X-Household-Id") String householdId,
                                   @RequestParam(defaultValue = "${stock.expiry-warning-days:7}") int days) {
         return inventoryService.expiring(householdId, days);
+    }
+
+    /**
+     * Cumulatieve tellers weggegooid & verlopen voor het Home-dashboard
+     * (v0.1.35): laatste 7 / 30 / 365 dagen, per venster
+     * {@code EXPIRED} vs. {@code DISCARDED}.
+     */
+    @GetMapping("/discard-stats")
+    public DiscardStatsDto discardStats(@RequestHeader("X-User-Id") String userId,
+                                        @RequestHeader("X-Household-Id") String householdId) {
+        return inventoryService.discardStats(householdId);
     }
 
     @PostMapping

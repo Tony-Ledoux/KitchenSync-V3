@@ -60,6 +60,17 @@ class PlanningIntegrationTest {
 
     private static final String WEEK = "2026-06-08"; // maandag
 
+    /**
+     * Schrijf-endpoints (meal-CRUD + apply) wijzen het verleden af (v0.1.38),
+     * dus die testen dateren relatief op vandaag; lees-endpoints mogen vaste
+     * (verlopen) dates houden — die blijven alleen-lezen leesbaar.
+     */
+    private static final java.time.LocalDate TODAY = java.time.LocalDate.now();
+
+    private static String day(long offset) {
+        return TODAY.plusDays(offset).toString();
+    }
+
     @LocalServerPort
     int port;
 
@@ -299,11 +310,12 @@ class PlanningIntegrationTest {
     void applyVervangtHetVensterAtoom() throws Exception {
         HttpHeaders h = tenant("u-1", "h-1");
 
+        // Venster start vandaag (v0.1.38: verleden is alleen-lezen).
         ResponseEntity<String> first = call(HttpMethod.POST, "/planning/week-menu/apply",
-                Map.of("from", WEEK, "days", List.of(
-                        Map.of("date", "2026-06-08", "recipeId", "r-kip", "type", "MAIN"),
-                        Map.of("date", "2026-06-08", "recipeId", "r-taart", "type", "DESSERT"),
-                        Map.of("date", "2026-06-12", "recipeId", "r-veggie", "type", "MAIN"))),
+                Map.of("from", day(0), "days", List.of(
+                        Map.of("date", day(0), "recipeId", "r-kip", "type", "MAIN"),
+                        Map.of("date", day(0), "recipeId", "r-taart", "type", "DESSERT"),
+                        Map.of("date", day(4), "recipeId", "r-veggie", "type", "MAIN"))),
                 h);
         assertThat(first.getStatusCode().value()).isEqualTo(200);
         JsonNode f = json.readTree(first.getBody());
@@ -314,23 +326,23 @@ class PlanningIntegrationTest {
         assertThat(f.path("meals").get(1).path("recipeSnapshotName").asString())
                 .isEqualTo("Gedempte kippendijen");
 
-        // Weekoverzicht toont het geplande.
-        JsonNode week = getJson(url("/planning/week?from=" + WEEK), h);
+        // Weekoverzicht toont het geplande (verjaardag-display wordt
+        // apart getest door weekToontAanwezigheidEnVerjaardag).
+        JsonNode week = getJson(url("/planning/week?from=" + day(0)), h);
         JsonNode d1 = week.path("days").get(0);
         assertThat(d1.path("main").path("recipeId").asString()).isEqualTo("r-kip");
         assertThat(d1.path("dessert").path("recipeId").asString()).isEqualTo("r-taart");
         JsonNode d5 = week.path("days").get(4);
         assertThat(d5.path("main").path("recipeId").asString()).isEqualTo("r-veggie");
-        assertThat(d5.path("birthday").get(0).asString()).isEqualTo("u-1");
 
         // Her-apply: het venster wordt VERVANGEN door 1 maaltijd.
         ResponseEntity<String> second = call(HttpMethod.POST, "/planning/week-menu/apply",
-                Map.of("from", WEEK, "days", List.of(
-                        Map.of("date", "2026-06-10", "recipeId", "r-soep", "type", "MAIN"))),
+                Map.of("from", day(0), "days", List.of(
+                        Map.of("date", day(2), "recipeId", "r-soep", "type", "MAIN"))),
                 h);
         assertThat(second.getStatusCode().value()).isEqualTo(200);
         assertThat(json.readTree(second.getBody()).path("meals").size()).isEqualTo(1);
-        week = getJson(url("/planning/week?from=" + WEEK), h);
+        week = getJson(url("/planning/week?from=" + day(0)), h);
         assertThat(week.path("days").get(0).path("main").isNull()).isTrue();
         assertThat(week.path("days").get(2).path("main").path("recipeId").asString())
                 .isEqualTo("r-soep");
@@ -340,21 +352,21 @@ class PlanningIntegrationTest {
     void applyMetOnbekendReceptWijzigtNiets() throws Exception {
         HttpHeaders h = tenant("u-1", "h-1");
         call(HttpMethod.POST, "/planning/week-menu/apply",
-                Map.of("from", WEEK, "days", List.of(
-                        Map.of("date", "2026-06-08", "recipeId", "r-kip", "type", "MAIN"))),
+                Map.of("from", day(0), "days", List.of(
+                        Map.of("date", day(0), "recipeId", "r-kip", "type", "MAIN"))),
                 h);
 
         // r-geen bestaat niet → 404 vóór het verwijderen.
         ResponseEntity<String> bad = call(HttpMethod.POST, "/planning/week-menu/apply",
-                Map.of("from", WEEK, "days", List.of(
-                        Map.of("date", "2026-06-12", "recipeId", "r-geen", "type", "MAIN"))),
+                Map.of("from", day(0), "days", List.of(
+                        Map.of("date", day(4), "recipeId", "r-geen", "type", "MAIN"))),
                 h);
         assertThat(bad.getStatusCode().value()).isEqualTo(404);
         assertThat(json.readTree(bad.getBody()).path("code").asString())
                 .isEqualTo("RESOURCE_NOT_FOUND");
 
         // De bestaande maaltijd staat nog.
-        JsonNode week = getJson(url("/planning/week?from=" + WEEK), h);
+        JsonNode week = getJson(url("/planning/week?from=" + day(0)), h);
         assertThat(week.path("days").get(0).path("main").path("recipeId").asString())
                 .isEqualTo("r-kip");
     }
@@ -363,18 +375,19 @@ class PlanningIntegrationTest {
     void applyWeigertBuitenVensterEnDubbelTypePerDag() throws Exception {
         HttpHeaders h = tenant("u-1", "h-1");
 
+        // "Buiten venster" = na het 7-dagen-venster (day(0)..day(6)).
         ResponseEntity<String> outside = call(HttpMethod.POST, "/planning/week-menu/apply",
-                Map.of("from", WEEK, "days", List.of(
-                        Map.of("date", "2026-06-15", "recipeId", "r-kip", "type", "MAIN"))),
+                Map.of("from", day(0), "days", List.of(
+                        Map.of("date", day(7), "recipeId", "r-kip", "type", "MAIN"))),
                 h);
         assertThat(outside.getStatusCode().value()).isEqualTo(400);
         assertThat(json.readTree(outside.getBody()).path("code").asString())
                 .isEqualTo("VALIDATION_ERROR");
 
         ResponseEntity<String> dup = call(HttpMethod.POST, "/planning/week-menu/apply",
-                Map.of("from", WEEK, "days", List.of(
-                        Map.of("date", "2026-06-08", "recipeId", "r-kip", "type", "MAIN"),
-                        Map.of("date", "2026-06-08", "recipeId", "r-soep", "type", "MAIN"))),
+                Map.of("from", day(0), "days", List.of(
+                        Map.of("date", day(0), "recipeId", "r-kip", "type", "MAIN"),
+                        Map.of("date", day(0), "recipeId", "r-soep", "type", "MAIN"))),
                 h);
         assertThat(dup.getStatusCode().value()).isEqualTo(409);
         assertThat(json.readTree(dup.getBody()).path("code").asString()).isEqualTo("CONFLICT");
@@ -387,7 +400,7 @@ class PlanningIntegrationTest {
         HttpHeaders h = tenant("u-1", "h-1");
 
         ResponseEntity<String> created = call(HttpMethod.POST, "/planning/meals",
-                Map.of("date", "2026-06-22", "recipeId", "r-kip", "type", "MAIN"), h);
+                Map.of("date", day(2), "recipeId", "r-kip", "type", "MAIN"), h);
         assertThat(created.getStatusCode().value()).isEqualTo(200);
         JsonNode m = json.readTree(created.getBody());
         String id = m.path("id").asString();
@@ -396,25 +409,25 @@ class PlanningIntegrationTest {
 
         // Dubbel (zelfde dag + type) → 409.
         ResponseEntity<String> dup = call(HttpMethod.POST, "/planning/meals",
-                Map.of("date", "2026-06-22", "recipeId", "r-soep", "type", "MAIN"), h);
+                Map.of("date", day(2), "recipeId", "r-soep", "type", "MAIN"), h);
         assertThat(dup.getStatusCode().value()).isEqualTo(409);
         assertThat(json.readTree(dup.getBody()).path("code").asString()).isEqualTo("CONFLICT");
         // Dessert mag wél dezelfde dag.
         ResponseEntity<String> dessert = call(HttpMethod.POST, "/planning/meals",
-                Map.of("date", "2026-06-22", "recipeId", "r-taart", "type", "DESSERT"), h);
+                Map.of("date", day(2), "recipeId", "r-taart", "type", "DESSERT"), h);
         assertThat(dessert.getStatusCode().value()).isEqualTo(200);
 
         // Onbekend recept → 404.
         ResponseEntity<String> bad = call(HttpMethod.POST, "/planning/meals",
-                Map.of("date", "2026-06-23", "recipeId", "r-geen", "type", "MAIN"), h);
+                Map.of("date", day(3), "recipeId", "r-geen", "type", "MAIN"), h);
         assertThat(bad.getStatusCode().value()).isEqualTo(404);
 
         // PATCH: dag verplaatsen, recept wijzigen (snapshot-update).
         ResponseEntity<String> patched = call(HttpMethod.PATCH, "/planning/meals/" + id,
-                Map.of("date", "2026-06-23", "recipeId", "r-taart"), h);
+                Map.of("date", day(3), "recipeId", "r-taart"), h);
         assertThat(patched.getStatusCode().value()).isEqualTo(200);
         JsonNode p = json.readTree(patched.getBody());
-        assertThat(p.path("date").asString()).isEqualTo("2026-06-23");
+        assertThat(p.path("date").asString()).isEqualTo(day(3));
         assertThat(p.path("recipeId").asString()).isEqualTo("r-taart");
         assertThat(p.path("recipeSnapshotName").asString()).isEqualTo("Verjaardagstaart");
 
@@ -430,6 +443,79 @@ class PlanningIntegrationTest {
                 .getStatusCode().value()).isEqualTo(204);
         assertThat(call(HttpMethod.DELETE, "/planning/meals/" + id, null, h)
                 .getStatusCode().value()).isEqualTo(404);
+    }
+
+    // ── Verleden is alleen-lezen (v0.1.38) ────────────────────────────
+
+    @Test
+    void plannenInHetVerledenIsVerboden() {
+        ResponseEntity<String> res = call(HttpMethod.POST, "/planning/meals",
+                Map.of("date", day(-1), "recipeId", "r-kip", "type", "MAIN"),
+                tenant("u-1", "h-1"));
+        assertThat(res.getStatusCode().value()).isEqualTo(400);
+        JsonNode body = json.readTree(res.getBody());
+        assertThat(body.path("code").asString()).isEqualTo("VALIDATION_ERROR");
+        assertThat(body.path("message").asString()).contains("alleen-lezen");
+        // Niets is aangemaakt.
+        assertThat(meals.count()).isZero();
+    }
+
+    @Test
+    void verhuisdVerledenMaaltijdKanNietGewijzigdOfVerwijderdWorden() {
+        HttpHeaders h = tenant("u-1", "h-1");
+        // Bestaande (historische) maaltijd rechtstreeks in de repo — die
+        // is vóór v0.1.38 gepland.
+        be.kitchensync.planning.domain.Meal past =
+                new be.kitchensync.planning.domain.Meal("m-past", "h-1", TODAY.minusDays(3),
+                        "r-kip", "Gedempte kippendijen",
+                        be.kitchensync.planning.domain.MealType.MAIN);
+        meals.save(past);
+
+        // PATCH → 400, ook al is het doelverleden een bestaande dag.
+        ResponseEntity<String> patch = call(HttpMethod.PATCH, "/planning/meals/m-past",
+                Map.of("recipeId", "r-soep"), h);
+        assertThat(patch.getStatusCode().value()).isEqualTo(400);
+        assertThat(json.readTree(patch.getBody()).path("code").asString())
+                .isEqualTo("VALIDATION_ERROR");
+        // Recept is ongewijzigd gebleven.
+        assertThat(meals.findById("m-past").orElseThrow().getRecipeId()).isEqualTo("r-kip");
+
+        // DELETE → 400; de rij staat er nog.
+        ResponseEntity<String> del = call(HttpMethod.DELETE, "/planning/meals/m-past",
+                null, h);
+        assertThat(del.getStatusCode().value()).isEqualTo(400);
+        assertThat(json.readTree(del.getBody()).path("code").asString())
+                .isEqualTo("VALIDATION_ERROR");
+        assertThat(meals.count()).isEqualTo(1);
+    }
+
+    @Test
+    void applyOpVerledenVensterIsVerboden() {
+        ResponseEntity<String> res = call(HttpMethod.POST, "/planning/week-menu/apply",
+                Map.of("from", day(-7), "days", List.of(
+                        Map.of("date", day(-5), "recipeId", "r-kip", "type", "MAIN"))),
+                tenant("u-1", "h-1"));
+        assertThat(res.getStatusCode().value()).isEqualTo(400);
+        assertThat(json.readTree(res.getBody()).path("code").asString())
+                .isEqualTo("VALIDATION_ERROR");
+        assertThat(json.readTree(res.getBody()).path("message").asString())
+                .contains("alleen-lezen");
+        assertThat(meals.count()).isZero();
+    }
+
+    @Test
+    void leesendpointsBlijkenWerkenOpVerleden() throws Exception {
+        // Een historische maaltijd blijft wél leesbaar via het weekoverzicht.
+        be.kitchensync.planning.domain.Meal past =
+                new be.kitchensync.planning.domain.Meal("m-lees", "h-1", TODAY.minusDays(1),
+                        "r-kip", "Gedempte kippendijen",
+                        be.kitchensync.planning.domain.MealType.MAIN);
+        meals.save(past);
+        HttpHeaders h = tenant("u-1", "h-1");
+
+        JsonNode week = getJson(url("/planning/week?from=" + day(-1)), h);
+        assertThat(week.path("days").get(0).path("main").path("recipeId").asString())
+                .isEqualTo("r-kip");
     }
 
     // ── Aanwezigheid (GET/PATCH /planning/presence) ──────────────────
@@ -538,8 +624,8 @@ class PlanningIntegrationTest {
     void interneCascadeVerwijdertMaaltijdenAanwezigheidEnBoodschappen() throws Exception {
         HttpHeaders h = tenant("u-1", "h-1");
         call(HttpMethod.POST, "/planning/meals",
-                Map.of("date", "2026-06-22", "recipeId", "r-kip", "type", "MAIN"), h);
-        call(HttpMethod.PATCH, "/planning/presence/2026-06-22",
+                Map.of("date", day(2), "recipeId", "r-kip", "type", "MAIN"), h);
+        call(HttpMethod.PATCH, "/planning/presence/" + day(2),
                 Map.of("absentProfileIds", List.of("c-1")), h);
         call(HttpMethod.POST, "/planning/shoppinglist",
                 Map.of("name", "Melk"), h);
@@ -721,11 +807,11 @@ class PlanningIntegrationTest {
         // Weekplan: r-kip (2,0 kg; 1,0 kg in huis → 1,0 tekort) +
         // r-pesto (0,2 kg; Tom vermijdt pesto → avoidedBy).
         call(HttpMethod.POST, "/planning/meals",
-                Map.of("date", "2026-06-08", "recipeId", "r-kip", "type", "MAIN"), h);
+                Map.of("date", day(0), "recipeId", "r-kip", "type", "MAIN"), h);
         call(HttpMethod.POST, "/planning/meals",
-                Map.of("date", "2026-06-09", "recipeId", "r-pesto", "type", "MAIN"), h);
+                Map.of("date", day(1), "recipeId", "r-pesto", "type", "MAIN"), h);
 
-        JsonNode res = getJson(url("/planning/missing-items?from=2026-06-08"), h);
+        JsonNode res = getJson(url("/planning/missing-items?from=" + day(0)), h);
         assertThat(res.path("unavailable").asBoolean()).isFalse();
         assertThat(res.path("mealsCount").asInt()).isEqualTo(2);
 
@@ -770,12 +856,12 @@ class PlanningIntegrationTest {
     void fromMissingToegtEnSlaatAlOngevinkteItemsOver() throws Exception {
         HttpHeaders h = tenant("u-1", "h-1");
         call(HttpMethod.POST, "/planning/meals",
-                Map.of("date", "2026-06-08", "recipeId", "r-kip", "type", "MAIN"), h);
+                Map.of("date", day(0), "recipeId", "r-kip", "type", "MAIN"), h);
 
         // 1) Tekort (Kip 1,0 kg) wordt toegevoegd.
         JsonNode first = json.readTree(call(HttpMethod.POST,
                 "/planning/shoppinglist/from-missing",
-                Map.of("from", "2026-06-08"), h).getBody());
+                Map.of("from", day(0)), h).getBody());
         assertThat(first.path("added").size()).isEqualTo(1);
         assertThat(first.path("skipped").asInt()).isZero();
         String kipId = first.path("added").get(0).path("id").asString();
@@ -785,7 +871,7 @@ class PlanningIntegrationTest {
         // 2) Al (ongevinkt) op de lijst → overgeslagen.
         JsonNode second = json.readTree(call(HttpMethod.POST,
                 "/planning/shoppinglist/from-missing",
-                Map.of("from", "2026-06-08"), h).getBody());
+                Map.of("from", day(0)), h).getBody());
         assertThat(second.path("added").size()).isZero();
         assertThat(second.path("skipped").asInt()).isEqualTo(1);
 
@@ -794,7 +880,7 @@ class PlanningIntegrationTest {
                 Map.of("checked", true), h);
         JsonNode third = json.readTree(call(HttpMethod.POST,
                 "/planning/shoppinglist/from-missing",
-                Map.of("from", "2026-06-08"), h).getBody());
+                Map.of("from", day(0)), h).getBody());
         assertThat(third.path("added").size()).isEqualTo(1);
         assertThat(third.path("skipped").asInt()).isZero();
     }
