@@ -43,7 +43,8 @@ Van Flutter-client tot datastore en terug. Alle nummers verwijzen naar
 
    ┌──────────────┐
    │  ai-service  │  :8086  (Postgres: AI-settings) — belt auth- + recipe-service
-   └──────────────┘  voor context, belt de LLM (BYO) rechtstreeks.
+   └──────────────┘  voor context, belt de LLM rechtstreeks met de opgeslagen
+                    huishoudens-key.
    ┌──────────────┐
    │ mail-service │  :8087  — e-mailuitgang voor auth-service (reset/email-change codes)
    └──────────────┘
@@ -209,7 +210,7 @@ sequenceDiagram
     participant PG as Postgres (settings)
     participant AU as auth-service
     participant RS as recipe-service
-    participant LLM as LLM-provider (BYO)
+    participant LLM as LLM-provider (huishoudens-instelling)
 
     C->>GW: POST /ai/generate-recipe {description?, category?, portions?}
     GW->>AI: (na filterketen) + X-User-Id, X-Household-Id, X-Household-Role
@@ -219,7 +220,7 @@ sequenceDiagram
     alt geen instelling
         AI-->>C: 400 LLM_CONFIG_MISSING (eigenaar moet eerst instellen)
     end
-    AI->>AI: AiKeyCipher.decrypt(apiKeyEnc)  (BYO-key, AES-lokaal)
+    AI->>AI: AiKeyCipher.decrypt(apiKeyEnc)  (opgeslagen huishoudens-key, AES-256-GCM)
     alt key niet leesbaar
         AI-->>C: 400 LLM_CONFIG_MISSING
     end
@@ -331,7 +332,7 @@ sessies van die gebruiker+huishouden (reuse-detectie → 401
 | `/planning/**` | planning | weekplanning, boodschappenlijst (SSE-events) |
 | `/stock/**` | stock | voorraad, locaties |
 | `/files` | file (RustFS) | upload/stroom/verwijder (JPEG/PNG) |
-| `/ai/settings`, `/ai/models` | ai | LLM-instelling (BYO-key) |
+| `/ai/settings`, `/ai/models` | ai | LLM-instelling per huishouden (OWNER beheert) |
 | `/ai/generate-recipe` | ai → auth+recipe+LLM | receptvoorstel (alleen voorstel) |
 
 Alles andere = **404** (de gateway routeert alleen de zes prefixes).

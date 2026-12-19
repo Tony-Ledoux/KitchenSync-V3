@@ -46,7 +46,7 @@ class CorsFilterTest {
     }
 
     @Test
-    void preflightAcceptsTokenAndLlmHeaders() {
+    void preflightAcceptsTokenHeaders() {
         // Spring eechoot de *gevraagde* headers terug; een niet-toegestane header
         // komt dan NIET terug in Access-Control-Allow-Headers en de browser
         // blokkeert de echte request (CORS-fout). Vraag dus alle app-headers op
@@ -55,14 +55,29 @@ class CorsFilterTest {
                 .header("Origin", "http://localhost:3000")
                 .header("Access-Control-Request-Method", "POST")
                 .header("Access-Control-Request-Headers",
-                        "authorization, x-refresh-token, x-llm-api-key")
+                        "authorization, x-refresh-token, content-type, x-request-id")
                 .exchange()
                 .expectStatus().isOk()
                 .expectHeader().values("Access-Control-Allow-Headers", values ->
                         assertThat(values)
                                 .anySatisfy(v -> assertThat(v.toLowerCase()).contains("authorization"))
                                 .anySatisfy(v -> assertThat(v.toLowerCase()).contains("x-refresh-token"))
-                                .anySatisfy(v -> assertThat(v.toLowerCase()).contains("x-llm-api-key")));
+                                .anySatisfy(v -> assertThat(v.toLowerCase()).contains("x-request-id")));
+    }
+
+    @Test
+    void preflightRejectsLlmHeaders() {
+        // De BYO-per-request modus is opgeheven (API.md §8): de LLM-instelling
+        // komt uitsluitend uit de opgeslagen huishoudens-instelling. De
+        // X-Llm-*-headers horen dus NIET in allowed-headers — een preflight die
+        // ze vraagt, wordt geweigerd (403) in plaats van ze te echoën.
+        client.options().uri("/ai/generate-recipe")
+                .header("Origin", "http://localhost:3000")
+                .header("Access-Control-Request-Method", "POST")
+                .header("Access-Control-Request-Headers",
+                        "x-llm-base-url, x-llm-api-key, x-llm-model")
+                .exchange()
+                .expectStatus().isForbidden();
     }
 
     @Test

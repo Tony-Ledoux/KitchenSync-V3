@@ -6486,3 +6486,87 @@ om de lijst) — daar is een atoom geen winst.
 **Status (2026-12-19):** `flutter analyze` schoon; **378/378 frontend
 tests groen** (de twee `recipe_rating_section`-tests die op de
 `star-N`-keys leunen slaan na de key-vrije display-rij).
+
+## Feature 72 — BYO-LLM-headers (`X-Llm-*`) definitief verwijderen (2026-12-19)
+
+Gebruikerstaak: "momenteel is er nog een 2e modus voor AI-gebruik met de
+header `X-Llm-Api-Key` … een restant van de BYO-uitwerking van vóór ik
+besliste dat de key huishoudgedeeld is. Enkel deze laatste overhouden."
+
+**AI (OpenCode/Qwen):**
+- Codebase-scans (grep op `X-Llm-*` / `BYO` / `llmApiKey`): de functionele
+  code gebruikte de header-modus al níét meer — `ai-service` haalt
+  uitsluitend de per-huishouden-instelling op (`AiSettingsRepository` +
+  `AiKeyCipher.decrypt`), en de Flutter-`AiService` stuurt géén
+  `X-Llm-*-headers` mee. De enige resterende *functionele* plek was de
+  gateway: `gateway.cors.allowed-headers` in `api-gateway/application.yml`
+  stond `X-Llm-Base-Url, X-Llm-Api-Key, X-Llm-Model` toe (browser-preflight
+  adverteerde de 2e modus dus nog), met `CorsFilterTest.preflightAcceptsTokenAndLlmHeaders`
+  als test die dat vastlegde.
+- `api-gateway/src/main/resources/application.yml`: de drie `X-Llm-*-headers`
+  uit `allowed-headers` gehaald (alleen `Authorization`, `Content-Type`,
+  `X-Refresh-Token`, `X-Request-Id` blijft); commentaar bijgewerkt.
+- `CorsFilterTest`: bestaande test hernoemd naar `preflightAcceptsTokenHeaders`
+  (nu ook `x-request-id`); nieuwe test `preflightRejectsLlmHeaders` bewijst
+  dat een preflight met de drie `X-Llm-*-headers` wordt geweigerd (403).
+- Actuele docs bijgewerkt (geen gedragswijziging, alleen de waarheid
+  vastleggen): `docs/API.md` §10 (CORS-headers, géén `X-Llm-*` meer),
+  `README.md` (architektuur/demo-flow/Secrets: key per huishouden,
+  AES-256-GCM-versleuteld opgeslagen, niet per request), `flow.md`
+  (AI-diagrammen/tabel: huishoudens-instelling i.p.v. BYO), en de
+  commentaar in `infra/docker-compose.yml` (postgres-ai).
+- Historische changelog-entries (API.md v0.1.21, Feature 0/32-logs in dit
+  bestand) bewust ongemoeid gelaten: die beschrijven wat er *was*.
+
+**Mens (beslissing):**
+- De key is huishoudgedeeld: OWNER beheert `PUT /ai/settings`, alle leden
+  gebruiken de opgeslagen instelling. Géén per-apparaat/per-request key meer.
+
+**Status (2026-12-19):** api-gateway `mvn verify` (incl. `CorsFilterTest`)
+groen — zie testoutput in de sessie.
+
+## Feature 73 — Tekstveld-validatie naar `Form` + validators (frontend) (2026-12-19)
+
+Gebruikerstaak: "Ik denk dat het beter is om met Form en validators te
+werken" — de handmatige `_error`-state + `onChanged`-wissen-patronen
+uit alle formulieren vervangen door Flutter `Form` + validators.
+
+**AI (OpenCode/Qwen):**
+- Nieuwe gedeelde bouwstenen: `frontend/lib/core/validators/validators.dart`
+  (`Validators`: required, email [incl. losse `loose`-vorm], password,
+  confirmPassword, notEqualTo, sixDigitCode, positiveNumber [met
+  `maxExclusive` voor verbruiken/splitsen], positiveInt, nonNegativeInt,
+  httpUrl, url, dmyDate, maxLength, compose — alle Nederlandse meldingen
+  1-op-1 de bestaande teksten) en `validator`-ondersteuning in
+  `AppTextField` (rendert dan een `TextFormField`; zonder validator
+  blijft het een `TextField`, zodat bestaande `find.widgetWithText(
+  AppTextField, …)`-finders werken), `AppPasswordField` en
+  `AppDateField`. Server-fouten blijven via `error:` op het veld (de
+  validator-fout wint als beide aanwezig zijn).
+- Omgezet naar `Form` + `AutovalidateMode.onUserInteraction`:
+  `url_dialog`, `storage_location_dialog`, `create_household_dialog`,
+  `invite_dialog`, `change_password_dialog`, `email_change_dialog`,
+  `accept_invitation_dialog`, `forgot_password_dialog` (code-veld nu
+  `AppTextField` met `inputFormatters` i.p.v. handmatig `_filterCode`),
+  `login_page`, `reset_password_page`, `ai_settings_page` (alleen de
+  base-URL-validator; lege API-key blijft bewust server-gevalideerd),
+  `child_profile_form_sheet`, `product_form_sheet` (categorie-datum via
+  `DropdownButtonFormField.validator`), `recipe_form_sheet` (naam /
+  porties / minuten / per-ingrediënt hoeveelheid+eenheid),
+  `shopping/widgets/add_item_sheet` (cross-field: aantal vereist
+  eenheid, op het eenheidsveld), `ai/widgets/ai_recipe_sheet`
+  (porties 1–30), `inventory/widgets/{add_item_sheet, consume_sheet,
+  split_sheet, item_action_sheet}` (modusselectie, `maxExclusive` =
+  voorraad, vervaldatum via `Validators.dmyDate`). Ster-rating
+  (`meal_rating_sheet`) is geen tekstveld en bleef ongemoeid.
+- Gedragsverschil (bewust): `Form.validate()` toont **alle** fouten
+  tegelijk i.p.v. één `early-return`-fout; drie tests die de oude
+  volgorde vastlegden (`products_page_test`, `recipes_page_test`) zijn
+  aangepast aan de nieuwe semantiek. Alle andere labels, meldingen,
+  iconen en endpoint-calls ongewijzigd.
+
+**Mens (beslissing):**
+- Keuze voor `Form` + validators i.p.v. handmatige `_error`-state.
+
+**Status (2026-12-19):** `flutter analyze` schoon; **378/378 frontend
+tests groen**.

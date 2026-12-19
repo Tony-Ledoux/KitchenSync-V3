@@ -2,7 +2,8 @@
 
 Huishouden-app: recepten (globale catalogus + eigen), maaltijdplanning met aanwezigheid,
 inventaris per opslaglocatie (ijskast / diepvriezer / kast) met vervaldata, boodschappenlijst
-met live-updates (SSE) en AI-gebruik (planningsvoorstel + recept-generatie, bring-your-own-key).
+met live-updates (SSE) en AI-gebruik (planningsvoorstel + recept-generatie,
+LLM-instelling per huishouden — de eigenaar beheert, alle leden gebruiken).
 Eén user kan lid zijn van meerdere huishoudens; elk huishouden heeft gezamenlijke kindprofielen
 (geen eigen login) met allergenen en weekroosters.
 
@@ -28,7 +29,7 @@ Eén user kan lid zijn van meerdere huishoudens; elk huishouden heeft gezamenlij
   │                               restjes · consume-boeking
   ├─ file-service     (RustFS)    media-upload/download (JPG/PNG ≤8MB) · tenant-check op pad
   ├─ ai-service                   LLM-proxy: /models · /suggest-menu · /generate-recipe
-  │                               (OpenAI-compatibel, BYO-key, JSON-validatie)
+  │                               (OpenAI-compatibel, key per huishouden, JSON-validatie)
   └─ mail-service                 dunne SMTP-relay: POST /mail/send — intern-only,
                                   géén gateway-route; auth-service mailt hier via
 
@@ -98,10 +99,11 @@ cd backend/auth-service && mvn verify        # (idem voor de andere 7 modules)
 3. Recept forken/plannen → "koken starten" → voorraad afvinken → GEDAAN → raten.
 4. Restjes bewaren → terug te vinden in de inventaris en in missing-items.
 5. Boodschappenlijst in twee app-schermen live updaten (SSE).
-6. AI: "voorstel een menu voor deze week" en "genereer een recept" (BYO LLM-key).
+6. AI: "voorstel een menu voor deze week" en "genereer een recept" (LLM-instelling per huishouden).
 
 ## Secrets
 
 Er staan **geen** secrets in de repository. `infra/.env` en `infra/keys/` zijn git-ge-ignored;
-`.env.example` en de keygen-script zijn de template. LLM-keys reizen per request mee
-(BYO) en worden nergens opgeslagen.
+`.env.example` en de keygen-script zijn de template. LLM-keys worden per huishouden
+AES-256-GCM-versleuteld opgeslagen op de ai-service en nooit naar een client
+teruggegeven (API.md §8).

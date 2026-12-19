@@ -778,7 +778,8 @@ afgegeven.
     onbekende origin → `403`.
   - methods `GET,POST,PUT,PATCH,DELETE,OPTIONS,HEAD`;
     headers incl. `Authorization`, `X-Refresh-Token`, `X-Request-Id`
-    (generate/cancel-correlatie, §8 v0.1.27) en de BYO-LLM-headers.
+    (generate/cancel-correlatie, §8 v0.1.27). Er zijn **géén `X-Llm-*-headers`**
+    meer: de LLM-instelling komt uitsluitend uit de opgeslagen huishoudens-instelling (§8).
   - **exposed headers**: `X-Access-Token`, `X-Refresh-Token`, `Retry-After` —
     de roterende tokens moeten uit de response leesbaar zijn in de browser.
   - `allowCredentials=false` (auth is header-based, geen cookies);

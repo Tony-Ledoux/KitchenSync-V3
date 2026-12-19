@@ -218,8 +218,7 @@ services:
       retries: 12
 
   # ai-service: per-huishouden LLM-instellingen (API.md §8, v0.1.21) —
-  # de API-key staat hier AES-256-GCM-versleuteld (nieuws, vóór v0.1.21
-  # was de LLM-key puur BYO-per-request en had de service géén DB).
+  # de API-key staat hier AES-256-GCM-versleuteld.
   postgres-ai:
     image: postgres:16
     networks:
