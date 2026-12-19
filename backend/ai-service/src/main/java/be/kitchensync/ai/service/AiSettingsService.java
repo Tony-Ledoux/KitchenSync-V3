@@ -8,6 +8,7 @@ import be.kitchensync.ai.security.AiKeyCipher;
 import be.kitchensync.ai.web.ApiException;
 import be.kitchensync.ai.web.AiSettingsView;
 import be.kitchensync.ai.web.SaveSettingsRequest;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,17 +33,12 @@ import java.util.List;
  * nooit uit de body (AGENTS.md).
  */
 @Service
+@RequiredArgsConstructor
 public class AiSettingsService {
 
     private final AiSettingsRepository settings;
     private final AiKeyCipher cipher;
     private final LlmClient llm;
-
-    public AiSettingsService(AiSettingsRepository settings, AiKeyCipher cipher, LlmClient llm) {
-        this.settings = settings;
-        this.cipher = cipher;
-        this.llm = llm;
-    }
 
     /** {@code GET /ai/settings} (elk lid): ingesteld? + veilige view. */
     @Transactional(readOnly = true)

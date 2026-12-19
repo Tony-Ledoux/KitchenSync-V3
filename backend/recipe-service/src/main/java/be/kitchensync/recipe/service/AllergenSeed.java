@@ -2,8 +2,8 @@ package be.kitchensync.recipe.service;
 
 import be.kitchensync.recipe.domain.Allergen;
 import be.kitchensync.recipe.repository.AllergenRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
@@ -13,16 +13,12 @@ import org.springframework.stereotype.Component;
  * Idempotent: alleen ontbrekende allergenen worden aangemaakt; bestaande
  * documenten (eventueel aangepaste naam/voorbeelden) blijven onaangetast.
  */
+@Slf4j
 @Component
+@RequiredArgsConstructor
 public class AllergenSeed implements ApplicationRunner {
 
-    private static final Logger log = LoggerFactory.getLogger(AllergenSeed.class);
-
     private final AllergenRepository repository;
-
-    public AllergenSeed(AllergenRepository repository) {
-        this.repository = repository;
-    }
 
     @Override
     public void run(ApplicationArguments args) {

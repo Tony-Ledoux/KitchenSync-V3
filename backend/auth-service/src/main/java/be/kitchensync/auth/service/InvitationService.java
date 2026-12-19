@@ -16,6 +16,7 @@ import be.kitchensync.auth.web.dto.AcceptInvitationRequest;
 import be.kitchensync.auth.web.dto.CreateInvitationRequest;
 import be.kitchensync.auth.web.dto.InvitationDto;
 import be.kitchensync.auth.web.dto.LoginResponse;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -42,6 +43,7 @@ import java.util.UUID;
  * </ul>
  */
 @Service
+@RequiredArgsConstructor
 public class InvitationService {
 
     private final InvitationRepository invitations;
@@ -51,22 +53,6 @@ public class InvitationService {
     private final InvitationProperties invitationProperties;
     private final AuthMailComposer mailComposer;
     private final AuthService authService;
-
-    public InvitationService(InvitationRepository invitations,
-                             UserRepository users,
-                             MembershipRepository memberships,
-                             TenancyGuard tenancy,
-                             InvitationProperties invitationProperties,
-                             AuthMailComposer mailComposer,
-                             AuthService authService) {
-        this.invitations = invitations;
-        this.users = users;
-        this.memberships = memberships;
-        this.tenancy = tenancy;
-        this.invitationProperties = invitationProperties;
-        this.mailComposer = mailComposer;
-        this.authService = authService;
-    }
 
     /**
      * Nieuwe uitnodiging (elke lid mag uitnodigen) + e-mail (best-effort).

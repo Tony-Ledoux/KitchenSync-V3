@@ -6,6 +6,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.IdClass;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import lombok.Getter;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -30,6 +31,7 @@ import java.util.List;
                 columnNames = {"household_id", "date"})
 })
 @IdClass(DayPresence.DayPresenceKey.class)
+@Getter
 public class DayPresence {
 
     @Id
@@ -54,14 +56,6 @@ public class DayPresence {
         this.householdId = householdId;
         this.date = date;
         setAbsentProfileIds(absentProfileIds);
-    }
-
-    public String getHouseholdId() {
-        return householdId;
-    }
-
-    public LocalDate getDate() {
-        return date;
     }
 
     /** Afwezige profiel-ids (altijd een lijst, ook leeg). */
@@ -109,13 +103,5 @@ public class DayPresence {
             sb.append('"').append(clean.get(i).replace("\\", "\\\\").replace("\"", "\\\"")).append('"');
         }
         this.absentProfileIdsJson = sb.append(']').toString();
-    }
-
-    public String getAbsentProfileIdsJson() {
-        return absentProfileIdsJson;
-    }
-
-    public void setAbsentProfileIdsJson(String absentProfileIdsJson) {
-        this.absentProfileIdsJson = absentProfileIdsJson;
     }
 }

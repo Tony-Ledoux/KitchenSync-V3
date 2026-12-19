@@ -1,8 +1,7 @@
 package be.kitchensync.auth.service;
 
 import be.kitchensync.auth.config.CascadeProperties;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
@@ -16,10 +15,9 @@ import java.util.List;
  * niet blokkeren — falen wordt gelogd, de data van de overige services wordt
  * later opgeruimd door hun eigen GC (API.md §4: "foto's blijven in storage tot GC").
  */
+@Slf4j
 @Component
 public class HouseholdCascadeClient {
-
-    private static final Logger log = LoggerFactory.getLogger(HouseholdCascadeClient.class);
 
     private final List<String> baseUrls;
     private final RestClient rest = RestClient.create();

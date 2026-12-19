@@ -4,6 +4,7 @@ import be.kitchensync.auth.domain.HouseholdRole;
 import be.kitchensync.auth.domain.Membership;
 import be.kitchensync.auth.repository.MembershipRepository;
 import be.kitchensync.auth.web.ApiException;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 /**
@@ -18,13 +19,10 @@ import org.springframework.stereotype.Component;
  * </ul>
  */
 @Component
+@RequiredArgsConstructor
 public class TenancyGuard {
 
     private final MembershipRepository memberships;
-
-    public TenancyGuard(MembershipRepository memberships) {
-        this.memberships = memberships;
-    }
 
     /** Lidmaatschap vereist (rol onbesproken); niet-lid → 404. */
     public Membership requireMember(String householdId, String userId) {

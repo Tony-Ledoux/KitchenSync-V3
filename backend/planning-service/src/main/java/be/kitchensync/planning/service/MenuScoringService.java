@@ -1,5 +1,6 @@
 package be.kitchensync.planning.service;
 
+import lombok.RequiredArgsConstructor;
 import be.kitchensync.planning.client.ProfileView;
 import be.kitchensync.planning.client.Rating;
 
@@ -16,13 +17,13 @@ import java.util.Set;
  * ×{@code birthdayWeight} (config {@code planning.birthday-weight},
  * default 2). Geen enkele aanwezige heeft gerateerd → {@code null}.
  */
+@RequiredArgsConstructor
+
 public class MenuScoringService {
 
     private final int birthdayWeight;
 
-    public MenuScoringService(int birthdayWeight) {
-        this.birthdayWeight = Math.max(1, birthdayWeight);
-    }
+
 
     /**
      * @param ratings          alle ratings van dit huishouden op het recept

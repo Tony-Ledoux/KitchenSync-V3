@@ -5,6 +5,8 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Index;
 import jakarta.persistence.Table;
+import lombok.Getter;
+import lombok.Setter;
 
 import java.time.Instant;
 
@@ -17,6 +19,8 @@ import java.time.Instant;
  * user+huishouden worden ingetrokken (401 SESSION_COMPROMISED).
  */
 @Entity
+@Getter
+@Setter
 @Table(name = "refresh_sessions",
         indexes = @Index(name = "idx_refresh_session_user_household", columnList = "user_id, household_id"))
 public class RefreshSession {
@@ -58,34 +62,7 @@ public class RefreshSession {
         this.expiresAt = expiresAt;
     }
 
-    public String getId() {
-        return id;
-    }
-
-    public String getUserId() {
-        return userId;
-    }
-
-    public String getHouseholdId() {
-        return householdId;
-    }
-
-    public String getTokenHash() {
-        return tokenHash;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
-    public Instant getExpiresAt() {
-        return expiresAt;
-    }
-
-    public Instant getReplacedAt() {
-        return replacedAt;
-    }
-
+    /** Rotatie: deze token is al ingewisseld — presentatie ervan = reuse. */
     public void markReplaced(Instant now) {
         this.replacedAt = now;
     }

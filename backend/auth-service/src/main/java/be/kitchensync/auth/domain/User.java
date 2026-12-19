@@ -8,6 +8,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.OrderColumn;
 import jakarta.persistence.Table;
+import lombok.Getter;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -17,8 +18,13 @@ import java.util.List;
 /**
  * Account-houder (API.md §3). Gebruikers hebben géén eigen huishouden —
  * lidmaatschap wonen in {@link Membership}.
+ *
+ * <p>Reads gaan via Lombok {@link Getter}; <b>schrijven</b> blijft expliciet
+ * (elke mutator ververs {@link #updatedAt} zelf — die side-effect is
+ * bewust in de code, niet in een annotation).
  */
 @Entity
+@Getter
 @Table(name = "users")
 public class User {
 
@@ -80,29 +86,9 @@ public class User {
         this.name = name;
     }
 
-    public String getId() {
-        return id;
-    }
-
-    public String getEmail() {
-        return email;
-    }
-
-    public String getPasswordHash() {
-        return passwordHash;
-    }
-
-    public String getName() {
-        return name;
-    }
-
     public void setName(String name) {
         this.name = name;
         this.updatedAt = Instant.now();
-    }
-
-    public String getAvatarRef() {
-        return avatarRef;
     }
 
     public void setAvatarRef(String avatarRef) {
@@ -110,26 +96,14 @@ public class User {
         this.updatedAt = Instant.now();
     }
 
-    public LocalDate getBirthDate() {
-        return birthDate;
-    }
-
     public void setBirthDate(LocalDate birthDate) {
         this.birthDate = birthDate;
         this.updatedAt = Instant.now();
     }
 
-    public List<String> getAllergens() {
-        return allergens;
-    }
-
     public void setAllergens(List<String> allergens) {
         this.allergens = allergens == null ? new ArrayList<>() : new ArrayList<>(allergens);
         this.updatedAt = Instant.now();
-    }
-
-    public List<String> getAvoidProducts() {
-        return avoidProducts;
     }
 
     public void setAvoidProducts(List<String> avoidProducts) {
@@ -149,13 +123,5 @@ public class User {
 
     public void touch() {
         this.updatedAt = Instant.now();
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
-    public Instant getUpdatedAt() {
-        return updatedAt;
     }
 }

@@ -1,7 +1,6 @@
 package be.kitchensync.planning.sse;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -26,9 +25,8 @@ import java.util.concurrent.CopyOnWriteArraySet;
  * infra (gateway/Netty) zodat die hem niet als inactief afsluiten.
  */
 @Component
+@Slf4j
 public class ShoppingListEvents {
-
-    private static final Logger log = LoggerFactory.getLogger(ShoppingListEvents.class);
 
     private final Map<String, Set<SseEmitter>> emitters = new ConcurrentHashMap<>();
 

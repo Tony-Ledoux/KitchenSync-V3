@@ -3,6 +3,7 @@ package be.kitchensync.auth.web;
 import be.kitchensync.auth.service.InvitationService;
 import be.kitchensync.auth.web.dto.AcceptInvitationRequest;
 import be.kitchensync.auth.web.dto.LoginResponse;
+import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -19,13 +20,10 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/auth/invitations")
+@RequiredArgsConstructor
 public class InvitationController {
 
     private final InvitationService invitationService;
-
-    public InvitationController(InvitationService invitationService) {
-        this.invitationService = invitationService;
-    }
 
     @PostMapping("/accept")
     public LoginResponse accept(@RequestHeader("X-User-Id") String userId,

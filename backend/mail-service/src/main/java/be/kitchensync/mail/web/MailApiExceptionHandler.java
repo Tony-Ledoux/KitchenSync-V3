@@ -2,8 +2,8 @@ package be.kitchensync.mail.web;
 
 import be.kitchensync.mail.service.MailSendException;
 import jakarta.validation.ConstraintViolationException;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import java.util.List;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -18,10 +18,9 @@ import java.util.Map;
  * {@code {code, message, details?}} — message in het Nederlands,
  * géén stacktraces naar de client.
  */
+@Slf4j
 @RestControllerAdvice
 public class MailApiExceptionHandler {
-
-    private static final Logger log = LoggerFactory.getLogger(MailApiExceptionHandler.class);
 
     public record ErrorBody(String code, String message, Map<String, Object> details) {
         public ErrorBody(String code, String message) {
@@ -41,7 +40,7 @@ public class MailApiExceptionHandler {
     public ResponseEntity<ErrorBody> handleValidation(MethodArgumentNotValidException ex) {
         Map<String, Object> details = new LinkedHashMap<>();
         ex.getBindingResult().getFieldErrors()
-                .forEach(fe -> details.put(fe.getField(), java.util.List.of(fe.getDefaultMessage())));
+                .forEach(fe -> details.put(fe.getField(), List.of(fe.getDefaultMessage())));
         return ResponseEntity.badRequest()
                 .body(new ErrorBody("VALIDATION_ERROR", "De invoer is onvolledig of ongeldig.", details));
     }
@@ -51,7 +50,7 @@ public class MailApiExceptionHandler {
         Map<String, Object> details = new LinkedHashMap<>();
         ex.getConstraintViolations()
                 .forEach(v -> details.put(String.valueOf(v.getPropertyPath()),
-                        java.util.List.of(v.getMessage())));
+                        List.of(v.getMessage())));
         return ResponseEntity.badRequest()
                 .body(new ErrorBody("VALIDATION_ERROR", "De invoer is onvolledig of ongeldig.", details));
     }

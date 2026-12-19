@@ -4,8 +4,7 @@ import be.kitchensync.ai.service.RecipeGenerationService;
 import be.kitchensync.ai.web.dto.GenerateRecipeRequest;
 import be.kitchensync.ai.web.dto.RecipeProposal;
 import jakarta.validation.Valid;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -58,11 +57,10 @@ import java.util.concurrent.ExecutionException;
  *       een te-voorkomend allergeen (geen automatische fix: veilig weigeren).</li>
  * </ul>
  */
+@Slf4j
 @RestController
 @RequestMapping("/ai")
 public class GenerateRecipeController {
-
-    private static final Logger log = LoggerFactory.getLogger(GenerateRecipeController.class);
 
     private final RecipeGenerationService service;
     private final InFlightCancellations inFlight;

@@ -7,6 +7,7 @@ import be.kitchensync.recipe.web.ApiException;
 import be.kitchensync.recipe.web.dto.RateRecipeRequest;
 import be.kitchensync.recipe.web.dto.RatingAverageDto;
 import be.kitchensync.recipe.web.dto.RecipeRatingDto;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -32,19 +33,12 @@ import java.util.UUID;
  * buiten-jouw-tenant = {@code 404}.
  */
 @Service
+@RequiredArgsConstructor
 public class RecipeRatingService {
 
     private final RecipeRepository recipes;
     private final RecipeRatingRepository ratings;
     private final HouseholdClient householdClient;
-
-    public RecipeRatingService(RecipeRepository recipes,
-                               RecipeRatingRepository ratings,
-                               HouseholdClient householdClient) {
-        this.recipes = recipes;
-        this.ratings = ratings;
-        this.householdClient = householdClient;
-    }
 
     // ── Schrijven ───────────────────────────────────────────────────────
 

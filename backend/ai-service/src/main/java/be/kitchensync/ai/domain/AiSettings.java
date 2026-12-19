@@ -4,6 +4,9 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.Setter;
 
 import java.time.Instant;
 
@@ -17,6 +20,9 @@ import java.time.Instant;
  * de repo — en evenmin in cleartext in de DB).
  */
 @Entity
+@Getter
+@Setter
+@AllArgsConstructor
 @Table(name = "ai_settings")
 public class AiSettings {
 
@@ -37,56 +43,7 @@ public class AiSettings {
     @Column(name = "updated_at")
     private Instant updatedAt;
 
-    /** JPA-only. */
+    /** JPA-only (reflection; Lombok genereert de rest). */
     protected AiSettings() {
-    }
-
-    public AiSettings(String householdId, String baseUrl, String apiKeyEnc,
-                       String model, Instant updatedAt) {
-        this.householdId = householdId;
-        this.baseUrl = baseUrl;
-        this.apiKeyEnc = apiKeyEnc;
-        this.model = model;
-        this.updatedAt = updatedAt;
-    }
-
-    public String getHouseholdId() {
-        return householdId;
-    }
-
-    public void setHouseholdId(String householdId) {
-        this.householdId = householdId;
-    }
-
-    public String getBaseUrl() {
-        return baseUrl;
-    }
-
-    public void setBaseUrl(String baseUrl) {
-        this.baseUrl = baseUrl;
-    }
-
-    public String getApiKeyEnc() {
-        return apiKeyEnc;
-    }
-
-    public void setApiKeyEnc(String apiKeyEnc) {
-        this.apiKeyEnc = apiKeyEnc;
-    }
-
-    public String getModel() {
-        return model;
-    }
-
-    public void setModel(String model) {
-        this.model = model;
-    }
-
-    public Instant getUpdatedAt() {
-        return updatedAt;
-    }
-
-    public void setUpdatedAt(Instant updatedAt) {
-        this.updatedAt = updatedAt;
     }
 }

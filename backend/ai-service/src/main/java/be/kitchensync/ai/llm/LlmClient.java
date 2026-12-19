@@ -164,7 +164,7 @@ public class LlmClient {
             }
             return parseModels(resp.body());
         } catch (IOException | InterruptedException e) {
-            if (e instanceof InterruptedException ie) {
+            if (e instanceof InterruptedException) {
                 Thread.currentThread().interrupt();
             }
             throw new ApiException(502, "LLM_UPSTREAM_ERROR",

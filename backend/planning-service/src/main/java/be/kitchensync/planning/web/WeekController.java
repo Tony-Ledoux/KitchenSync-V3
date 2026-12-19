@@ -1,5 +1,6 @@
 package be.kitchensync.planning.web;
 
+import lombok.RequiredArgsConstructor;
 import be.kitchensync.planning.service.MealService;
 import be.kitchensync.planning.web.dto.WeekResponse;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -10,14 +11,13 @@ import org.springframework.web.bind.annotation.RestController;
 
 /** Weekoverzicht (API.md §5, v0.1.33). */
 @RestController
+@RequiredArgsConstructor
 @RequestMapping("/planning/week")
 public class WeekController {
 
     private final MealService mealService;
 
-    public WeekController(MealService mealService) {
-        this.mealService = mealService;
-    }
+
 
     /**
      * 7 dagen vanaf {@code from} (default = eerstvolgende maandag) met

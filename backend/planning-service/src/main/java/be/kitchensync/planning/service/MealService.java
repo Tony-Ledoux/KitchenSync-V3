@@ -1,5 +1,6 @@
 package be.kitchensync.planning.service;
 
+import lombok.RequiredArgsConstructor;
 import be.kitchensync.planning.client.AuthClient;
 import be.kitchensync.planning.client.ProfileView;
 import be.kitchensync.planning.client.RecipeClient;
@@ -30,6 +31,7 @@ import java.util.stream.Collectors;
  * = 404.
  */
 @Service
+@RequiredArgsConstructor
 public class MealService {
 
     private final MealRepository meals;
@@ -37,15 +39,6 @@ public class MealService {
     private final RecipeClient recipes;
     private final AuthClient auth;
 
-    public MealService(MealRepository meals,
-                       DayPresenceRepository presence,
-                       RecipeClient recipes,
-                       AuthClient auth) {
-        this.meals = meals;
-        this.presence = presence;
-        this.recipes = recipes;
-        this.auth = auth;
-    }
 
     /** {@code POST /planning/meals}: maaltijd plannen. */
     public MealDto create(String userId, String householdId, LocalDate date,

@@ -1,5 +1,6 @@
 package be.kitchensync.planning.service;
 
+import lombok.RequiredArgsConstructor;
 import be.kitchensync.planning.client.AuthClient;
 import be.kitchensync.planning.client.ProfileView;
 import be.kitchensync.planning.client.RecipeClient;
@@ -51,6 +52,7 @@ import java.util.Set;
  * anti-lek, nooit een 502-equivalent.
  */
 @Service
+@RequiredArgsConstructor
 public class MissingItemsService {
 
     private static final int WEEK_DAYS = 7;
@@ -61,15 +63,7 @@ public class MissingItemsService {
     private final RecipeClient recipes;
     private final StockClient stock;
 
-    public MissingItemsService(MealRepository meals,
-                               AuthClient auth,
-                               RecipeClient recipes,
-                               StockClient stock) {
-        this.meals = meals;
-        this.auth = auth;
-        this.recipes = recipes;
-        this.stock = stock;
-    }
+
 
     public MissingItemsResponse compute(String userId, String householdId,
                                         LocalDate from, boolean strict) {

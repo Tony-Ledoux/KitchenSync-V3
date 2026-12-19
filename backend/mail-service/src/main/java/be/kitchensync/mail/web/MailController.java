@@ -3,6 +3,7 @@ package be.kitchensync.mail.web;
 import be.kitchensync.mail.service.MailRelayService;
 import be.kitchensync.mail.web.dto.SendMailRequest;
 import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -16,13 +17,10 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/mail")
+@RequiredArgsConstructor
 public class MailController {
 
     private final MailRelayService relay;
-
-    public MailController(MailRelayService relay) {
-        this.relay = relay;
-    }
 
     /**
      * Synchroon versturen: {@code 200} = geaccepteerd door de SMTP-server;

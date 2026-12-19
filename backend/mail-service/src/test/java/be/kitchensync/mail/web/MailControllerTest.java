@@ -4,20 +4,21 @@ import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.client.HttpComponentsClientHttpRequestFactory;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.client.RestTemplate;
-import org.springframework.web.client.ResponseErrorHandler;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 
@@ -54,33 +55,31 @@ class MailControllerTest {
     @BeforeEach
     void setUp() {
         org.mockito.Mockito.reset(sender);
-        this.rest = new RestTemplate(
-                new org.springframework.http.client.HttpComponentsClientHttpRequestFactory());
-        this.rest.setErrorHandler(new org.springframework.web.client.ResponseErrorHandler() {
-            @Override
-            public boolean hasError(org.springframework.http.client.ClientHttpResponse response) {
-                return false;
-            }
-        });
+        // Foutstatus (400/502) mag géén exception gooien — de tests checken
+        // het body-contract uit API.md §1.1 zelf.
+        this.rest = new RestTemplate(new HttpComponentsClientHttpRequestFactory());
+        this.rest.setErrorHandler(response -> false);
     }
 
     String url(String path) {
         return "http://localhost:" + port + path;
     }
 
-    private HttpEntity<Map<String, Object>> json(Map<String, Object> body) {
+    /** POST naar het endpoint en het error-body als {@code Map<String,Object>}. */
+    private ResponseEntity<Map<String, Object>> post(String path, Map<String, Object> body) {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
-        return new HttpEntity<>(body, headers);
+        return rest.exchange(url(path), HttpMethod.POST,
+                new HttpEntity<>(body, headers),
+                new ParameterizedTypeReference<Map<String, Object>>() {});
     }
 
     @Test
     void sendValidMailReturns200AndSends() {
         when(sender.createMimeMessage()).thenReturn(new MimeMessage(session));
 
-        ResponseEntity<Void> response = rest.exchange(url("/mail/send"), HttpMethod.POST,
-                json(Map.of("to", "tony@voorbeeld.be", "subject", "Hallo", "text", "Lichaam")),
-                Void.class);
+        ResponseEntity<Map<String, Object>> response =
+                post("/mail/send", Map.of("to", "tony@voorbeeld.be", "subject", "Hallo", "text", "Lichaam"));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         verify(sender).send(any(MimeMessage.class));
@@ -88,8 +87,8 @@ class MailControllerTest {
 
     @Test
     void missingFieldsReturn400ValidationError() {
-        ResponseEntity<Map> response = rest.exchange(url("/mail/send"), HttpMethod.POST,
-                json(Map.of("to", "x")), Map.class);
+        ResponseEntity<Map<String, Object>> response =
+                post("/mail/send", Map.of("to", "x"));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(response.getBody()).isNotNull();
@@ -100,9 +99,8 @@ class MailControllerTest {
 
     @Test
     void invalidEmailAddressReturns400() {
-        ResponseEntity<Map> response = rest.exchange(url("/mail/send"), HttpMethod.POST,
-                json(Map.of("to", "niet-een-adres", "subject", "Hallo", "text", "Lichaam")),
-                Map.class);
+        ResponseEntity<Map<String, Object>> response =
+                post("/mail/send", Map.of("to", "niet-een-adres", "subject", "Hallo", "text", "Lichaam"));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(response.getBody()).isNotNull();
@@ -112,12 +110,12 @@ class MailControllerTest {
 
     @Test
     void invalidBase64AttachmentReturns400() {
-        ResponseEntity<Map> response = rest.exchange(url("/mail/send"), HttpMethod.POST,
-                json(Map.of("to", "tony@voorbeeld.be", "subject", "Hallo", "text", "Lichaam",
-                        "attachments", java.util.List.of(Map.of(
+        ResponseEntity<Map<String, Object>> response =
+                post("/mail/send", Map.of(
+                        "to", "tony@voorbeeld.be", "subject", "Hallo", "text", "Lichaam",
+                        "attachments", List.of(Map.of(
                                 "fileName", "logo.png",
-                                "base64", "niet-base-64!!!")))),
-                Map.class);
+                                "base64", "niet-base-64!!!"))));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(response.getBody()).isNotNull();
@@ -131,9 +129,8 @@ class MailControllerTest {
         org.mockito.Mockito.doThrow(new RuntimeException("connect timeout"))
                 .when(sender).send(any(MimeMessage.class));
 
-        ResponseEntity<Map> response = rest.exchange(url("/mail/send"), HttpMethod.POST,
-                json(Map.of("to", "tony@voorbeeld.be", "subject", "Hallo", "text", "Lichaam")),
-                Map.class);
+        ResponseEntity<Map<String, Object>> response =
+                post("/mail/send", Map.of("to", "tony@voorbeeld.be", "subject", "Hallo", "text", "Lichaam"));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY);
         assertThat(response.getBody()).isNotNull();

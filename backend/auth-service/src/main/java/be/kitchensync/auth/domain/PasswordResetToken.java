@@ -5,6 +5,8 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import lombok.Getter;
+import lombok.Setter;
 
 import java.time.Instant;
 
@@ -26,6 +28,8 @@ import java.time.Instant;
  * éénmalig.
  */
 @Entity
+@Getter
+@Setter
 @Table(name = "password_reset_tokens",
         uniqueConstraints = @UniqueConstraint(columnNames = "token_hash"))
 public class PasswordResetToken {
@@ -77,42 +81,7 @@ public class PasswordResetToken {
         this.expiresAt = expiresAt;
     }
 
-    public String getId() {
-        return id;
-    }
-
-    public String getUserId() {
-        return userId;
-    }
-
-    public String getTokenHash() {
-        return tokenHash;
-    }
-
-    public String getCodeHash() {
-        return codeHash;
-    }
-
-    public String getConfirmTokenHash() {
-        return confirmTokenHash;
-    }
-
-    public void setConfirmTokenHash(String confirmTokenHash) {
-        this.confirmTokenHash = confirmTokenHash;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
-    public Instant getExpiresAt() {
-        return expiresAt;
-    }
-
-    public Instant getUsedAt() {
-        return usedAt;
-    }
-
+    /** Reset afgerond: ééénmalig, daarna niet meer herbruikbaar. */
     public void markUsed(Instant when) {
         this.usedAt = when;
     }

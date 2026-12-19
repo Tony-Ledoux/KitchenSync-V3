@@ -1,6 +1,7 @@
 package be.kitchensync.stock.web;
 
 import be.kitchensync.stock.service.HouseholdCleanupService;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -17,14 +18,12 @@ import org.springframework.web.bind.annotation.RestController;
  * dus {@code /internal/**} komt nooit via de gateway binnen.
  */
 @RestController
+@RequiredArgsConstructor
 @RequestMapping("/internal/households")
 public class InternalHouseholdsController {
 
     private final HouseholdCleanupService cleanup;
 
-    public InternalHouseholdsController(HouseholdCleanupService cleanup) {
-        this.cleanup = cleanup;
-    }
 
     @DeleteMapping("/{householdId}")
     public ResponseEntity<Void> delete(@PathVariable String householdId,

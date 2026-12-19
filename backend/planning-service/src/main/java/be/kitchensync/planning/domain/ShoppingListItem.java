@@ -5,6 +5,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Index;
 import jakarta.persistence.Table;
+import lombok.Getter;
 
 import java.time.Instant;
 
@@ -31,6 +32,7 @@ import java.time.Instant;
         @Index(name = "idx_shopping_household_created",
                 columnList = "household_id, created_at")
 })
+@Getter
 public class ShoppingListItem {
 
     @Id
@@ -83,25 +85,9 @@ public class ShoppingListItem {
         this.updatedAt = this.createdAt;
     }
 
-    public String getId() {
-        return id;
-    }
-
-    public String getHouseholdId() {
-        return householdId;
-    }
-
-    public String getName() {
-        return name;
-    }
-
     public void setName(String name) {
         this.name = name;
         this.updatedAt = Instant.now();
-    }
-
-    public Double getQuantity() {
-        return quantity;
     }
 
     public void setQuantity(Double quantity) {
@@ -109,17 +95,9 @@ public class ShoppingListItem {
         this.updatedAt = Instant.now();
     }
 
-    public String getUnit() {
-        return unit;
-    }
-
     public void setUnit(String unit) {
         this.unit = unit;
         this.updatedAt = Instant.now();
-    }
-
-    public boolean isChecked() {
-        return checked;
     }
 
     public void setChecked(boolean checked) {
@@ -127,29 +105,13 @@ public class ShoppingListItem {
         this.updatedAt = Instant.now();
     }
 
-    public String getCheckedBy() {
-        return checkedBy;
-    }
-
     public void setCheckedBy(String checkedBy) {
         this.checkedBy = checkedBy;
         this.updatedAt = Instant.now();
     }
 
-    public String getAddedBy() {
-        return addedBy;
-    }
-
     public void setAddedBy(String addedBy) {
         this.addedBy = addedBy;
         this.updatedAt = Instant.now();
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
-    public Instant getUpdatedAt() {
-        return updatedAt;
     }
 }

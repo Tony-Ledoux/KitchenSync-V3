@@ -6,6 +6,7 @@ import be.kitchensync.auth.web.ApiException;
 import be.kitchensync.auth.web.dto.ChildDto;
 import be.kitchensync.auth.web.dto.CreateChildRequest;
 import be.kitchensync.auth.web.dto.PatchChildRequest;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -17,15 +18,11 @@ import java.util.UUID;
  * beheerd door alle leden (elke lid mag aanpassen/verwijderen).
  */
 @Service
+@RequiredArgsConstructor
 public class ChildProfileService {
 
     private final ChildProfileRepository children;
     private final TenancyGuard tenancy;
-
-    public ChildProfileService(ChildProfileRepository children, TenancyGuard tenancy) {
-        this.children = children;
-        this.tenancy = tenancy;
-    }
 
     @Transactional(readOnly = true)
     public List<ChildDto> list(String householdId, String callerId) {

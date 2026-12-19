@@ -3,6 +3,7 @@ package be.kitchensync.recipe.service;
 import be.kitchensync.recipe.domain.Category;
 import be.kitchensync.recipe.repository.CategoryRepository;
 import be.kitchensync.recipe.web.dto.CategoryDto;
+import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 
@@ -13,13 +14,10 @@ import java.util.List;
  * alleen-lezen voor alle geauthenticeerde gebruikers (geen tenant-begrip).
  */
 @Service
+@RequiredArgsConstructor
 public class CategoryService {
 
     private final CategoryRepository repository;
-
-    public CategoryService(CategoryRepository repository) {
-        this.repository = repository;
-    }
 
     public List<CategoryDto> list() {
         List<Category> all = repository.findAll(Sort.by("order").ascending());

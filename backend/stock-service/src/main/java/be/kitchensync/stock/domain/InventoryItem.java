@@ -7,6 +7,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.Index;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import lombok.Getter;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -32,6 +33,7 @@ import java.time.LocalDate;
         @Index(name = "idx_inv_household", columnList = "household_id"),
         @Index(name = "idx_inv_location", columnList = "location_id")
 })
+@Getter
 public class InventoryItem {
 
     @Id
@@ -112,25 +114,9 @@ public class InventoryItem {
         this.locationId = locationId;
     }
 
-    public String getId() {
-        return id;
-    }
-
-    public String getHouseholdId() {
-        return householdId;
-    }
-
-    public String getLocationId() {
-        return locationId;
-    }
-
     public void setLocationId(String locationId) {
         this.locationId = (locationId == null || locationId.isBlank()) ? null : locationId;
         this.updatedAt = Instant.now();
-    }
-
-    public String getProductId() {
-        return productId;
     }
 
     public void setProductId(String productId) {
@@ -138,17 +124,9 @@ public class InventoryItem {
         this.updatedAt = Instant.now();
     }
 
-    public String getCustomName() {
-        return customName;
-    }
-
     public void setCustomName(String customName) {
         this.customName = (customName == null || customName.isBlank()) ? null : customName;
         this.updatedAt = Instant.now();
-    }
-
-    public String getUnit() {
-        return unit;
     }
 
     public void setUnit(String unit) {
@@ -156,34 +134,14 @@ public class InventoryItem {
         this.updatedAt = Instant.now();
     }
 
-    public double getQuantity() {
-        return quantity;
-    }
-
     public void setQuantity(double quantity) {
         this.quantity = quantity;
         this.updatedAt = Instant.now();
     }
 
-    public LocalDate getExpiresAt() {
-        return expiresAt;
-    }
-
     public void setExpiresAt(LocalDate expiresAt) {
         this.expiresAt = expiresAt;
         this.updatedAt = Instant.now();
-    }
-
-    public ItemSourceType getSourceType() {
-        return sourceType;
-    }
-
-    public String getSourceMealId() {
-        return sourceMealId;
-    }
-
-    public String getSourceRecipeId() {
-        return sourceRecipeId;
     }
 
     public void setSource(ItemSourceType sourceType, String mealId, String recipeId) {
@@ -193,34 +151,14 @@ public class InventoryItem {
         this.updatedAt = Instant.now();
     }
 
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
-    public Instant getUpdatedAt() {
-        return updatedAt;
-    }
-
-    public boolean isThawed() {
-        return thawed;
-    }
-
     public void setThawed(boolean thawed) {
         this.thawed = thawed;
         this.updatedAt = Instant.now();
     }
 
-    public LocalDate getOpenedAt() {
-        return openedAt;
-    }
-
     public void setOpenedAt(LocalDate openedAt) {
         this.openedAt = openedAt;
         this.updatedAt = Instant.now();
-    }
-
-    public Instant getPlacedAt() {
-        return placedAt;
     }
 
     /**

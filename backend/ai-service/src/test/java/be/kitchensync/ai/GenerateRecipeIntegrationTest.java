@@ -451,6 +451,7 @@ class GenerateRecipeIntegrationTest {
         assertThat(providerFinished.await(10, TimeUnit.SECONDS))
                 .as("provider zag de annulering (note: " + note.get() + ")").isTrue();
         assertThat(abortSeen).as("note: " + note.get()).isTrue();
+        server.close(); // provider klaar: de luister-sokkel mag dicht
     }
 
     /**

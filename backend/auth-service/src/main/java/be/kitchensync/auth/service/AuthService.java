@@ -1,6 +1,5 @@
 package be.kitchensync.auth.service;
 
-import be.kitchensync.auth.config.AuthJwtProperties;
 import be.kitchensync.auth.domain.Household;
 import be.kitchensync.auth.domain.HouseholdRole;
 import be.kitchensync.auth.domain.Membership;
@@ -20,6 +19,7 @@ import be.kitchensync.auth.web.dto.RegisterRequest;
 import be.kitchensync.auth.web.dto.SwitchRequest;
 import be.kitchensync.auth.web.dto.TokenPairResponse;
 import be.kitchensync.auth.web.dto.UserResponse;
+import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,6 +35,7 @@ import java.util.UUID;
  * komt hier dus als parameter, nooit uit de body.
  */
 @Service
+@RequiredArgsConstructor
 public class AuthService {
 
     private final UserRepository users;
@@ -42,19 +43,9 @@ public class AuthService {
     private final MembershipRepository memberships;
     private final JwtService jwt;
     private final RefreshSessionService refreshSessions;
-    private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
-    public AuthService(UserRepository users,
-                       HouseholdRepository households,
-                       MembershipRepository memberships,
-                       JwtService jwt,
-                       RefreshSessionService refreshSessions) {
-        this.users = users;
-        this.households = households;
-        this.memberships = memberships;
-        this.jwt = jwt;
-        this.refreshSessions = refreshSessions;
-    }
+    /** Eén encoder voor alle wachtwoordinstansen (BCrypt = random salt per call). */
+    private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
     // ── Publiek ────────────────────────────────────────────────────────
 

@@ -3,6 +3,7 @@ package be.kitchensync.recipe.service;
 import be.kitchensync.recipe.domain.Allergen;
 import be.kitchensync.recipe.repository.AllergenRepository;
 import be.kitchensync.recipe.web.dto.AllergenDto;
+import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 
@@ -14,13 +15,10 @@ import java.util.List;
  * gebruikers — er is geen tenant-begrip (globale, ge-seede lijst).
  */
 @Service
+@RequiredArgsConstructor
 public class AllergenService {
 
     private final AllergenRepository repository;
-
-    public AllergenService(AllergenRepository repository) {
-        this.repository = repository;
-    }
 
     public List<AllergenDto> list() {
         List<Allergen> all = new ArrayList<>(repository.findAll(Sort.by("order").ascending()));

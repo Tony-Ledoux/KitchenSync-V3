@@ -8,6 +8,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.OrderColumn;
 import jakarta.persistence.Table;
+import lombok.Getter;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -17,8 +18,12 @@ import java.util.List;
 /**
  * Kindprofiel (API.md §2.3/§3): géén account, géén tokens — hoort bij het
  * huishouden en wordt door alle leden beheerd. Telt wél mee in aanwezigheid.
+ *
+ * <p>Reads via Lombok {@link Getter}; elke mutator ververs {@link #updatedAt}
+ * zelf (bewuste side-effect, niet in een annotation).
  */
 @Entity
+@Getter
 @Table(name = "child_profiles")
 public class ChildProfile {
 
@@ -77,25 +82,9 @@ public class ChildProfile {
         this.avoidProducts = avoidProducts == null ? new ArrayList<>() : new ArrayList<>(avoidProducts);
     }
 
-    public String getId() {
-        return id;
-    }
-
-    public String getHouseholdId() {
-        return householdId;
-    }
-
-    public String getName() {
-        return name;
-    }
-
     public void setName(String name) {
         this.name = name;
         this.updatedAt = Instant.now();
-    }
-
-    public LocalDate getBirthDate() {
-        return birthDate;
     }
 
     public void setBirthDate(LocalDate birthDate) {
@@ -103,17 +92,9 @@ public class ChildProfile {
         this.updatedAt = Instant.now();
     }
 
-    public String getScheduleRef() {
-        return scheduleRef;
-    }
-
     public void setScheduleRef(String scheduleRef) {
         this.scheduleRef = scheduleRef == null || scheduleRef.isBlank() ? null : scheduleRef;
         this.updatedAt = Instant.now();
-    }
-
-    public List<String> getAllergens() {
-        return allergens;
     }
 
     public void setAllergens(List<String> allergens) {
@@ -121,20 +102,8 @@ public class ChildProfile {
         this.updatedAt = Instant.now();
     }
 
-    public List<String> getAvoidProducts() {
-        return avoidProducts;
-    }
-
     public void setAvoidProducts(List<String> avoidProducts) {
         this.avoidProducts = avoidProducts == null ? new ArrayList<>() : new ArrayList<>(avoidProducts);
         this.updatedAt = Instant.now();
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
-    public Instant getUpdatedAt() {
-        return updatedAt;
     }
 }

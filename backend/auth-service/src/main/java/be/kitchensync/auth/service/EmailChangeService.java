@@ -7,6 +7,7 @@ import be.kitchensync.auth.repository.EmailChangeTokenRepository;
 import be.kitchensync.auth.repository.UserRepository;
 import be.kitchensync.auth.util.Tokens;
 import be.kitchensync.auth.web.ApiException;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -52,6 +53,7 @@ import java.util.UUID;
  * {@code X-User-Id} (AGENTS.md — nooit uit de body).
  */
 @Service
+@RequiredArgsConstructor
 public class EmailChangeService {
 
     private final UserRepository users;
@@ -59,18 +61,6 @@ public class EmailChangeService {
     private final RefreshSessionService refreshSessions;
     private final EmailChangeProperties properties;
     private final AuthMailComposer mailComposer;
-
-    public EmailChangeService(UserRepository users,
-                              EmailChangeTokenRepository tokens,
-                              RefreshSessionService refreshSessions,
-                              EmailChangeProperties properties,
-                              AuthMailComposer mailComposer) {
-        this.users = users;
-        this.tokens = tokens;
-        this.refreshSessions = refreshSessions;
-        this.properties = properties;
-        this.mailComposer = mailComposer;
-    }
 
     /**
      * De teruggegeven token en code zijn géén contract-elementen (de

@@ -7,6 +7,7 @@ import be.kitchensync.stock.web.ApiException;
 import be.kitchensync.stock.web.dto.CreateLocationRequest;
 import be.kitchensync.stock.web.dto.LocationDto;
 import be.kitchensync.stock.web.dto.PatchLocationRequest;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,16 +21,13 @@ import java.util.UUID;
  * 404 (anti-lek, API.md §1.1).
  */
 @Service
+@RequiredArgsConstructor
 @Transactional
 public class LocationService {
 
     private final LocationRepository locations;
     private final InventoryRepository inventory;
 
-    public LocationService(LocationRepository locations, InventoryRepository inventory) {
-        this.locations = locations;
-        this.inventory = inventory;
-    }
 
     public List<LocationDto> list(String householdId) {
         // Groeperen op ruimte, daarna op naam — apparaten per ruimte bij elkaar.

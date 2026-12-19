@@ -10,6 +10,7 @@ import be.kitchensync.auth.repository.MembershipRepository;
 import be.kitchensync.auth.repository.PasswordResetTokenRepository;
 import be.kitchensync.auth.repository.UserRepository;
 import be.kitchensync.auth.web.ApiException;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -47,6 +48,7 @@ import java.util.Map;
  * {@code DELETE /auth/households/{id}}, API.md §3/§7).
  */
 @Service
+@RequiredArgsConstructor
 public class AccountDeletionService {
 
     private final UserRepository users;
@@ -56,22 +58,6 @@ public class AccountDeletionService {
     private final HouseholdService householdService;
     private final PasswordResetTokenRepository resetTokens;
     private final EmailChangeTokenRepository emailChangeTokens;
-
-    public AccountDeletionService(UserRepository users,
-                                  HouseholdRepository households,
-                                  MembershipRepository memberships,
-                                  RefreshSessionService refreshSessions,
-                                  HouseholdService householdService,
-                                  PasswordResetTokenRepository resetTokens,
-                                  EmailChangeTokenRepository emailChangeTokens) {
-        this.users = users;
-        this.households = households;
-        this.memberships = memberships;
-        this.refreshSessions = refreshSessions;
-        this.householdService = householdService;
-        this.resetTokens = resetTokens;
-        this.emailChangeTokens = emailChangeTokens;
-    }
 
     @Transactional
     public void deleteAccount(String userId) {

@@ -3,8 +3,7 @@ package be.kitchensync.file.config;
 import io.minio.BucketExistsArgs;
 import io.minio.MakeBucketArgs;
 import io.minio.MinioClient;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -13,11 +12,10 @@ import org.springframework.context.annotation.Configuration;
  * MinioClient (S3-compatibel → RustFS) + bucket-creatie bij opstart.
  * Credentials uit [FileProperties] (env-vars met dev-defaults).
  */
+@Slf4j
 @Configuration
 @EnableConfigurationProperties(FileProperties.class)
 public class S3Config {
-
-    private static final Logger log = LoggerFactory.getLogger(S3Config.class);
 
     @Bean
     public MinioClient minioClient(FileProperties props) {

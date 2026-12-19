@@ -1,5 +1,6 @@
 package be.kitchensync.planning.web;
 
+import lombok.RequiredArgsConstructor;
 import be.kitchensync.planning.service.MissingItemsService;
 import be.kitchensync.planning.service.ShoppingListService;
 import be.kitchensync.planning.sse.ShoppingListEvents;
@@ -34,6 +35,7 @@ import java.time.LocalDate;
  * uitsluitend uit de gateway-header; buiten-je-tenant = 404.
  */
 @RestController
+@RequiredArgsConstructor
 @RequestMapping("/planning/shoppinglist")
 public class ShoppingListController {
 
@@ -41,13 +43,7 @@ public class ShoppingListController {
     private final MissingItemsService missingItems;
     private final ShoppingListEvents events;
 
-    public ShoppingListController(ShoppingListService shopping,
-                                  MissingItemsService missingItems,
-                                  ShoppingListEvents events) {
-        this.shopping = shopping;
-        this.missingItems = missingItems;
-        this.events = events;
-    }
+
 
     /** De volledige lijst (ook de re-sync-bron bij streamherstel, §11). */
     @GetMapping

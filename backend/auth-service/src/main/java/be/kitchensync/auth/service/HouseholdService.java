@@ -14,6 +14,7 @@ import be.kitchensync.auth.web.ApiException;
 import be.kitchensync.auth.web.dto.ChildDto;
 import be.kitchensync.auth.web.dto.MemberDto;
 import be.kitchensync.auth.web.dto.MembersResponse;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,6 +28,7 @@ import java.util.List;
  * knoppen verbergen, de backend beslist.
  */
 @Service
+@RequiredArgsConstructor
 public class HouseholdService {
 
     private final MembershipRepository memberships;
@@ -37,24 +39,6 @@ public class HouseholdService {
     private final RefreshSessionRepository refreshSessions;
     private final TenancyGuard tenancy;
     private final HouseholdCascadeClient cascade;
-
-    public HouseholdService(MembershipRepository memberships,
-                            UserRepository users,
-                            HouseholdRepository households,
-                            ChildProfileRepository childProfiles,
-                            InvitationRepository invitations,
-                            RefreshSessionRepository refreshSessions,
-                            TenancyGuard tenancy,
-                            HouseholdCascadeClient cascade) {
-        this.memberships = memberships;
-        this.users = users;
-        this.households = households;
-        this.childProfiles = childProfiles;
-        this.invitations = invitations;
-        this.refreshSessions = refreshSessions;
-        this.tenancy = tenancy;
-        this.cascade = cascade;
-    }
 
     /** Leden (OWNER eerst, daarna oud→nieuw) + kindprofielen van het huishouden. */
     @Transactional(readOnly = true)

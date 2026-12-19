@@ -150,7 +150,7 @@ class Week {
       );
 }
 
-/// Aanwezigheid van één dag (API.md §5 `PresenceDto`): [absent] = alleen
+/// Afwezigheden van één dag (API.md §5 `PresenceDto`): [absent] = alleen
 /// expliciet afwezig (leeg = iedereen aanwezig).
 class PresenceDay {
   const PresenceDay({required this.date, this.absent = const []});

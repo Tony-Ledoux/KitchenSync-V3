@@ -1,5 +1,8 @@
 package be.kitchensync.recipe.domain;
 
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.Setter;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.mapping.Document;
 
@@ -35,6 +38,8 @@ import java.util.List;
  * kiezen. Ontbreekt = géén regel.
  */
 @Document(collection = "products")
+@Getter
+@Setter
 public class Product {
 
     @Id
@@ -69,47 +74,21 @@ public class Product {
     private Instant createdAt;
     private Instant updatedAt;
 
+    /** Mongo-only (reflection; Lombok genereert de rest). */
     public Product() {
-        // voor Spring Data
     }
 
     /** Eén eenheidsoptie met conversie naar de basis-eenheid van het product. */
+    @Getter
+    @Setter
+    @AllArgsConstructor
     public static class UnitOption {
         private String name;
         private double baseAmount;
         private String baseUnit;
 
+        /** Mongo-only (reflection). */
         public UnitOption() {
-        }
-
-        public UnitOption(String name, double baseAmount, String baseUnit) {
-            this.name = name;
-            this.baseAmount = baseAmount;
-            this.baseUnit = baseUnit;
-        }
-
-        public String getName() {
-            return name;
-        }
-
-        public void setName(String name) {
-            this.name = name;
-        }
-
-        public double getBaseAmount() {
-            return baseAmount;
-        }
-
-        public void setBaseAmount(double baseAmount) {
-            this.baseAmount = baseAmount;
-        }
-
-        public String getBaseUnit() {
-            return baseUnit;
-        }
-
-        public void setBaseUnit(String baseUnit) {
-            this.baseUnit = baseUnit;
         }
     }
 
@@ -132,6 +111,9 @@ public class Product {
      *       géén open-toestand (aardappelen, eieren, …).</li>
      * </ul>
      */
+    @Getter
+    @Setter
+    @AllArgsConstructor
     public static class StorageRules {
         private LocationType preferred;
         /** Gesloten: toegestane locaties + duur (EXP of ISO-8601). */
@@ -139,135 +121,8 @@ public class Product {
         /** Open: toegestane locaties + duur vanaf openen (ISO-8601, exp-gekapt). */
         private java.util.Map<LocationType, String> open;
 
+        /** Mongo-only (reflection). */
         public StorageRules() {
         }
-
-        public StorageRules(LocationType preferred,
-                            java.util.Map<LocationType, String> closed,
-                            java.util.Map<LocationType, String> open) {
-            this.preferred = preferred;
-            this.closed = closed;
-            this.open = open;
-        }
-
-        public LocationType getPreferred() {
-            return preferred;
-        }
-
-        public void setPreferred(LocationType preferred) {
-            this.preferred = preferred;
-        }
-
-        public java.util.Map<LocationType, String> getClosed() {
-            return closed;
-        }
-
-        public void setClosed(java.util.Map<LocationType, String> closed) {
-            this.closed = closed;
-        }
-
-        public java.util.Map<LocationType, String> getOpen() {
-            return open;
-        }
-
-        public void setOpen(java.util.Map<LocationType, String> open) {
-            this.open = open;
-        }
-    }
-
-    public String getId() {
-        return id;
-    }
-
-    public void setId(String id) {
-        this.id = id;
-    }
-
-    public String getHouseholdId() {
-        return householdId;
-    }
-
-    public void setHouseholdId(String householdId) {
-        this.householdId = householdId;
-    }
-
-    public String getName() {
-        return name;
-    }
-
-    public void setName(String name) {
-        this.name = name;
-    }
-
-    public String getCategory() {
-        return category;
-    }
-
-    public void setCategory(String category) {
-        this.category = category;
-    }
-
-    public String getUnit() {
-        return unit;
-    }
-
-    public void setUnit(String unit) {
-        this.unit = unit;
-    }
-
-    public List<UnitOption> getUnits() {
-        return units;
-    }
-
-    public void setUnits(List<UnitOption> units) {
-        this.units = units;
-    }
-
-    public List<String> getAllergens() {
-        return allergens;
-    }
-
-    public void setAllergens(List<String> allergens) {
-        this.allergens = allergens;
-    }
-
-    public String getPhotoRef() {
-        return photoRef;
-    }
-
-    public void setPhotoRef(String photoRef) {
-        this.photoRef = photoRef;
-    }
-
-    public StorageRules getStorageRules() {
-        return storageRules;
-    }
-
-    public void setStorageRules(StorageRules storageRules) {
-        this.storageRules = storageRules;
-    }
-
-    public Instant getDeletedAt() {
-        return deletedAt;
-    }
-
-    public void setDeletedAt(Instant deletedAt) {
-        this.deletedAt = deletedAt;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
-    public void setCreatedAt(Instant createdAt) {
-        this.createdAt = createdAt;
-    }
-
-    public Instant getUpdatedAt() {
-        return updatedAt;
-    }
-
-    public void setUpdatedAt(Instant updatedAt) {
-        this.updatedAt = updatedAt;
     }
 }

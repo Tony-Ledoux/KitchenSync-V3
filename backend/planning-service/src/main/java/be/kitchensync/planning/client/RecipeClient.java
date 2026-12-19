@@ -1,8 +1,7 @@
 package be.kitchensync.planning.client;
 
+import lombok.extern.slf4j.Slf4j;
 import be.kitchensync.planning.web.ApiException;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -33,9 +32,9 @@ import java.util.Set;
  * huishouden → {@code 404 RESOURCE_NOT_FOUND} (API.md §5).
  */
 @Component
+@Slf4j
 public class RecipeClient {
 
-    private static final Logger log = LoggerFactory.getLogger(RecipeClient.class);
     private static final int PAGE_SIZE = 100;
 
     private final RestClient rest;

@@ -7,15 +7,14 @@ import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeBodyPart;
 import jakarta.mail.internet.MimeMessage;
 import jakarta.mail.internet.MimeMultipart;
+import lombok.RequiredArgsConstructor;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Service;
 
 import java.util.Base64;
-import java.util.List;
 import java.util.Map;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * Dunne SMTP-relay (API.md §9): de caller stuurt de <b>afgemaakte</b>
@@ -39,10 +38,11 @@ import org.slf4j.LoggerFactory;
  *       {@code cid:...} in html), anders {@code attachment}</li>
  * </ul>
  */
+@Slf4j
 @Service
+@RequiredArgsConstructor
 public class MailRelayService {
 
-    private static final Logger log = LoggerFactory.getLogger(MailRelayService.class);
     private static final String CHARSET = "UTF-8";
 
     /** Content-types voor veelgebruikte bijlagen; ontbreekt er geen
@@ -60,10 +60,6 @@ public class MailRelayService {
             Map.entry("json", "application/json"));
 
     private final JavaMailSender mailSender;
-
-    public MailRelayService(JavaMailSender mailSender) {
-        this.mailSender = mailSender;
-    }
 
     /**
      * Verstuur het bericht.

@@ -1,8 +1,7 @@
 package be.kitchensync.recipe.service;
 
 import be.kitchensync.recipe.web.ApiException;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -28,10 +27,9 @@ import java.util.Set;
  * gedrag als ai-service); onbekend kind → {@code false} (de service
  * gooit dan {@code 404}, anti-lek-conventie).
  */
+@Slf4j
 @Component
 public class HouseholdClient {
-
-    private static final Logger log = LoggerFactory.getLogger(HouseholdClient.class);
 
     private final RestClient rest;
     private final ObjectMapper json;

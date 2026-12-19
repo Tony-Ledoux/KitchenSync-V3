@@ -7,6 +7,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import lombok.Getter;
 
 import java.time.Instant;
 
@@ -22,6 +23,7 @@ import java.time.Instant;
 @Table(name = "storage_locations", uniqueConstraints = @UniqueConstraint(
         name = "uq_location_name_room",
         columnNames = {"household_id", "name", "physical_location"}))
+@Getter
 public class StorageLocation {
 
     @Id
@@ -65,25 +67,9 @@ public class StorageLocation {
         this.physicalLocation = physicalLocation;
     }
 
-    public String getId() {
-        return id;
-    }
-
-    public String getHouseholdId() {
-        return householdId;
-    }
-
-    public LocationType getType() {
-        return type;
-    }
-
     public void setType(LocationType type) {
         this.type = type;
         this.updatedAt = Instant.now();
-    }
-
-    public String getName() {
-        return name;
     }
 
     public void setName(String name) {
@@ -91,22 +77,10 @@ public class StorageLocation {
         this.updatedAt = Instant.now();
     }
 
-    public String getPhysicalLocation() {
-        return physicalLocation;
-    }
-
     public void setPhysicalLocation(String physicalLocation) {
         this.physicalLocation = (physicalLocation == null || physicalLocation.isBlank())
                 ? null
                 : physicalLocation.trim();
         this.updatedAt = Instant.now();
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
-    public Instant getUpdatedAt() {
-        return updatedAt;
     }
 }

@@ -2,6 +2,7 @@ package be.kitchensync.stock.service;
 
 import be.kitchensync.stock.repository.InventoryRepository;
 import be.kitchensync.stock.repository.LocationRepository;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -14,16 +15,13 @@ import org.springframework.transaction.annotation.Transactional;
  * {@code /stock/**}, dus {@code /internal/**} is niet publiek bereikbaar.
  */
 @Service
+@RequiredArgsConstructor
 @Transactional
 public class HouseholdCleanupService {
 
     private final InventoryRepository inventory;
     private final LocationRepository locations;
 
-    public HouseholdCleanupService(InventoryRepository inventory, LocationRepository locations) {
-        this.inventory = inventory;
-        this.locations = locations;
-    }
 
     public void deleteHouseholdData(String householdId) {
         inventory.deleteByHouseholdId(householdId);

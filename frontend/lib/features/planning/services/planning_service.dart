@@ -91,7 +91,7 @@ class PlanningService {
         .toList();
   }
 
-  // ── Aanwezigheid per dag ──────────────────────────────────────────────
+  // ── Afwezigheden per dag ──────────────────────────────────────────────
 
   /// `GET /planning/presence?from=&to=` — per dag in het venster:
   /// `{date, absent: [profileId]}` (alleen expliciet afwezig; leeg =

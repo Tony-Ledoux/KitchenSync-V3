@@ -1,8 +1,7 @@
 package be.kitchensync.planning.client;
 
+import lombok.extern.slf4j.Slf4j;
 import be.kitchensync.planning.web.ApiException;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
@@ -27,9 +26,8 @@ import java.util.List;
  * deze client géén exceptions; hij levert een leeg overzicht op falen.
  */
 @Component
+@Slf4j
 public class StockClient {
-
-    private static final Logger log = LoggerFactory.getLogger(StockClient.class);
 
     /** Eén voorraaditem zoals de missing-items-berekening het nodig heeft. */
     public record StockItem(

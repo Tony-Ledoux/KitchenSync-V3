@@ -4,6 +4,7 @@ import be.kitchensync.stock.service.LocationService;
 import be.kitchensync.stock.web.dto.CreateLocationRequest;
 import be.kitchensync.stock.web.dto.LocationDto;
 import be.kitchensync.stock.web.dto.PatchLocationRequest;
+import lombok.RequiredArgsConstructor;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -24,14 +25,12 @@ import java.util.List;
  * draagt geen {@code householdId} (AGENTS.md).
  */
 @RestController
+@RequiredArgsConstructor
 @RequestMapping("/stock/locations")
 public class LocationsController {
 
     private final LocationService locationService;
 
-    public LocationsController(LocationService locationService) {
-        this.locationService = locationService;
-    }
 
     @GetMapping
     public List<LocationDto> list(@RequestHeader("X-User-Id") String userId,

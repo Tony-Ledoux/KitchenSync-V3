@@ -1,5 +1,6 @@
 package be.kitchensync.planning.web;
 
+import lombok.RequiredArgsConstructor;
 import be.kitchensync.planning.service.MissingItemsService;
 import be.kitchensync.planning.web.dto.MissingItemsResponse;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -21,14 +22,13 @@ import java.time.LocalDate;
  * anti-lek gaat wél door).
  */
 @RestController
+@RequiredArgsConstructor
 @RequestMapping("/planning/missing-items")
 public class MissingItemsController {
 
     private final MissingItemsService missingItems;
 
-    public MissingItemsController(MissingItemsService missingItems) {
-        this.missingItems = missingItems;
-    }
+
 
     /**
      * De tekorten over het 7-daags venster {@code [from … from+6]}

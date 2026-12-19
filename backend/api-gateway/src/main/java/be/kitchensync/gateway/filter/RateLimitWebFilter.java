@@ -1,5 +1,6 @@
 package be.kitchensync.gateway.filter;
 
+import lombok.RequiredArgsConstructor;
 import be.kitchensync.gateway.jwt.JwtVerifier;
 import be.kitchensync.gateway.service.FixedWindowRateLimiter;
 import be.kitchensync.gateway.web.WebErrors;
@@ -22,16 +23,14 @@ import reactor.core.publisher.Mono;
  * ook verlopen) gelezen kan worden, anders {@code ip:<remoteAddr>}.
  */
 @Component
+@RequiredArgsConstructor
 @Order(Ordered.HIGHEST_PRECEDENCE + 1) // ná CORS, vóór de auth-filter
 public class RateLimitWebFilter implements WebFilter {
 
     private final FixedWindowRateLimiter limiter;
     private final JwtVerifier verifier;
 
-    public RateLimitWebFilter(FixedWindowRateLimiter limiter, JwtVerifier verifier) {
-        this.limiter = limiter;
-        this.verifier = verifier;
-    }
+
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {

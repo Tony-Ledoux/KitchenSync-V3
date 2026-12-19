@@ -6,6 +6,7 @@ import be.kitchensync.file.domain.FileScope;
 import be.kitchensync.file.store.MediaStore;
 import be.kitchensync.file.web.dto.UploadResponse;
 import jakarta.servlet.http.HttpServletRequest;
+import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
@@ -50,6 +51,7 @@ import static java.util.Map.entry;
  */
 @RestController
 @RequestMapping("/files")
+@RequiredArgsConstructor
 public class FileController {
 
     private static final Set<String> ALLOWED_CONTENT_TYPES = Set.of(
@@ -62,11 +64,6 @@ public class FileController {
 
     private final MediaStore store;
     private final FileProperties props;
-
-    public FileController(MediaStore store, FileProperties props) {
-        this.store = store;
-        this.props = props;
-    }
 
     // ── Upload ──────────────────────────────────────────────────────────
 

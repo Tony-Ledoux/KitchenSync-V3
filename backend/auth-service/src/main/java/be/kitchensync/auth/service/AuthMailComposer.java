@@ -2,8 +2,8 @@ package be.kitchensync.auth.service;
 
 import be.kitchensync.auth.util.QrPng;
 import be.kitchensync.auth.web.dto.MailSendRequest;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
@@ -26,19 +26,15 @@ import java.util.Map;
  * mailstraal (QR-fout, logo-missing, relay onbereikbaar) laat het
  * onderliggende request niet mislukken.
  */
+@Slf4j
+@RequiredArgsConstructor
 @Component
 public class AuthMailComposer {
-
-    private static final Logger log = LoggerFactory.getLogger(AuthMailComposer.class);
 
     /** Logo voor de e-mailkop (inline, cid:logo in de template). */
     private static final String LOGO_RESOURCE = "static/images/logo.png";
 
     private final MailClient mailClient;
-
-    public AuthMailComposer(MailClient mailClient) {
-        this.mailClient = mailClient;
-    }
 
     /**
      * Samenvoegen én versturen (best-effort) van een flow-e-mail.

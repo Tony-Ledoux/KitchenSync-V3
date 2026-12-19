@@ -8,6 +8,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import lombok.Getter;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -27,6 +28,7 @@ import java.time.LocalDate;
 }, indexes = {
         @Index(name = "idx_meals_household_date", columnList = "household_id, date")
 })
+@Getter
 public class Meal {
 
     @Id
@@ -70,25 +72,9 @@ public class Meal {
         this.updatedAt = this.createdAt;
     }
 
-    public String getId() {
-        return id;
-    }
-
-    public String getHouseholdId() {
-        return householdId;
-    }
-
-    public LocalDate getDate() {
-        return date;
-    }
-
     public void setDate(LocalDate date) {
         this.date = date;
         this.updatedAt = Instant.now();
-    }
-
-    public String getRecipeId() {
-        return recipeId;
     }
 
     public void setRecipeId(String recipeId) {
@@ -96,24 +82,9 @@ public class Meal {
         this.updatedAt = Instant.now();
     }
 
-    public String getRecipeSnapshotName() {
-        return recipeSnapshotName;
-    }
-
     public void setRecipeSnapshotName(String recipeSnapshotName) {
         this.recipeSnapshotName = recipeSnapshotName;
         this.updatedAt = Instant.now();
     }
 
-    public MealType getType() {
-        return type;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
-    public Instant getUpdatedAt() {
-        return updatedAt;
-    }
 }

@@ -249,12 +249,26 @@ AuthService _auth(http.Client client) {
 }
 
 /// De read-only routes die [PlanningPage] in `initState` laadt (week,
-/// leden, kinderen, AI-instelling). [aiAvailable] bepaalt of de AI-motor
-/// in het voorstelscherm zichtbaar is.
+/// leden, kinderen, AI-instelling) en die [MenuProposalSheet] laadt
+/// (per-dag aanwezigheid voor de "Afwezigheden deze week"-sectie).
+/// [aiAvailable] bepaalt of de AI-motor in het voorstelscherm zichtbaar
+/// is.
 http.Response? _baseRoute(http.BaseRequest request, bool aiAvailable) {
   final path = request.url.path;
   if (request.method == 'GET' && path == '/planning/week') {
     return _json(200, _week());
+  }
+  if (request.method == 'GET' && path == '/planning/presence') {
+    // Spiegelt de week-fixture: Finn (c1) staat di + wo afwezig.
+    return _json(200, [
+      {'date': '2026-12-21', 'absent': <String>[]},
+      {'date': '2026-12-22', 'absent': ['c1']},
+      {'date': '2026-12-23', 'absent': ['c1']},
+      {'date': '2026-12-24', 'absent': <String>[]},
+      {'date': '2026-12-25', 'absent': <String>[]},
+      {'date': '2026-12-26', 'absent': <String>[]},
+      {'date': '2026-12-27', 'absent': <String>[]},
+    ]);
   }
   if (request.method == 'GET' && path == '/auth/households/h1/members') {
     return _json(200, _members());
@@ -449,7 +463,8 @@ void main() {
     expect(find.text('Dessert kiezen'), findsNothing);
   });
 
-  testWidgets('dag openen → aanwezigheid instellen → PATCH /planning/presence',
+  testWidgets(
+      'dag openen → afwezigheden instellen → PATCH /planning/presence',
       (tester) async {
     http.BaseRequest? patchRequest;
     final auth = _authWith(false, (request) {
@@ -471,9 +486,9 @@ void main() {
     await tester.tap(find.text('di 22 dec'));
     await tester.pumpAndSettle();
 
-    // Aanwezigheid: Finn (c1) staat afwezig (checkbox gecheckt), Tom/Sara
-    // niet.
-    expect(find.text('Aanwezigheid'), findsOneWidget);
+    // Afwezigheden: Finn (c1) staat afwezig (checkbox gecheckt),
+    // Tom/Sara niet.
+    expect(find.text('Afwezigheden'), findsOneWidget);
     expect(
         (find
                 .widgetWithText(CheckboxListTile, 'Tom')
@@ -492,9 +507,9 @@ void main() {
             .value,
         isTrue);
 
-    // "Aanwezigheid opslaan" is eerst uit (nog niets gewijzigd).
+    // "Afwezigheden opslaan" is eerst uit (nog niets gewijzigd).
     final saveButton =
-        find.widgetWithText(FilledButton, 'Aanwezigheid opslaan');
+        find.widgetWithText(FilledButton, 'Afwezigheden opslaan');
     expect(saveButton, findsOneWidget);
     expect((saveButton.evaluate().single.widget as FilledButton).onPressed,
         isNull);
@@ -503,16 +518,17 @@ void main() {
     await tester.tap(find.widgetWithText(CheckboxListTile, 'Finn'));
     await tester.pumpAndSettle();
     expect(
-        (find.widgetWithText(FilledButton, 'Aanwezigheid opslaan').evaluate().single
+        (find.widgetWithText(FilledButton, 'Afwezigheden opslaan').evaluate().single
             .widget as FilledButton).onPressed, isNotNull);
 
-    await tester.tap(find.widgetWithText(FilledButton, 'Aanwezigheid opslaan'));
+    await tester
+        .tap(find.widgetWithText(FilledButton, 'Afwezigheden opslaan'));
     await tester.pumpAndSettle();
 
     // De request stuurt de **volledige vervanging** (nu niemand afwezig).
     final body = _bodyJson(patchRequest!);
     expect(body['absentProfileIds'], <String>[]);
-    expect(find.text('Aanwezigheid opgeslagen.'), findsOneWidget);
+    expect(find.text('Afwezigheden opgeslagen.'), findsOneWidget);
   });
 
   testWidgets('dag openen → maaltijd verwijderen → DELETE /planning/meals',
@@ -652,6 +668,80 @@ void main() {
     expect(find.widgetWithText(FilledButton, 'Opnieuw proberen'),
         findsOneWidget);
     expect(find.widgetWithText(TextButton, 'Sluiten'), findsOneWidget);
+  });
+
+  testWidgets(
+      'week-afwezigheden: opgeslagen staat + wijzigen → alleen de '
+      'gewijzigde dag wordt gepatcht, vóór de generate-call',
+      (tester) async {
+    final patched = <String>[];
+    final patchBodies = <String, Object>{};
+    http.BaseRequest? generateRequest;
+    final auth = _authWith(false, (request) {
+      final path = request.url.path;
+      if (request.method == 'PATCH' &&
+          path.startsWith('/planning/presence/')) {
+        patched.add(path);
+        final body = _bodyJson(request);
+        patchBodies[path] = body['absentProfileIds'];
+        return _json(200, {
+          'date': path.split('/').last,
+          'absent': body['absentProfileIds'],
+        });
+      }
+      if (request.method == 'POST' && path == '/planning/week-menu') {
+        generateRequest = request;
+        return _json(200, _proposal());
+      }
+      return null;
+    });
+    await tester.pumpWidget(_app(PlanningPage(auth: auth)));
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+        find.widgetWithText(FloatingActionButton, 'Genereer weekmenu'));
+    await tester.pumpAndSettle();
+
+    // De "Afwezigheden deze week"-sectie: 7 dagen × 3 profielen = 21
+    // vinkjes. Volgorde in de tree = dag (ma..zo) × profiel
+    // (leden eerst: Tom, Sara; daarna kinderen: Finn).
+    expect(_sheetText('Afwezigheden deze week'), findsOneWidget);
+    final checks =
+        tester.widgetList<Checkbox>(find.byType(Checkbox)).toList();
+    expect(checks, hasLength(21));
+
+    // De opgeslagen staat wordt getoond: Finn (c1) staat di + wo afwezig
+    // → precies die twee vinkjes (index 5 en 7) zijn gecheckt.
+    expect(checks.map((c) => c.value).toList(), [
+      false, false, false, // ma: Tom, Sara, Finn
+      false, false, true,  // di: Finn afwezig
+      false, false, true,  // wo: Finn afwezig
+      false, false, false, // do
+      false, false, false, // vr
+      false, false, false, // za
+      false, false, false, // zo
+    ]);
+
+    // Nog niets gewijzigd → de "nog niet opgeslagen"-label ontbreekt.
+    expect(find.text('nog niet opgeslagen'), findsNothing);
+
+    // Sara (u2) op donderdag afwezig zetten (index 3×3+1 = 10).
+    await tester.tap(find.byType(Checkbox).at(10));
+    await tester.pumpAndSettle();
+    expect(find.text('nog niet opgeslagen'), findsOneWidget);
+
+    // Genereren → EERST de donderdag-PATCH (volledige vervanging met Sara),
+    // daarna pas de generate-call.
+    await tester.tap(find.widgetWithText(FilledButton, 'Genereer'));
+    await tester.pumpAndSettle();
+
+    expect(patched, ['/planning/presence/2026-12-24']); // alleen de
+                                                        // gewijzigde dag
+    expect(patchBodies['/planning/presence/2026-12-24'], ['u2']);
+    expect(generateRequest, isNotNull);
+
+    // Voorstel-fase.
+    expect(_sheetText('Kip met groenten'), findsOneWidget);
   });
 
   // ── Weekmenu-voorstel: AI-motor ───────────────────────────────────────

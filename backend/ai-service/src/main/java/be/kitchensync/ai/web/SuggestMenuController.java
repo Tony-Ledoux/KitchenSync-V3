@@ -3,8 +3,7 @@ package be.kitchensync.ai.web;
 import be.kitchensync.ai.service.MenuSuggestionService;
 import be.kitchensync.ai.web.dto.MenuProposal;
 import be.kitchensync.ai.web.dto.SuggestMenuRequest;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -49,11 +48,10 @@ import java.util.concurrent.ExecutionException;
  *   <li>{@code 502 LLM_RESPONSE_INVALID} — antwoord onherkenbaar.</li>
  * </ul>
  */
+@Slf4j
 @RestController
 @RequestMapping("/ai")
 public class SuggestMenuController {
-
-    private static final Logger log = LoggerFactory.getLogger(SuggestMenuController.class);
 
     private final MenuSuggestionService service;
     private final InFlightCancellations inFlight;

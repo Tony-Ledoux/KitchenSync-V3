@@ -1,8 +1,8 @@
 package be.kitchensync.file.seed;
 
 import be.kitchensync.file.store.MediaStore;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -30,16 +30,13 @@ import org.springframework.stereotype.Component;
 @Component
 @ConditionalOnProperty(name = "kitchensync.catalog.photos.seed",
         havingValue = "true", matchIfMissing = false)
+@Slf4j
+@RequiredArgsConstructor
 public class CatalogPhotoSeed implements ApplicationRunner {
 
-    private static final Logger log = LoggerFactory.getLogger(CatalogPhotoSeed.class);
     private static final String CONTENT_TYPE = "image/png";
 
     private final MediaStore store;
-
-    public CatalogPhotoSeed(MediaStore store) {
-        this.store = store;
-    }
 
     @Override
     public void run(ApplicationArguments args) {

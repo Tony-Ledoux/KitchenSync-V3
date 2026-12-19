@@ -1,5 +1,6 @@
 package be.kitchensync.planning.web;
 
+import lombok.RequiredArgsConstructor;
 import be.kitchensync.planning.service.WeekMenuService;
 import be.kitchensync.planning.web.dto.ApplyWeekMenuRequest;
 import be.kitchensync.planning.web.dto.ApplyWeekMenuResponse;
@@ -18,14 +19,13 @@ import org.springframework.web.bind.annotation.RestController;
  * (API.md §8) en roept deze service intern aan.
  */
 @RestController
+@RequiredArgsConstructor
 @RequestMapping("/planning/week-menu")
 public class WeekMenuController {
 
     private final WeekMenuService weekMenuService;
 
-    public WeekMenuController(WeekMenuService weekMenuService) {
-        this.weekMenuService = weekMenuService;
-    }
+
 
     /** Weekmenu genereren (niet opgeslagen). */
     @PostMapping

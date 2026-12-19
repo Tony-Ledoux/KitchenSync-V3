@@ -13,6 +13,7 @@ import be.kitchensync.auth.web.dto.MembersResponse;
 import be.kitchensync.auth.web.dto.PatchChildRequest;
 import be.kitchensync.auth.web.dto.TransferOwnerRequest;
 import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -33,19 +34,12 @@ import java.util.List;
  */
 @RestController
 @RequestMapping("/auth/households/{householdId}")
+@RequiredArgsConstructor
 public class HouseholdController {
 
     private final HouseholdService householdService;
     private final InvitationService invitationService;
     private final ChildProfileService childProfileService;
-
-    public HouseholdController(HouseholdService householdService,
-                               InvitationService invitationService,
-                               ChildProfileService childProfileService) {
-        this.householdService = householdService;
-        this.invitationService = invitationService;
-        this.childProfileService = childProfileService;
-    }
 
     // ── Leden ──────────────────────────────────────────────────────────
 

@@ -2,8 +2,8 @@ package be.kitchensync.recipe.service;
 
 import be.kitchensync.recipe.domain.Recipe;
 import be.kitchensync.recipe.repository.RecipeRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
@@ -26,16 +26,12 @@ import java.util.List;
  * <p>De foto-refs ({@code files/public/recipes/{slug}.png}) vullen zich
  * via file-service's {@code RecipePhotoSeed} op dezelfde keys.
  */
+@Slf4j
 @Component
+@RequiredArgsConstructor
 public class RecipeSeed implements ApplicationRunner {
 
-    private static final Logger log = LoggerFactory.getLogger(RecipeSeed.class);
-
     private final RecipeRepository recipeRepository;
-
-    public RecipeSeed(RecipeRepository recipeRepository) {
-        this.recipeRepository = recipeRepository;
-    }
 
     @Override
     public void run(ApplicationArguments args) {

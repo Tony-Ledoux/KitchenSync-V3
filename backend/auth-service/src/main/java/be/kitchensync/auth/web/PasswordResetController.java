@@ -5,6 +5,7 @@ import be.kitchensync.auth.web.dto.ConfirmPasswordResetRequest;
 import be.kitchensync.auth.web.dto.RequestPasswordResetRequest;
 import be.kitchensync.auth.web.dto.VerifyPasswordResetCodeRequest;
 import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -38,13 +39,10 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/auth/password-reset")
+@RequiredArgsConstructor
 public class PasswordResetController {
 
     private final PasswordResetService service;
-
-    public PasswordResetController(PasswordResetService service) {
-        this.service = service;
-    }
 
     /** Altijd hetzelfde antwoord — de server onthult nooit of het adres bestaat. */
     @PostMapping("/request")

@@ -8,13 +8,13 @@ import io.minio.RemoveObjectArgs;
 import io.minio.StatObjectArgs;
 import io.minio.StatObjectResponse;
 import io.minio.errors.ErrorResponseException;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
+import java.util.Optional;
 
 /**
  * [MediaStore] op RustFS (S3-compatibel) via de minio-client.
@@ -23,10 +23,9 @@ import java.io.InputStream;
  * "niet gevonden" (→ {@code Optional.empty()}); alles anders =
  * [StorageException] (→ 500 INTERNAL).
  */
+@Slf4j
 @Component
 public class S3MediaStore implements MediaStore {
-
-    private static final Logger log = LoggerFactory.getLogger(S3MediaStore.class);
 
     private final MinioClient client;
     private final String bucket;
@@ -52,10 +51,10 @@ public class S3MediaStore implements MediaStore {
     }
 
     @Override
-    public java.util.Optional<StoredObject> get(String key) {
+    public Optional<StoredObject> get(String key) {
         StatObjectResponse stat = statOrNull(key);
         if (stat == null) {
-            return java.util.Optional.empty();
+            return Optional.empty();
         }
         try {
             // minio 8.5.x: getObject retourneert een InputStream-subtype.
@@ -66,7 +65,7 @@ public class S3MediaStore implements MediaStore {
                 byte[] bytes = in.readAllBytes();
                 String contentType = stat.contentType() == null
                         ? "application/octet-stream" : stat.contentType();
-                return java.util.Optional.of(new StoredObject(bytes, contentType, bytes.length));
+                return Optional.of(new StoredObject(bytes, contentType, bytes.length));
             }
         } catch (Exception e) {
             log.error("getObject {} mislukt", key, e);
@@ -107,15 +106,5 @@ public class S3MediaStore implements MediaStore {
         } catch (Exception e) {
             throw new StorageException("De mediaopslag is niet bereikbaar.", e);
         }
-    }
-
-    private static byte[] readAll(InputStream in) throws java.io.IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        byte[] buf = new byte[8192];
-        int n;
-        while ((n = in.read(buf)) != -1) {
-            out.write(buf, 0, n);
-        }
-        return out.toByteArray();
     }
 }

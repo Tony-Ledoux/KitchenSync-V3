@@ -7,6 +7,8 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import lombok.Getter;
+import lombok.Setter;
 
 import java.time.Instant;
 
@@ -15,6 +17,8 @@ import java.time.Instant;
  * De tenant-context van een sessie = één rij hier.
  */
 @Entity
+@Getter
+@Setter
 @Table(name = "memberships",
         uniqueConstraints = @UniqueConstraint(columnNames = {"household_id", "user_id"}))
 public class Membership {
@@ -50,27 +54,4 @@ public class Membership {
         this.role = role;
     }
 
-    public String getId() {
-        return id;
-    }
-
-    public String getHouseholdId() {
-        return householdId;
-    }
-
-    public String getUserId() {
-        return userId;
-    }
-
-    public HouseholdRole getRole() {
-        return role;
-    }
-
-    public void setRole(HouseholdRole role) {
-        this.role = role;
-    }
-
-    public Instant getAddedAt() {
-        return addedAt;
-    }
 }

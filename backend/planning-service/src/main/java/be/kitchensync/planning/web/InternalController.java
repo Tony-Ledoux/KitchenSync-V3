@@ -1,5 +1,6 @@
 package be.kitchensync.planning.web;
 
+import lombok.RequiredArgsConstructor;
 import be.kitchensync.planning.repository.DayPresenceRepository;
 import be.kitchensync.planning.repository.MealRepository;
 import be.kitchensync.planning.repository.ShoppingListRepository;
@@ -22,6 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
  * {@code /internal/**} komt nooit via de gateway binnen.
  */
 @RestController
+@RequiredArgsConstructor
 @RequestMapping("/internal")
 public class InternalController {
 
@@ -30,15 +32,7 @@ public class InternalController {
     private final DayPresenceRepository presence;
     private final ShoppingListRepository shopping;
 
-    public InternalController(WeekMenuService weekMenuService,
-                              MealRepository meals,
-                              DayPresenceRepository presence,
-                              ShoppingListRepository shopping) {
-        this.weekMenuService = weekMenuService;
-        this.meals = meals;
-        this.presence = presence;
-        this.shopping = shopping;
-    }
+
 
     /**
      * (door de ai-service) Zelfde deterministische motor, maar retour =

@@ -1,5 +1,6 @@
 package be.kitchensync.planning.service;
 
+import lombok.RequiredArgsConstructor;
 import be.kitchensync.planning.client.AuthClient;
 import be.kitchensync.planning.client.ProfileView;
 import be.kitchensync.planning.domain.DayPresence;
@@ -21,15 +22,13 @@ import java.util.stream.Collectors;
  * De lijst is een volledige vervanging per {@code PATCH}.
  */
 @Service
+@RequiredArgsConstructor
 public class PresenceService {
 
     private final DayPresenceRepository presence;
     private final AuthClient auth;
 
-    public PresenceService(DayPresenceRepository presence, AuthClient auth) {
-        this.presence = presence;
-        this.auth = auth;
-    }
+
 
     /**
      * {@code GET /planning/presence?from=&to=}: per dag in het venster

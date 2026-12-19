@@ -5,6 +5,7 @@ import be.kitchensync.auth.web.dto.ConfirmEmailChangeRequest;
 import be.kitchensync.auth.web.dto.RequestEmailChangeRequest;
 import be.kitchensync.auth.web.dto.VerifyEmailChangeCodeRequest;
 import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -44,13 +45,10 @@ import org.springframework.web.bind.annotation.RestController;
  * </ul>
  */
 @RestController
+@RequiredArgsConstructor
 public class EmailChangeController {
 
     private final EmailChangeService service;
-
-    public EmailChangeController(EmailChangeService service) {
-        this.service = service;
-    }
 
     /**
      * Auth'd aanvraag: {@code {newEmail}} + de userId uit de

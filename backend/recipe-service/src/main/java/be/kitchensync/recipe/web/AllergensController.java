@@ -2,6 +2,7 @@ package be.kitchensync.recipe.web;
 
 import be.kitchensync.recipe.service.AllergenService;
 import be.kitchensync.recipe.web.dto.AllergenDto;
+import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -17,13 +18,10 @@ import java.util.List;
  */
 @RestController
 @RequestMapping("/recipes")
+@RequiredArgsConstructor
 public class AllergensController {
 
     private final AllergenService service;
-
-    public AllergensController(AllergenService service) {
-        this.service = service;
-    }
 
     /**
      * Allergen-masterlist voor UI-dropdowns (API.md §4). Vereist een geldige

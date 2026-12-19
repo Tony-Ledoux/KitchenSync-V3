@@ -11,6 +11,7 @@ import be.kitchensync.recipe.web.dto.RecipeRatingDto;
 import be.kitchensync.recipe.web.dto.UpdateRecipePhotosRequest;
 import be.kitchensync.recipe.web.dto.UpdateRecipeRequest;
 import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -42,15 +43,11 @@ import java.util.List;
  */
 @RestController
 @RequestMapping("/recipes")
+@RequiredArgsConstructor
 public class RecipesController {
 
     private final RecipeService service;
     private final RecipeRatingService ratingService;
-
-    public RecipesController(RecipeService service, RecipeRatingService ratingService) {
-        this.service = service;
-        this.ratingService = ratingService;
-    }
 
     /**
      * Globale receptencatalogus (auth):

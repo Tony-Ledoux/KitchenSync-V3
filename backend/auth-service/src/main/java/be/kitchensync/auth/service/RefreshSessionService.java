@@ -3,6 +3,7 @@ package be.kitchensync.auth.service;
 import be.kitchensync.auth.domain.RefreshSession;
 import be.kitchensync.auth.repository.RefreshSessionRepository;
 import be.kitchensync.auth.web.ApiException;
+import lombok.RequiredArgsConstructor;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
@@ -11,6 +12,7 @@ import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -24,16 +26,13 @@ import java.util.UUID;
  *   <li>Verlopen / onbekend / mismatch → 401 (SESSION_EXPIRED / UNAUTHENTICATED).</li>
  * </ul>
  */
+@RequiredArgsConstructor
 public class RefreshSessionService {
 
     private final RefreshSessionRepository sessions;
     private final long refreshTokenTtlSeconds;
-    private final SecureRandom random = new SecureRandom();
 
-    public RefreshSessionService(RefreshSessionRepository sessions, long refreshTokenTtlSeconds) {
-        this.sessions = sessions;
-        this.refreshTokenTtlSeconds = refreshTokenTtlSeconds;
-    }
+    private final SecureRandom random = new SecureRandom();
 
     /** Nieuwe opaque token: 256 bit, base64url (veilig als JSON-waarde en header-waarde). */
     public String newToken() {
@@ -73,7 +72,7 @@ public class RefreshSessionService {
                         "De sessie is niet (meer) geldig — log opnieuw in."));
 
         if (!session.getUserId().equals(userId)
-                || !java.util.Objects.equals(session.getHouseholdId(), householdId)) {
+                || !Objects.equals(session.getHouseholdId(), householdId)) {
             // Token hoort bij een andere user/huishoudenscombinatie dan de claims.
             throw new ApiException(401, "UNAUTHENTICATED",
                     "De refresh token past niet bij deze sessie.");

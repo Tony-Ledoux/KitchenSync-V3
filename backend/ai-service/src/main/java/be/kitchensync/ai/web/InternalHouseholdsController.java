@@ -1,6 +1,7 @@
 package be.kitchensync.ai.web;
 
 import be.kitchensync.ai.service.AiSettingsService;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -19,13 +20,10 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/internal/households")
+@RequiredArgsConstructor
 public class InternalHouseholdsController {
 
     private final AiSettingsService service;
-
-    public InternalHouseholdsController(AiSettingsService service) {
-        this.service = service;
-    }
 
     @DeleteMapping("/{householdId}")
     public ResponseEntity<Void> delete(@PathVariable String householdId,

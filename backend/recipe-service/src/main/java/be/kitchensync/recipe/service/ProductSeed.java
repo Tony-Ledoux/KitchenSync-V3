@@ -4,8 +4,8 @@ import be.kitchensync.recipe.domain.Category;
 import be.kitchensync.recipe.domain.Product;
 import be.kitchensync.recipe.repository.CategoryRepository;
 import be.kitchensync.recipe.repository.ProductRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
@@ -26,18 +26,13 @@ import java.util.UUID;
  * deterministische name-based UUID (v3) zodat referenties over omgevingen
  * stabiel blijven (zelfde rationale als de allergen-slugs).
  */
+@Slf4j
 @Component
+@RequiredArgsConstructor
 public class ProductSeed implements ApplicationRunner {
-
-    private static final Logger log = LoggerFactory.getLogger(ProductSeed.class);
 
     private final CategoryRepository categoryRepository;
     private final ProductRepository productRepository;
-
-    public ProductSeed(CategoryRepository categoryRepository, ProductRepository productRepository) {
-        this.categoryRepository = categoryRepository;
-        this.productRepository = productRepository;
-    }
 
     @Override
     public void run(ApplicationArguments args) {

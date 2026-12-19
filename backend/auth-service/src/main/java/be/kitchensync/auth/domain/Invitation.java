@@ -7,6 +7,8 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import lombok.Getter;
+import lombok.Setter;
 
 import java.time.Instant;
 
@@ -17,6 +19,8 @@ import java.time.Instant;
  * hier bewaren we het (het is geen sessie-secret zoals de refresh-token).
  */
 @Entity
+@Getter
+@Setter
 @Table(name = "invitations",
         uniqueConstraints = @UniqueConstraint(columnNames = "token"))
 public class Invitation {
@@ -76,46 +80,6 @@ public class Invitation {
         this.invitedBy = invitedBy;
         this.status = InvitationStatus.PENDING;
         this.expiresAt = expiresAt;
-    }
-
-    public String getId() {
-        return id;
-    }
-
-    public String getHouseholdId() {
-        return householdId;
-    }
-
-    public String getEmail() {
-        return email;
-    }
-
-    public String getNote() {
-        return note;
-    }
-
-    public String getToken() {
-        return token;
-    }
-
-    public String getCodeHash() {
-        return codeHash;
-    }
-
-    public String getInvitedBy() {
-        return invitedBy;
-    }
-
-    public InvitationStatus getStatus() {
-        return status;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
-    public Instant getExpiresAt() {
-        return expiresAt;
     }
 
     /** Acceptatie is definitief: PENDING → ACCEPTED, daarna nooit meer wijzigbaar. */

@@ -1,5 +1,7 @@
 package be.kitchensync.recipe.domain;
 
+import lombok.Getter;
+import lombok.Setter;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.index.CompoundIndex;
 import org.springframework.data.mongodb.core.mapping.Document;
@@ -26,6 +28,8 @@ import java.time.Instant;
 @CompoundIndex(name = "uniq_household_recipe_profile", unique = true,
         def = "{'householdId': 1, 'recipeId': 1, 'profileId': 1}")
 @CompoundIndex(name = "idx_recipe_household", def = "{'recipeId': 1, 'householdId': 1}")
+@Getter
+@Setter
 public class RecipeRating {
 
     @Id
@@ -49,80 +53,4 @@ public class RecipeRating {
     private Instant createdAt;
 
     private Instant updatedAt;
-
-    public RecipeRating() {
-        // voor Spring Data
-    }
-
-    public String getId() {
-        return id;
-    }
-
-    public void setId(String id) {
-        this.id = id;
-    }
-
-    public String getHouseholdId() {
-        return householdId;
-    }
-
-    public void setHouseholdId(String householdId) {
-        this.householdId = householdId;
-    }
-
-    public String getRecipeId() {
-        return recipeId;
-    }
-
-    public void setRecipeId(String recipeId) {
-        this.recipeId = recipeId;
-    }
-
-    public String getProfileId() {
-        return profileId;
-    }
-
-    public void setProfileId(String profileId) {
-        this.profileId = profileId;
-    }
-
-    public String getRatedByUserId() {
-        return ratedByUserId;
-    }
-
-    public void setRatedByUserId(String ratedByUserId) {
-        this.ratedByUserId = ratedByUserId;
-    }
-
-    public int getValue() {
-        return value;
-    }
-
-    public void setValue(int value) {
-        this.value = value;
-    }
-
-    public String getComment() {
-        return comment;
-    }
-
-    public void setComment(String comment) {
-        this.comment = comment;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
-    public void setCreatedAt(Instant createdAt) {
-        this.createdAt = createdAt;
-    }
-
-    public Instant getUpdatedAt() {
-        return updatedAt;
-    }
-
-    public void setUpdatedAt(Instant updatedAt) {
-        this.updatedAt = updatedAt;
-    }
 }

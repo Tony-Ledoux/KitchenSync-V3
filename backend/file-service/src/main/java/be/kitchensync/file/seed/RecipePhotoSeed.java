@@ -1,8 +1,8 @@
 package be.kitchensync.file.seed;
 
 import be.kitchensync.file.store.MediaStore;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -39,9 +39,10 @@ import java.io.InputStream;
 @Component
 @ConditionalOnProperty(name = "kitchensync.recipe.photos.seed",
         havingValue = "true", matchIfMissing = false)
+@Slf4j
+@RequiredArgsConstructor
 public class RecipePhotoSeed implements ApplicationRunner {
 
-    private static final Logger log = LoggerFactory.getLogger(RecipePhotoSeed.class);
     private static final String CONTENT_TYPE = "image/png";
 
     /** Aantal pogingen bij een transient classpath-lezen (bijv. AV-scan). */
@@ -52,10 +53,6 @@ public class RecipePhotoSeed implements ApplicationRunner {
     private static final long BACKOFF_CAP_MS = 1500L;
 
     private final MediaStore store;
-
-    public RecipePhotoSeed(MediaStore store) {
-        this.store = store;
-    }
 
     @Override
     public void run(ApplicationArguments args) {

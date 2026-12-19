@@ -9,8 +9,9 @@ import 'suggestions_sheet.dart';
 /// Detail voor één dag van de bewaakte week (API.md §5): het geplande
 /// hoofdgerecht + dessert beheren (kies/wijzig/verwijder via
 /// `meals`-CRUD, de recept-keuze uit `GET /planning/suggestions`) en de
-/// **aanwezigheid** van die dag instellen
-/// (`PATCH /planning/presence/{date}`, volledige vervanging).
+/// **afwezigheden** van die dag instellen — wie is afwezig (de
+/// aangevinkte profielen; niets aangevinkt = iedereen aanwezig) — via
+/// `PATCH /planning/presence/{date}` (volledige vervanging).
 ///
 /// Pop't `true` na elke succesvolle wijziging — de pagina laadt de week
 /// dan opnieuw op (de server is de bron van waarheid).
@@ -95,7 +96,16 @@ class _DayDetailSheetState extends State<DayDetailSheet> {
               ),
             ),
           const SizedBox(height: 20),
-          _section(theme, 'Aanwezigheid'),
+          _section(theme, 'Afwezigheden'),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              'Vink aan wie die dag afwezig is; niets aangevinkt = '
+              'iedereen aanwezig.',
+              style: theme.textTheme.bodySmall
+                  ?.copyWith(color: theme.colorScheme.outline),
+            ),
+          ),
           if (widget.profileNames.isEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 8),
@@ -127,7 +137,7 @@ class _DayDetailSheetState extends State<DayDetailSheet> {
                   alignment: AlignmentDirectional.centerEnd,
                   child: FilledButton(
                     onPressed: _presenceDirty ? _savePresence : null,
-                    child: const Text('Aanwezigheid opslaan'),
+                    child: const Text('Afwezigheden opslaan'),
                   ),
                 ),
               ],
@@ -268,11 +278,11 @@ class _DayDetailSheetState extends State<DayDetailSheet> {
     } catch (_) {
       if (!context.mounted) return;
       AppSnackbar.showError(context,
-          'Aanwezigheid opslaan mislukte. Probeer het opnieuw.');
+          'Afwezigheden opslaan mislukte. Probeer het opnieuw.');
       return;
     }
     if (!context.mounted) return;
-    AppSnackbar.showSuccess(context, 'Aanwezigheid opgeslagen.');
+    AppSnackbar.showSuccess(context, 'Afwezigheden opgeslagen.');
     Navigator.of(context).pop(true);
   }
 }

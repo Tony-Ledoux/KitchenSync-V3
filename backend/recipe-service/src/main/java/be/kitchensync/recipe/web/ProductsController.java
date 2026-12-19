@@ -6,6 +6,7 @@ import be.kitchensync.recipe.web.dto.PageResponse;
 import be.kitchensync.recipe.web.dto.ProductDto;
 import be.kitchensync.recipe.web.dto.UpdateProductRequest;
 import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -27,13 +28,10 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/recipes/products")
+@RequiredArgsConstructor
 public class ProductsController {
 
     private final ProductService service;
-
-    public ProductsController(ProductService service) {
-        this.service = service;
-    }
 
     /**
      * Globale + eigen huishoud-producten (actief), gefilterd op

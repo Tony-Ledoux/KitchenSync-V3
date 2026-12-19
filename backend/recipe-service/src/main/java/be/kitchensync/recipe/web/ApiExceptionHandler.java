@@ -1,8 +1,7 @@
 package be.kitchensync.recipe.web;
 
 import jakarta.validation.ConstraintViolationException;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -23,10 +22,9 @@ import java.util.Map;
  * {@code 401 UNAUTHENTICATED}: de gateway stuurt deze header alleen mee bij
  * een geldige access token, dus afwezig betekent "niet (meer) geauthenticeerd".
  */
+@Slf4j
 @RestControllerAdvice
 public class ApiExceptionHandler {
-
-    private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
 
     public record ErrorBody(String code, String message, Map<String, Object> details) {
         public ErrorBody(String code, String message) {

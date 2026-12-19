@@ -6,6 +6,7 @@ import be.kitchensync.stock.web.dto.CreateItemRequest;
 import be.kitchensync.stock.web.dto.ItemDto;
 import be.kitchensync.stock.web.dto.PatchItemRequest;
 import be.kitchensync.stock.web.dto.SplitRequest;
+import lombok.RequiredArgsConstructor;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -29,14 +30,12 @@ import java.util.List;
  * {@code staged: true} brengt een item er terug.
  */
 @RestController
+@RequiredArgsConstructor
 @RequestMapping("/stock/inventory")
 public class InventoryController {
 
     private final InventoryService inventoryService;
 
-    public InventoryController(InventoryService inventoryService) {
-        this.inventoryService = inventoryService;
-    }
 
     @GetMapping
     public List<ItemDto> list(@RequestHeader("X-User-Id") String userId,

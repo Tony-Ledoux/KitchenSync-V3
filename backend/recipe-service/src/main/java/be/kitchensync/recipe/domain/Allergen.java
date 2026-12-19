@@ -1,5 +1,8 @@
 package be.kitchensync.recipe.domain;
 
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.Setter;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.mapping.Document;
 
@@ -17,6 +20,9 @@ import java.util.List;
  * <p>{@code examples} = voorbeelden die de app als tooltip toont.
  */
 @Document(collection = "allergens")
+@Getter
+@Setter
+@AllArgsConstructor
 public class Allergen {
 
     @Id
@@ -28,47 +34,4 @@ public class Allergen {
 
     /** Vaste weergavevolgorde (EU-14 volgorde) voor UI-dropdowns. */
     private int order;
-
-    public Allergen() {
-        // voor Spring Data
-    }
-
-    public Allergen(String id, String name, List<String> examples, int order) {
-        this.id = id;
-        this.name = name;
-        this.examples = examples;
-        this.order = order;
-    }
-
-    public String getId() {
-        return id;
-    }
-
-    public void setId(String id) {
-        this.id = id;
-    }
-
-    public String getName() {
-        return name;
-    }
-
-    public void setName(String name) {
-        this.name = name;
-    }
-
-    public List<String> getExamples() {
-        return examples;
-    }
-
-    public void setExamples(List<String> examples) {
-        this.examples = examples;
-    }
-
-    public int getOrder() {
-        return order;
-    }
-
-    public void setOrder(int order) {
-        this.order = order;
-    }
 }

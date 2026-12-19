@@ -1,8 +1,7 @@
 package be.kitchensync.planning.client;
 
+import lombok.extern.slf4j.Slf4j;
 import be.kitchensync.planning.web.ApiException;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
@@ -33,9 +32,8 @@ import java.util.Set;
  * {@code 502 CONTEXT_UNAVAILABLE}.
  */
 @Component
+@Slf4j
 public class AuthClient {
-
-    private static final Logger log = LoggerFactory.getLogger(AuthClient.class);
 
     private final RestClient rest;
     private final ObjectMapper json;

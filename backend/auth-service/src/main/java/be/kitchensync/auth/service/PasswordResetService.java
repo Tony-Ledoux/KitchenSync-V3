@@ -7,6 +7,7 @@ import be.kitchensync.auth.repository.PasswordResetTokenRepository;
 import be.kitchensync.auth.repository.UserRepository;
 import be.kitchensync.auth.util.Tokens;
 import be.kitchensync.auth.web.ApiException;
+import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -49,6 +50,7 @@ import java.util.UUID;
  * </ol>
  */
 @Service
+@RequiredArgsConstructor
 public class PasswordResetService {
 
     /** Het enige wat de client ziet — identiek voor bekend én onbekend adres. */
@@ -62,18 +64,6 @@ public class PasswordResetService {
     private final PasswordResetProperties properties;
     private final AuthMailComposer mailComposer;
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
-
-    public PasswordResetService(UserRepository users,
-                                PasswordResetTokenRepository tokens,
-                                RefreshSessionService refreshSessions,
-                                PasswordResetProperties properties,
-                                AuthMailComposer mailComposer) {
-        this.users = users;
-        this.tokens = tokens;
-        this.refreshSessions = refreshSessions;
-        this.properties = properties;
-        this.mailComposer = mailComposer;
-    }
 
     /**
      * {@code null} als er geen account met dit e-mailadres bestaat — de

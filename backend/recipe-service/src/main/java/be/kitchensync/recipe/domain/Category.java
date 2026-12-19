@@ -1,5 +1,8 @@
 package be.kitchensync.recipe.domain;
 
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.Setter;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.mapping.Document;
 
@@ -13,6 +16,9 @@ import org.springframework.data.mongodb.core.mapping.Document;
  * De app filtert op de id en toont de {@code name}.
  */
 @Document(collection = "product_categories")
+@Getter
+@Setter
+@AllArgsConstructor
 public class Category {
 
     @Id
@@ -22,38 +28,4 @@ public class Category {
 
     /** Vaste weergavevolgorde voor UI-filters. */
     private int order;
-
-    public Category() {
-        // voor Spring Data
-    }
-
-    public Category(String id, String name, int order) {
-        this.id = id;
-        this.name = name;
-        this.order = order;
-    }
-
-    public String getId() {
-        return id;
-    }
-
-    public void setId(String id) {
-        this.id = id;
-    }
-
-    public String getName() {
-        return name;
-    }
-
-    public void setName(String name) {
-        this.name = name;
-    }
-
-    public int getOrder() {
-        return order;
-    }
-
-    public void setOrder(int order) {
-        this.order = order;
-    }
 }

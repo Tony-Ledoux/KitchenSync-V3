@@ -1,8 +1,7 @@
 package be.kitchensync.file.web;
 
 import jakarta.validation.ConstraintViolationException;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -28,10 +27,9 @@ import java.util.Map;
  * (Ontbrekende {@code X-Household-Id} op tenant-paden wordt expliciet
  * vertaald naar {@code 404} in de controller — anti-lek, API.md §2.3.)
  */
+@Slf4j
 @RestControllerAdvice
 public class ApiExceptionHandler {
-
-    private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
 
     public record ErrorBody(String code, String message, Map<String, Object> details) {
         public ErrorBody(String code, String message) {
@@ -55,7 +53,9 @@ public class ApiExceptionHandler {
     /** Multipart-limiet overschreden (transportniveau) = zelfde contractfout als [FileController]. */
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ResponseEntity<ErrorBody> handleUploadTooLarge(MaxUploadSizeExceededException ex) {
-        return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
+        // 413 rechtstreeks: HttpStatus.PAYLOAD_TOO_LARGE is deprecated in
+        // Spring 7 (constantes verhuisden naar HttpStatusCode).
+        return ResponseEntity.status(413)
                 .body(new ErrorBody("PAYLOAD_TOO_LARGE",
                         "Het bestand is groter dan 8 MB."));
     }

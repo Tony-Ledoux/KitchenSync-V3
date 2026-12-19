@@ -10,6 +10,7 @@ import be.kitchensync.ai.web.ApiException;
 import be.kitchensync.ai.web.RequestCancellation;
 import be.kitchensync.ai.web.dto.GenerateRecipeRequest;
 import be.kitchensync.ai.web.dto.RecipeProposal;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.util.concurrent.CompletableFuture;
@@ -41,22 +42,13 @@ import java.util.concurrent.CompletableFuture;
  * valideert het LLM-antwoord; deze klasse orkestreert alleen de aanroep.
  */
 @Service
+@RequiredArgsConstructor
 public class RecipeGenerationService {
 
     private final ContextClient contextClient;
     private final AiSettingsRepository settings;
     private final AiKeyCipher cipher;
     private final LlmClient llm;
-
-    public RecipeGenerationService(ContextClient contextClient,
-                                   AiSettingsRepository settings,
-                                   AiKeyCipher cipher,
-                                   LlmClient llm) {
-        this.contextClient = contextClient;
-        this.settings = settings;
-        this.cipher = cipher;
-        this.llm = llm;
-    }
 
     /**
      * {@code POST /ai/generate-recipe} (elk lid van het huishouden).

@@ -1,5 +1,6 @@
 package be.kitchensync.gateway.filter;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.core.Ordered;
 import org.springframework.web.server.ServerWebExchange;
 import org.springframework.web.server.WebFilter;
@@ -11,15 +12,13 @@ import reactor.core.publisher.Mono;
  * expliciete volgorde — noodzakelijk omdat Spring WebFilters die geen
  * {@code Ordered} zijn standaard het laagste prioriteitsniveau krijgen.
  */
+@RequiredArgsConstructor
 public class OrderedWebFilter implements WebFilter, Ordered {
 
     private final WebFilter delegate;
     private final int order;
 
-    public OrderedWebFilter(WebFilter delegate, int order) {
-        this.delegate = delegate;
-        this.order = order;
-    }
+
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {

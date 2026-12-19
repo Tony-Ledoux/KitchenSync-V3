@@ -1,5 +1,6 @@
 package be.kitchensync.gateway.filter;
 
+import lombok.RequiredArgsConstructor;
 import be.kitchensync.gateway.jwt.JwtVerifier;
 import be.kitchensync.gateway.jwt.JwtVerifier.AccessToken;
 import be.kitchensync.gateway.service.RefreshClient;
@@ -48,6 +49,7 @@ import java.util.Set;
  * (AGENTS.md: token-strippen).
  */
 @Component
+@RequiredArgsConstructor
 @Order(Ordered.HIGHEST_PRECEDENCE + 10) // ná de rate-limit-filter
 public class AuthWebFilter implements WebFilter {
 
@@ -81,10 +83,7 @@ public class AuthWebFilter implements WebFilter {
     private final JwtVerifier verifier;
     private final RefreshClient refreshClient;
 
-    public AuthWebFilter(JwtVerifier verifier, RefreshClient refreshClient) {
-        this.verifier = verifier;
-        this.refreshClient = refreshClient;
-    }
+
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {

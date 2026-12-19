@@ -1,5 +1,6 @@
 package be.kitchensync.planning.web;
 
+import lombok.RequiredArgsConstructor;
 import be.kitchensync.planning.domain.MealType;
 import be.kitchensync.planning.service.MealService;
 import be.kitchensync.planning.service.WeekMenuService;
@@ -29,16 +30,14 @@ import java.util.List;
  * Tenancy: tenant-context alleen uit de gateway-headers.
  */
 @RestController
+@RequiredArgsConstructor
 @RequestMapping("/planning")
 public class MealController {
 
     private final MealService mealService;
     private final WeekMenuService weekMenuService;
 
-    public MealController(MealService mealService, WeekMenuService weekMenuService) {
-        this.mealService = mealService;
-        this.weekMenuService = weekMenuService;
-    }
+
 
     @PostMapping("/meals")
     public MealDto create(@RequestHeader("X-User-Id") String userId,

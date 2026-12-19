@@ -9,6 +9,7 @@ import be.kitchensync.recipe.web.dto.PageResponse;
 import be.kitchensync.recipe.web.dto.RecipeDto;
 import be.kitchensync.recipe.web.dto.UpdateRecipePhotosRequest;
 import be.kitchensync.recipe.web.dto.UpdateRecipeRequest;
+import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -43,15 +44,11 @@ import java.util.regex.Pattern;
  * contract; foto's blijven in de storage staan tot GC).
  */
 @Service
+@RequiredArgsConstructor
 public class RecipeService {
 
     private final RecipeRepository repository;
     private final MongoTemplate mongo;
-
-    public RecipeService(RecipeRepository repository, MongoTemplate mongo) {
-        this.repository = repository;
-        this.mongo = mongo;
-    }
 
     // ── Lezen ───────────────────────────────────────────────────────────
 

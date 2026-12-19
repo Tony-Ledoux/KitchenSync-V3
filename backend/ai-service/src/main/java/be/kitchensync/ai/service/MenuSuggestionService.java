@@ -10,6 +10,7 @@ import be.kitchensync.ai.web.ApiException;
 import be.kitchensync.ai.web.RequestCancellation;
 import be.kitchensync.ai.web.dto.MenuProposal;
 import be.kitchensync.ai.web.dto.SuggestMenuRequest;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.util.concurrent.CompletableFuture;
@@ -46,22 +47,13 @@ import java.util.concurrent.CompletableFuture;
  * parseert en valideert; deze klasse orkestreert alleen.
  */
 @Service
+@RequiredArgsConstructor
 public class MenuSuggestionService {
 
     private final PlanningMenuClient planning;
     private final AiSettingsRepository settings;
     private final AiKeyCipher cipher;
     private final LlmClient llm;
-
-    public MenuSuggestionService(PlanningMenuClient planning,
-                                 AiSettingsRepository settings,
-                                 AiKeyCipher cipher,
-                                 LlmClient llm) {
-        this.planning = planning;
-        this.settings = settings;
-        this.cipher = cipher;
-        this.llm = llm;
-    }
 
     /**
      * {@code POST /ai/suggest-menu} (elk lid van het huishouden).

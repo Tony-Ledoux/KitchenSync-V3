@@ -1,8 +1,7 @@
 package be.kitchensync.ai.context;
 
 import be.kitchensync.ai.web.ApiException;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
@@ -42,10 +41,10 @@ import java.util.Set;
  * generatie mag niet doorgaan zonder het dieet-profiel (veiligheid:
  * allergenen) en de productcatalogus (kwaliteit).
  */
+@Slf4j
 @Component
 public class ContextClient {
 
-    private static final Logger log = LoggerFactory.getLogger(ContextClient.class);
     private static final int PAGE_SIZE = 100;
 
     private final RestClient rest;

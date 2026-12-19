@@ -15,9 +15,16 @@ import 'suggestions_sheet.dart';
 ///
 /// 1. **Kies motor**: basis (deterministisch, `POST /planning/week-menu`)
 ///    óf AI (`POST /ai/suggest-menu` — alleen zichtbaar als het
-///    huishouden een AI-instelling heeft).
-/// 2. **Genereren**: loading met "Annuleer" (AI kan tot ~2 min duren;
-///    annuleren breekt ook server-side af via `X-Request-Id`).
+///    huishouden een AI-instelling heeft). **Afwezigheden deze week**:
+///    per dag de afwezige profielen instellen (chips, geladen via
+///    `GET /planning/presence`) — de veiligheidsfilter én het scoring
+///    van beide motoren lopen op de aanwezigen van die dag, dus dit
+///    is hét moment om de week af te stemmen vóór de generatie.
+/// 2. **Genereren**: eerst de **gewijzigde** afwezigheidsdagen opslaan
+///    (`PATCH /planning/presence/{date}`, volledige vervanging per dag),
+///    daarna de motor draaien — loading met "Annuleer" (AI kan tot ~2
+///    min duren; annuleren breekt ook server-side af via
+///    `X-Request-Id`).
 /// 3. **Voorstel**: 7 dagen met hoofdgerecht + eventueel dessert (alleen
 ///    op verjaardagsdagen), de veiligheid-hint ([WeekMenuProposal.
 ///    excludedCount]) en per dag optionele AI-[WeekMenuDay.reason].
@@ -75,12 +82,139 @@ class _MenuProposalSheetState extends State<MenuProposalSheet> {
 
   bool _applying = false;
 
+  // ── Afwezigheden deze week (kiez-fase) ───────────────────────────────
+  //
+  // [widget.from] … +6 dagen; per dag de aangevinkte (afwezige)
+  // profielen. [_savedAbsent] = wat de server op dit moment heeft
+  // (initieel uit `GET /planning/presence`); een dag is "dirty" als de
+  // twee verschillen → bij "Genereer" alleen die dagen PATCH-en.
+
+  Map<String, Set<String>> _absentByDay = const {};
+  Map<String, List<String>> _savedAbsent = const {};
+  bool _presenceLoading = true;
+  bool _presenceFailed = false;
+
   String _name(String profileId) =>
       widget.profileNames[profileId] ?? profileId;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPresence();
+  }
+
+  /// `GET /planning/presence?from=&to=` voor het 7-daags venster
+  /// (best-effort: bij een mislukte call blijft de sectie uit, maar
+  /// genereren kan gewoon doorgaan — de server heeft de opgeslagen
+  /// afwezigheden immers al).
+  Future<void> _loadPresence() async {
+    final fromDate = parseIsoDate(widget.from);
+    if (fromDate == null) {
+      setState(() => _presenceLoading = false);
+      return;
+    }
+    final to = toIsoDate(fromDate.add(const Duration(days: 6)));
+    try {
+      final days = await widget.planning.presence(from: widget.from, to: to);
+      if (!mounted) return;
+      final absent = <String, Set<String>>{
+        for (final d in days) d.date: d.absent.toSet(),
+      };
+      setState(() {
+        _absentByDay = absent;
+        _savedAbsent = {
+          for (final e in absent.entries) e.key: e.value.toList(),
+        };
+        _presenceLoading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _presenceLoading = false;
+        _presenceFailed = true;
+      });
+    }
+  }
+
+  /// De 7 datums van het venster `[from … from+6]` (ISO).
+  List<String> get _weekDates {
+    final start = parseIsoDate(widget.from);
+    if (start == null) return const [];
+    return [
+      for (var i = 0; i < 7; i++)
+        toIsoDate(start.add(Duration(days: i))),
+    ];
+  }
+
+  void _toggleAbsence(String date, String profileId) {
+    setState(() {
+      final set = Set<String>.from(_absentByDay[date] ?? const <String>{});
+      if (!set.remove(profileId)) {
+        set.add(profileId);
+      }
+      _absentByDay = {..._absentByDay, date: set};
+    });
+  }
+
+  /// Een dag is gewijzigd als de lokale set ≠ wat de server heeft
+  /// (lengteverschil óf een id dat de server níét kent).
+  bool _dayDirty(String date) {
+    final local = _absentByDay[date] ?? const <String>{};
+    final saved = _savedAbsent[date] ?? const <String>[];
+    if (local.length != saved.length) return true;
+    for (final id in local) {
+      if (!saved.contains(id)) return true;
+    }
+    return false;
+  }
+
+  bool get _presenceDirty => _weekDates.any(_dayDirty);
+
+  /// Alleen de **gewijzigde** dagen opslaan
+  /// (`PATCH /planning/presence/{date}`, volledige vervanging).
+  Future<void> _savePresence() async {
+    final changed = <String, List<String>>{
+      for (final date in _weekDates)
+        if (_dayDirty(date))
+          date: _absentByDay[date]!.toList(),
+    };
+    for (final e in changed.entries) {
+      await widget.planning.patchPresence(e.key, e.value);
+    }
+    if (!mounted) return;
+    setState(() {
+      _savedAbsent = {..._savedAbsent};
+      for (final e in changed.entries) {
+        _savedAbsent[e.key] = e.value;
+      }
+    });
+  }
 
   // ── Acties ────────────────────────────────────────────────────────────
 
   Future<void> _generate() async {
+    // De gewijzigde afwezigheden eerst opslaan — zowel de basis- als de
+    // AI-motor filtert/scort op de aanwezigen die dag, dus de generatie
+    // moet op de nieuwe stand lopen. Faalt → géén generatie.
+    if (_presenceDirty) {
+      try {
+        await _savePresence();
+      } on ApiException catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _error = 'Afwezigheden opslaan mislukte: ${e.message}';
+          _phase = _Phase.error;
+        });
+        return;
+      } catch (_) {
+        if (!mounted) return;
+        setState(() {
+          _error = 'Afwezigheden opslaan mislukte. Probeer het opnieuw.';
+          _phase = _Phase.error;
+        });
+        return;
+      }
+    }
     setState(() {
       _phase = _Phase.loading;
       _error = null;
@@ -185,6 +319,7 @@ class _MenuProposalSheetState extends State<MenuProposalSheet> {
   }
 
   String _message(Object e) {
+    if (e is String) return e;
     if (e is ApiException) return e.message;
     if (e is NetworkException) return e.message;
     return 'Het weekmenu kon niet gegenereerd worden.';
@@ -279,44 +414,157 @@ class _MenuProposalSheetState extends State<MenuProposalSheet> {
 
   Widget _choosePhase(ThemeData theme) {
     final daysLabel = _weekRangeLabel();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Nieuw weekmenu',
-            style: theme.textTheme.titleLarge
-                ?.copyWith(fontWeight: FontWeight.w600)),
-        Padding(
-          padding: const EdgeInsets.only(top: 2, bottom: 12),
-          child: Text(
-            'Voor de week van $daysLabel. Veilig voor iedereen die er '
-            'is: allergenen en te vermijden producten worden strikt '
-            'uitgesloten.',
-            style: theme.textTheme.bodyMedium
-                ?.copyWith(color: theme.colorScheme.outline),
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Nieuw weekmenu',
+              style: theme.textTheme.titleLarge
+                  ?.copyWith(fontWeight: FontWeight.w600)),
+          Padding(
+            padding: const EdgeInsets.only(top: 2, bottom: 12),
+            child: Text(
+              'Voor de week van $daysLabel. Veilig voor iedereen die er '
+              'is: allergenen en te vermijden producten worden strikt '
+              'uitgesloten.',
+              style: theme.textTheme.bodyMedium
+                  ?.copyWith(color: theme.colorScheme.outline),
+            ),
           ),
-        ),
-        _modeCard(
-          theme,
-          icon: Icons.auto_awesome,
-          title: 'Basis (deterministisch)',
-          subtitle:
-              'Direct berekend: veilig + best beoordeeld, verjaardag '
-              'telt dubbel.',
-          selected: !_useAi,
-          onSelect: () => setState(() => _useAi = false),
-        ),
-        if (widget.aiAvailable)
           _modeCard(
             theme,
             icon: Icons.auto_awesome,
-            title: 'AI',
+            title: 'Basis (deterministisch)',
             subtitle:
-                'Kiest uit de veilige opties en verklaart per dag waarom. '
-                'Duurt iets langer.',
-            selected: _useAi,
-            onSelect: () => setState(() => _useAi = true),
+                'Direct berekend: veilig + best beoordeeld, verjaardag '
+                'telt dubbel.',
+            selected: !_useAi,
+            onSelect: () => setState(() => _useAi = false),
           ),
-      ],
+          if (widget.aiAvailable)
+            _modeCard(
+              theme,
+              icon: Icons.auto_awesome,
+              title: 'AI',
+              subtitle:
+                  'Kiest uit de veilige opties en verklaart per dag waarom. '
+                  'Duurt iets langer.',
+              selected: _useAi,
+              onSelect: () => setState(() => _useAi = true),
+            ),
+          const SizedBox(height: 8),
+          _presenceSection(theme),
+        ],
+      ),
+    );
+  }
+
+  /// "Afwezigheden deze week" (API.md §5 `presence`): per dag van het
+  /// 7-daags venster de afwezige profielen aanvinken (chips) — de
+  /// veiligheidsfilter en het rating-scoring van de generatie lopen op
+  /// de **aanwezigen** die dag. Gewijzigde dagen worden bij "Genereer"
+  /// opgeslagen (`PATCH /planning/presence/{date}`, volledige vervanging).
+  Widget _presenceSection(ThemeData theme) {
+    final names = widget.profileNames;
+    return AppCard(
+      radius: 12,
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text('Afwezigheden deze week',
+                    style: theme.textTheme.titleSmall
+                        ?.copyWith(fontWeight: FontWeight.w600)),
+              ),
+              if (_presenceDirty)
+                Text(
+                  'nog niet opgeslagen',
+                  style: theme.textTheme.bodySmall
+                      ?.copyWith(color: theme.colorScheme.tertiary),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Vink per dag aan wie afwezig is — de generatie houdt daar '
+            'rekening mee. Niets aangevinkt = iedereen aanwezig.',
+            style: theme.textTheme.bodySmall
+                ?.copyWith(color: theme.colorScheme.outline),
+          ),
+          const SizedBox(height: 10),
+          if (_presenceLoading)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            )
+          else if (_presenceFailed)
+            Text(
+              'Afwezigheden konden niet worden geladen — genereren '
+              'gebruikt wat er al opgeslagen staat.',
+              style: theme.textTheme.bodySmall
+                  ?.copyWith(color: theme.colorScheme.tertiary),
+            )
+          else if (names.isEmpty)
+            Text(
+              'Geen profielen gevonden in dit huishouden.',
+              style: theme.textTheme.bodySmall
+                  ?.copyWith(color: theme.colorScheme.outline),
+            )
+          else
+            Column(
+              children: [
+                for (final date in _weekDates)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(
+                          width: 76,
+                          child: Text(
+                            formatDayName(date),
+                            maxLines: 1,
+                            style: theme.textTheme.labelSmall,
+                          ),
+                        ),
+                        Expanded(
+                          child: Wrap(
+                            spacing: 16,
+                            runSpacing: 4,
+                            children: [
+                              // Vinkbaar = afwezig (zelfde idiom als het
+                              // dagsheet).
+                              for (final id in names.keys)
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Checkbox(
+                                      value: _absentByDay[date]
+                                              ?.contains(id) ??
+                                          false,
+                                      onChanged: (_) =>
+                                          _toggleAbsence(date, id),
+                                    ),
+                                    Text(names[id] ?? id),
+                                  ],
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+        ],
+      ),
     );
   }
 

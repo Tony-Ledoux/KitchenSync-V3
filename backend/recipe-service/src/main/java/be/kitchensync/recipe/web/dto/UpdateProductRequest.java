@@ -1,7 +1,6 @@
 package be.kitchensync.recipe.web.dto;
 
 import jakarta.validation.Valid;
-import be.kitchensync.recipe.domain.LocationType;
 
 import java.util.List;
 

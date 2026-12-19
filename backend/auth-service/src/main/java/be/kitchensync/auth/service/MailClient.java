@@ -3,8 +3,7 @@ package be.kitchensync.auth.service;
 import be.kitchensync.auth.config.MailProperties;
 import be.kitchensync.auth.mail.MailTemplates;
 import be.kitchensync.auth.web.dto.MailSendRequest;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
@@ -24,10 +23,9 @@ import java.util.Map;
  * en de gebruiker kan "opnieuw aanvragen". Falen wordt gelogd en
  * verzwegen (zie ook {@link HouseholdCascadeClient}).
  */
+@Slf4j
 @Component
 public class MailClient {
-
-    private static final Logger log = LoggerFactory.getLogger(MailClient.class);
 
     private final String baseUrl;
     private final MailTemplates templates;

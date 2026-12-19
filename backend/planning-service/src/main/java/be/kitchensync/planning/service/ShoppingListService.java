@@ -1,5 +1,6 @@
 package be.kitchensync.planning.service;
 
+import lombok.RequiredArgsConstructor;
 import be.kitchensync.planning.domain.ShoppingListItem;
 import be.kitchensync.planning.repository.ShoppingListRepository;
 import be.kitchensync.planning.sse.ShoppingListEvents;
@@ -35,16 +36,13 @@ import java.util.UUID;
  * de definitieve state op.
  */
 @Service
+@RequiredArgsConstructor
 public class ShoppingListService {
 
     private final ShoppingListRepository items;
     private final ShoppingListEvents events;
 
-    public ShoppingListService(ShoppingListRepository items,
-                               ShoppingListEvents events) {
-        this.items = items;
-        this.events = events;
-    }
+
 
     /** {@code GET /planning/shoppinglist} — de volledige lijst (re-sync-bron). */
     public ShoppingListResponse list(String householdId) {

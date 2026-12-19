@@ -14,6 +14,7 @@ import be.kitchensync.auth.web.dto.SwitchRequest;
 import be.kitchensync.auth.web.dto.TokenPairResponse;
 import be.kitchensync.auth.web.dto.UserResponse;
 import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -32,15 +33,11 @@ import java.util.List;
  */
 @RestController
 @RequestMapping("/auth")
+@RequiredArgsConstructor
 public class AuthController {
 
     private final AuthService authService;
     private final AccountDeletionService accountDeletion;
-
-    public AuthController(AuthService authService, AccountDeletionService accountDeletion) {
-        this.authService = authService;
-        this.accountDeletion = accountDeletion;
-    }
 
     // ── Publiek (geen token) ─────────────────────────────────────────
 

@@ -2,6 +2,7 @@ package be.kitchensync.ai.web;
 
 import be.kitchensync.ai.llm.ModelDto;
 import be.kitchensync.ai.service.AiSettingsService;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -30,13 +31,10 @@ import java.util.List;
  */
 @RestController
 @RequestMapping("/ai")
+@RequiredArgsConstructor
 public class AiSettingsController {
 
     private final AiSettingsService service;
-
-    public AiSettingsController(AiSettingsService service) {
-        this.service = service;
-    }
 
     /** Ingesteld? + baseUrl/model/keyPreview (elk lid van het huishouden). */
     @GetMapping("/settings")

@@ -8,6 +8,7 @@ import be.kitchensync.recipe.web.dto.CreateProductRequest;
 import be.kitchensync.recipe.web.dto.PageResponse;
 import be.kitchensync.recipe.web.dto.ProductDto;
 import be.kitchensync.recipe.web.dto.UpdateProductRequest;
+import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -31,15 +32,11 @@ import java.util.UUID;
  * alleen-lezen ({@code PATCH}/{@code DELETE} → {@code 404}).
  */
 @Service
+@RequiredArgsConstructor
 public class ProductService {
 
     private final ProductRepository repository;
     private final CategoryRepository categoryRepository;
-
-    public ProductService(ProductRepository repository, CategoryRepository categoryRepository) {
-        this.repository = repository;
-        this.categoryRepository = categoryRepository;
-    }
 
     // ── Lezen ───────────────────────────────────────────────────────────
 

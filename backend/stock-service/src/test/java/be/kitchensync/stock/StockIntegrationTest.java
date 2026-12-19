@@ -222,7 +222,7 @@ class StockIntegrationTest {
         HttpHeaders headers = tenant("u-1", "h-1");
 
         // Twee toestellen in de keuken met verschillende namen.
-        JsonNode a = createLocation(headers, "IJSKAST", "koelkast", "keuken");
+        createLocation(headers, "IJSKAST", "koelkast", "keuken");
         JsonNode b = createLocation(headers, "DIEPVRIEZER", "vriezer", "keuken");
 
         // "vriezer" omnaaien naar "koelkast" (zelfde ruimte) → 409.

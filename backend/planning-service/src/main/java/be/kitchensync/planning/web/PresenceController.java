@@ -1,5 +1,6 @@
 package be.kitchensync.planning.web;
 
+import lombok.RequiredArgsConstructor;
 import be.kitchensync.planning.service.PresenceService;
 import be.kitchensync.planning.web.dto.PatchPresenceRequest;
 import be.kitchensync.planning.web.dto.PresenceDto;
@@ -17,14 +18,13 @@ import java.util.List;
 
 /** Aanwezigheid per dag (API.md §5, v0.1.33). */
 @RestController
+@RequiredArgsConstructor
 @RequestMapping("/planning/presence")
 public class PresenceController {
 
     private final PresenceService presenceService;
 
-    public PresenceController(PresenceService presenceService) {
-        this.presenceService = presenceService;
-    }
+
 
     /** Per dag in het venster: {@code {date, absent: [...]}}. */
     @org.springframework.web.bind.annotation.GetMapping

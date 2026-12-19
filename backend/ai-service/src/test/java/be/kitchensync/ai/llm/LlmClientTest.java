@@ -259,33 +259,34 @@ class LlmClientTest {
     @Test
     void chatTimeoutBecomesUpstreamError() throws Exception {
         // Raw-socket "provider" die de request leest maar **nooit** antwoordt.
-        ServerSocket server = new ServerSocket(0);
-        Thread slow = new Thread(() -> {
-            try (Socket s = server.accept()) {
-                s.setSoTimeout(30_000);
-                InputStream in = s.getInputStream();
-                while (in.read() != -1) {
-                    // alles leeglezen (headers + body); daarna stil.
+        try (ServerSocket server = new ServerSocket(0)) {
+            Thread slow = new Thread(() -> {
+                try (Socket s = server.accept()) {
+                    s.setSoTimeout(30_000);
+                    InputStream in = s.getInputStream();
+                    while (in.read() != -1) {
+                        // alles leeglezen (headers + body); daarna stil.
+                    }
+                } catch (Exception ignored) {
                 }
-            } catch (Exception ignored) {
+            }, "slow-provider");
+            slow.setDaemon(true);
+            slow.start();
+
+            LlmClient fastClient = new LlmClient(Duration.ofSeconds(2), 4096, new JsonMapper());
+            Throwable error = null;
+            try {
+                fastClient.chat("http://127.0.0.1:" + server.getLocalPort(), "sk-test", null, "s", "u",
+                        new RequestCancellation()).get(10, TimeUnit.SECONDS);
+            } catch (Throwable e) {
+                error = e;
             }
-        }, "slow-provider");
-        slow.setDaemon(true);
-        slow.start();
 
-        LlmClient fastClient = new LlmClient(Duration.ofSeconds(2), 4096, new JsonMapper());
-        Throwable error = null;
-        try {
-            fastClient.chat("http://127.0.0.1:" + server.getLocalPort(), "sk-test", null, "s", "u",
-                    new RequestCancellation()).get(10, TimeUnit.SECONDS);
-        } catch (Throwable e) {
-            error = e;
+            ApiException api = (ApiException) root(error);
+            assertThat(api.getStatus()).isEqualTo(502);
+            assertThat(api.getCode()).isEqualTo("LLM_UPSTREAM_ERROR");
+            assertThat(api.getMessage()).contains("niet bereikbaar");
         }
-
-        ApiException api = (ApiException) root(error);
-        assertThat(api.getStatus()).isEqualTo(502);
-        assertThat(api.getCode()).isEqualTo("LLM_UPSTREAM_ERROR");
-        assertThat(api.getMessage()).contains("niet bereikbaar");
     }
 
     @Test
@@ -293,83 +294,84 @@ class LlmClientTest {
         // Raw-socket "provider": leest de request, signaleert "started" en
         // blokkeert daarna op een socket-read (zoals een LLM die berekent).
         // Een client-abort = EOF/SocketException op die read.
-        ServerSocket server = new ServerSocket(0);
-        CountDownLatch started = new CountDownLatch(1);
-        CountDownLatch finished = new CountDownLatch(1);
-        AtomicBoolean abortSeen = new AtomicBoolean(false);
-        AtomicReference<String> note = new AtomicReference<>("onbekend");
+        try (ServerSocket server = new ServerSocket(0)) {
+            CountDownLatch started = new CountDownLatch(1);
+            CountDownLatch finished = new CountDownLatch(1);
+            AtomicBoolean abortSeen = new AtomicBoolean(false);
+            AtomicReference<String> note = new AtomicReference<>("onbekend");
 
-        Thread provider = new Thread(() -> {
-            try (Socket s = server.accept()) {
-                s.setSoTimeout(30_000);
-                InputStream in = s.getInputStream();
-                StringBuilder hdr = new StringBuilder();
-                int c;
-                while ((c = in.read()) != -1) {
-                    hdr.append((char) c);
-                    if (hdr.length() >= 4 && hdr.substring(hdr.length() - 4).equals("\r\n\r\n")) {
-                        break;
+            Thread provider = new Thread(() -> {
+                try (Socket s = server.accept()) {
+                    s.setSoTimeout(30_000);
+                    InputStream in = s.getInputStream();
+                    StringBuilder hdr = new StringBuilder();
+                    int c;
+                    while ((c = in.read()) != -1) {
+                        hdr.append((char) c);
+                        if (hdr.length() >= 4 && hdr.substring(hdr.length() - 4).equals("\r\n\r\n")) {
+                            break;
+                        }
                     }
-                }
-                int contentLength = 0;
-                for (String line : hdr.toString().split("\r\n")) {
-                    if (line.toLowerCase().startsWith("content-length:")) {
-                        contentLength = Integer.parseInt(line.substring(15).trim());
+                    int contentLength = 0;
+                    for (String line : hdr.toString().split("\r\n")) {
+                        if (line.toLowerCase().startsWith("content-length:")) {
+                            contentLength = Integer.parseInt(line.substring(15).trim());
+                        }
                     }
-                }
-                byte[] body = new byte[contentLength];
-                int off = 0;
-                while (off < contentLength) {
-                    int n = in.read(body, off, contentLength - off);
-                    if (n < 0) {
+                    byte[] body = new byte[contentLength];
+                    int off = 0;
+                    while (off < contentLength) {
+                        int n = in.read(body, off, contentLength - off);
+                        if (n < 0) {
+                            abortSeen.set(true);
+                            note.set("EOF tijdens request-lezen");
+                            return;
+                        }
+                        off += n;
+                    }
+                    started.countDown();
+                    int b = in.read(); // blokkerend: tot de client stopt of 30s
+                    if (b == -1) {
                         abortSeen.set(true);
-                        note.set("EOF tijdens request-lezen");
-                        return;
+                        note.set("EOF (client sloot de verbinding)");
+                    } else {
+                        note.set("ongeveer data(" + b + ") ontvangen");
                     }
-                    off += n;
-                }
-                started.countDown();
-                int b = in.read(); // blokkerend: tot de client stopt of 30s
-                if (b == -1) {
+                } catch (Exception e) {
                     abortSeen.set(true);
-                    note.set("EOF (client sloot de verbinding)");
-                } else {
-                    note.set("ongeveer data(" + b + ") ontvangen");
+                    note.set("exception: " + e.getClass().getSimpleName() + ": " + e.getMessage());
+                } finally {
+                    finished.countDown();
                 }
-            } catch (Exception e) {
-                abortSeen.set(true);
-                note.set("exception: " + e.getClass().getSimpleName() + ": " + e.getMessage());
-            } finally {
-                finished.countDown();
+            }, "fake-llm");
+            provider.setDaemon(true);
+            provider.start();
+
+            RequestCancellation cancellation = new RequestCancellation();
+            CompletableFuture<String> chat = client.chat(
+                    "http://127.0.0.1:" + server.getLocalPort(), "sk-test", null, "s", "u",
+                    cancellation);
+
+            assertThat(started.await(5, TimeUnit.SECONDS))
+                    .as("provider heeft de request ontvangen").isTrue();
+            Thread.sleep(200); // de "LLM" krijgt even de tijd om te "berekenen"
+            cancellation.abort();
+
+            assertThat(finished.await(5, TimeUnit.SECONDS))
+                    .as("provider zag de afbraak binnen 5s (note: " + note.get() + ")")
+                    .isTrue();
+            assertThat(abortSeen).as("note: " + note.get()).isTrue();
+
+            // De chat-future voltooit met CancellationException (géén provider-fout).
+            Throwable error = null;
+            try {
+                chat.get(5, TimeUnit.SECONDS);
+            } catch (Throwable e) {
+                error = e;
             }
-        }, "fake-llm");
-        provider.setDaemon(true);
-        provider.start();
-
-        RequestCancellation cancellation = new RequestCancellation();
-        CompletableFuture<String> chat = client.chat(
-                "http://127.0.0.1:" + server.getLocalPort(), "sk-test", null, "s", "u",
-                cancellation);
-
-        assertThat(started.await(5, TimeUnit.SECONDS))
-                .as("provider heeft de request ontvangen").isTrue();
-        Thread.sleep(200); // de "LLM" krijgt even de tijd om te "berekenen"
-        cancellation.abort();
-
-        assertThat(finished.await(5, TimeUnit.SECONDS))
-                .as("provider zag de afbraak binnen 5s (note: " + note.get() + ")")
-                .isTrue();
-        assertThat(abortSeen).as("note: " + note.get()).isTrue();
-
-        // De chat-future voltooit met CancellationException (géén provider-fout).
-        Throwable error = null;
-        try {
-            chat.get(5, TimeUnit.SECONDS);
-        } catch (Throwable e) {
-            error = e;
+            assertThat(root(error)).as("annulering, géén LLM_UPSTREAM_ERROR")
+                    .isInstanceOf(CancellationException.class);
         }
-        assertThat(root(error)).as("annulering, géén LLM_UPSTREAM_ERROR")
-                .isInstanceOf(CancellationException.class);
     }
 
     /**

@@ -1,5 +1,8 @@
 package be.kitchensync.recipe.domain;
 
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.Setter;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.mapping.Document;
 
@@ -30,6 +33,8 @@ import java.util.List;
  * geplande maaltijden bewaren de receptnaam als snapshot).
  */
 @Document(collection = "recipes")
+@Getter
+@Setter
 public class Recipe {
 
     @Id
@@ -75,37 +80,20 @@ public class Recipe {
     private Instant createdAt;
     private Instant updatedAt;
 
+    /** JPA/Mongo-only (reflection; Lombok genereert de rest). */
     public Recipe() {
-        // voor Spring Data
     }
 
     /** File-ref met het moment waarop de foto in de galerij kwam. */
+    @Getter
+    @Setter
+    @AllArgsConstructor
     public static class PhotoRef {
         private String ref;
         private Instant createdAt;
 
+        /** Mongo-only (reflection). */
         public PhotoRef() {
-        }
-
-        public PhotoRef(String ref, Instant createdAt) {
-            this.ref = ref;
-            this.createdAt = createdAt;
-        }
-
-        public String getRef() {
-            return ref;
-        }
-
-        public void setRef(String ref) {
-            this.ref = ref;
-        }
-
-        public Instant getCreatedAt() {
-            return createdAt;
-        }
-
-        public void setCreatedAt(Instant createdAt) {
-            this.createdAt = createdAt;
         }
     }
 
@@ -114,6 +102,9 @@ public class Recipe {
      * vrije naam ({@code customName}) — beide optioneel, maar <b>één van de
      * twee is verplicht</b> (gecheckt door de service).
      */
+    @Getter
+    @Setter
+    @AllArgsConstructor
     public static class Ingredient {
         /** Product-id (catalogus §4); {@code null} bij {@code customName}. */
         private String productId;
@@ -125,158 +116,8 @@ public class Recipe {
 
         private String unit;
 
+        /** Mongo-only (reflection). */
         public Ingredient() {
         }
-
-        public Ingredient(String productId, String customName, double quantity, String unit) {
-            this.productId = productId;
-            this.customName = customName;
-            this.quantity = quantity;
-            this.unit = unit;
-        }
-
-        public String getProductId() {
-            return productId;
-        }
-
-        public void setProductId(String productId) {
-            this.productId = productId;
-        }
-
-        public String getCustomName() {
-            return customName;
-        }
-
-        public void setCustomName(String customName) {
-            this.customName = customName;
-        }
-
-        public double getQuantity() {
-            return quantity;
-        }
-
-        public void setQuantity(double quantity) {
-            this.quantity = quantity;
-        }
-
-        public String getUnit() {
-            return unit;
-        }
-
-        public void setUnit(String unit) {
-            this.unit = unit;
-        }
-    }
-
-    public String getId() {
-        return id;
-    }
-
-    public void setId(String id) {
-        this.id = id;
-    }
-
-    public String getHouseholdId() {
-        return householdId;
-    }
-
-    public void setHouseholdId(String householdId) {
-        this.householdId = householdId;
-    }
-
-    public String getName() {
-        return name;
-    }
-
-    public void setName(String name) {
-        this.name = name;
-    }
-
-    public String getDescription() {
-        return description;
-    }
-
-    public void setDescription(String description) {
-        this.description = description;
-    }
-
-    public String getCategory() {
-        return category;
-    }
-
-    public void setCategory(String category) {
-        this.category = category;
-    }
-
-    public List<PhotoRef> getPhotoRefs() {
-        return photoRefs;
-    }
-
-    public void setPhotoRefs(List<PhotoRef> photoRefs) {
-        this.photoRefs = photoRefs;
-    }
-
-    public String getMainPhotoRef() {
-        return mainPhotoRef;
-    }
-
-    public void setMainPhotoRef(String mainPhotoRef) {
-        this.mainPhotoRef = mainPhotoRef;
-    }
-
-    public List<Ingredient> getIngredients() {
-        return ingredients;
-    }
-
-    public void setIngredients(List<Ingredient> ingredients) {
-        this.ingredients = ingredients;
-    }
-
-    public List<String> getSteps() {
-        return steps;
-    }
-
-    public void setSteps(List<String> steps) {
-        this.steps = steps;
-    }
-
-    public Integer getPortions() {
-        return portions;
-    }
-
-    public void setPortions(Integer portions) {
-        this.portions = portions;
-    }
-
-    public Integer getPrepMinutes() {
-        return prepMinutes;
-    }
-
-    public void setPrepMinutes(Integer prepMinutes) {
-        this.prepMinutes = prepMinutes;
-    }
-
-    public Integer getCookMinutes() {
-        return cookMinutes;
-    }
-
-    public void setCookMinutes(Integer cookMinutes) {
-        this.cookMinutes = cookMinutes;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
-    public void setCreatedAt(Instant createdAt) {
-        this.createdAt = createdAt;
-    }
-
-    public Instant getUpdatedAt() {
-        return updatedAt;
-    }
-
-    public void setUpdatedAt(Instant updatedAt) {
-        this.updatedAt = updatedAt;
     }
 }
