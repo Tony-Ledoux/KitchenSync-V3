@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'package:frontend/core/validators/validators.dart';
 
 import 'app_text_field.dart';
 
@@ -24,6 +27,8 @@ class AppPasswordField extends StatefulWidget {
     this.onChanged,
     this.icon = Icons.lock_outline,
     this.toggleVisibility = true,
+    this.inputFormatters,
+    this.validator,
   });
 
   final TextEditingController controller;
@@ -41,6 +46,11 @@ class AppPasswordField extends StatefulWidget {
 
   /// Toon de show/hide-toggle. `false` → altijd obscured, géén toggle.
   final bool toggleVisibility;
+  final List<TextInputFormatter>? inputFormatters;
+
+  /// Alleen zinvol in een [Form]: maakt dit een [TextFormField] met
+  /// validator (zie [Validators]).
+  final Validator? validator;
 
   @override
   State<AppPasswordField> createState() => _AppPasswordFieldState();
@@ -62,6 +72,8 @@ class _AppPasswordFieldState extends State<AppPasswordField> {
       autofillHints: widget.autofillHints,
       onSubmitted: widget.onSubmitted,
       onChanged: widget.onChanged,
+      inputFormatters: widget.inputFormatters,
+      validator: widget.validator,
       obscure: !widget.toggleVisibility || _obscure,
       suffixIcon: widget.toggleVisibility
           ? (_obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined)

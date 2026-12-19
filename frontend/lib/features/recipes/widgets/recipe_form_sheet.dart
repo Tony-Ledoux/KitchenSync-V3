@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
+import 'package:frontend/core/validators/validators.dart';
 import 'package:frontend/core/widgets/app_form_sheet.dart';
 import 'package:frontend/core/widgets/app_section_header.dart';
 import 'package:frontend/core/widgets/app_snackbar.dart';
@@ -102,6 +103,8 @@ class _StepDraft {
 }
 
 class _RecipeFormSheetState extends State<RecipeFormSheet> {
+  final _formKey = GlobalKey<FormState>();
+
   late final TextEditingController _name;
   late final TextEditingController _description;
   late final TextEditingController _portions;
@@ -118,9 +121,6 @@ class _RecipeFormSheetState extends State<RecipeFormSheet> {
 
   bool _busy = false;
   bool _uploadingPhoto = false;
-  String? _nameError;
-  String? _portionsError;
-  String? _ingredientError;
   String? _formError;
 
   /// Een [double]-hoeveelheid netjes opmaken voor een tekstveld:
@@ -216,7 +216,6 @@ class _RecipeFormSheetState extends State<RecipeFormSheet> {
       _ingredients
           .add(_IngredientDraft(productId: product.id, name: product.name,
               initialUnit: product.unit));
-      _ingredientError = null;
     });
   }
 
@@ -319,27 +318,17 @@ class _RecipeFormSheetState extends State<RecipeFormSheet> {
   // ── Bewaren ──────────────────────────────────────────────────────────
 
   Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
     final name = _name.text.trim();
-    final portions = int.tryParse(_portions.text.trim());
-    if (name.isEmpty) {
-      setState(() => _nameError = 'Geef het recept een naam.');
-      return;
-    }
-    if (portions == null || portions < 1) {
-      setState(() => _portionsError = 'Minimaal 1 portie.');
-      return;
-    }
+    // De validators hebben naam/porties/minuten/ingrediënten al
+    // gecontroleerd — hier alleen nog parsen.
+    final portions = int.tryParse(_portions.text.trim())!;
     final prep = _parseMinutes(_prepMinutes.text);
     final cook = _parseMinutes(_cookMinutes.text);
 
     final ingredients = <RecipeIngredient>[];
     for (final d in _ingredients) {
-      final q = double.tryParse(d.quantity.text.trim().replaceAll(',', '.'));
-      if (q == null || q <= 0 || d.unitText.isEmpty) {
-        setState(() => _ingredientError =
-            'Elk ingrediënt heeft een hoeveelheid (> 0) en een eenheid nodig.');
-        return;
-      }
+      final q = double.tryParse(d.quantity.text.trim().replaceAll(',', '.'))!;
       ingredients.add(RecipeIngredient(
         productId: d.productId.isEmpty ? null : d.productId,
         quantity: q,
@@ -417,12 +406,13 @@ class _RecipeFormSheetState extends State<RecipeFormSheet> {
     }
   }
 
+  /// Veilig parsen (de [Validators.nonNegativeInt]-validator in het
+  /// formulier heeft ongeldige invoer al geweigerd).
   int? _parseMinutes(String raw) {
     final t = raw.trim();
     if (t.isEmpty) return null;
     final v = int.tryParse(t);
-    if (v == null || v < 0) throw const FormatException('minuten');
-    return v;
+    return (v == null || v < 0) ? null : v;
   }
 
   /// Zonder ref-verandering én zonder hoofd-foto-verandering = géén
@@ -464,60 +454,58 @@ class _RecipeFormSheetState extends State<RecipeFormSheet> {
           label: Text(isEdit ? 'Bewaren' : 'Toevoegen'),
         ),
       ],
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          AppTextField(
-            controller: _name,
-            label: 'Naam',
-            icon: Icons.restaurant_menu_outlined,
-            hint: 'bijv. kipstoofpot, banaanpannenkoeken',
-            error: _nameError,
-            onChanged: (value) {
-              if (_nameError != null) setState(() => _nameError = null);
-            },
-          ),
-          const SizedBox(height: 16),
-          AppTextField(
-            controller: _description,
-            label: 'Beschrijving',
-            maxLines: 3,
-            hint: 'optioneel — wat maakt dit recept bijzonder?',
-          ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: AppTextField(
-                  controller: _portions,
-                  label: 'Porties',
-                  keyboardType: TextInputType.number,
-                  error: _portionsError,
-                  onChanged: (value) {
-                    if (_portionsError != null) {
-                      setState(() => _portionsError = null);
-                    }
-                  },
+      child: Form(
+        key: _formKey,
+        autovalidateMode: AutovalidateMode.onUserInteraction,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AppTextField(
+              controller: _name,
+              label: 'Naam',
+              icon: Icons.restaurant_menu_outlined,
+              hint: 'bijv. kipstoofpot, banaanpannenkoeken',
+              validator: Validators.required(message: 'Geef het recept een naam.'),
+            ),
+            const SizedBox(height: 16),
+            AppTextField(
+              controller: _description,
+              label: 'Beschrijving',
+              maxLines: 3,
+              hint: 'optioneel — wat maakt dit recept bijzonder?',
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: AppTextField(
+                    controller: _portions,
+                    label: 'Porties',
+                    keyboardType: TextInputType.number,
+                    validator: Validators.positiveInt(
+                        requiredMessage: 'Minimaal 1 portie.'),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: AppTextField(
-                  controller: _prepMinutes,
-                  label: 'Prep (min)',
-                  keyboardType: TextInputType.number,
+                const SizedBox(width: 12),
+                Expanded(
+                  child: AppTextField(
+                    controller: _prepMinutes,
+                    label: 'Prep (min)',
+                    keyboardType: TextInputType.number,
+                    validator: Validators.nonNegativeInt(),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: AppTextField(
-                  controller: _cookMinutes,
-                  label: 'Bakken (min)',
-                  keyboardType: TextInputType.number,
+                const SizedBox(width: 12),
+                Expanded(
+                  child: AppTextField(
+                    controller: _cookMinutes,
+                    label: 'Bakken (min)',
+                    keyboardType: TextInputType.number,
+                    validator: Validators.nonNegativeInt(),
+                  ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            ),
           const SizedBox(height: 20),
           AppSectionHeader(
             title: 'Ingrediënten',
@@ -564,6 +552,11 @@ class _RecipeFormSheetState extends State<RecipeFormSheet> {
                         keyboardType:
                             const TextInputType.numberWithOptions(
                                 decimal: true),
+                        validator: Validators.positiveNumber(
+                            invalidMessage:
+                                'Hoeveelheid moet een getal groter dan 0 zijn.',
+                            notPositiveMessage:
+                                'Hoeveelheid moet groter dan 0 zijn.'),
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -572,6 +565,8 @@ class _RecipeFormSheetState extends State<RecipeFormSheet> {
                       child: AppTextField(
                         controller: draft.unit,
                         label: 'Eenheid',
+                        validator: Validators.required(
+                            message: 'Een eenheid is nodig.'),
                       ),
                     ),
                   ],
@@ -588,14 +583,6 @@ class _RecipeFormSheetState extends State<RecipeFormSheet> {
               label: const Text('Ingrediënt toevoegen'),
             ),
           ),
-          if (_ingredientError != null) ...[
-            const SizedBox(height: 4),
-            Text(
-              _ingredientError!,
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: theme.colorScheme.error),
-            ),
-          ],
           const SizedBox(height: 16),
           AppSectionHeader(
             title: 'Bereidingsstappen',
@@ -706,7 +693,8 @@ class _RecipeFormSheetState extends State<RecipeFormSheet> {
             const SizedBox(height: 8),
             ErrorBox(message: _formError!),
           ],
-        ],
+          ],
+        ),
       ),
     );
   }

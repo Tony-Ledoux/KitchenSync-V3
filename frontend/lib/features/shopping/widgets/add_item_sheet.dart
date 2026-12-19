@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
+import 'package:frontend/core/validators/validators.dart';
 import 'package:frontend/core/widgets/app_snackbar.dart';
 import 'package:frontend/core/widgets/app_text_field.dart';
 import 'package:frontend/features/inventory/models/inventory_item.dart'
@@ -24,6 +25,7 @@ class AddItemSheet extends StatefulWidget {
 }
 
 class _AddItemSheetState extends State<AddItemSheet> {
+  final _formKey = GlobalKey<FormState>();
   final TextEditingController _name = TextEditingController();
   final TextEditingController _quantity = TextEditingController();
   final TextEditingController _unit = TextEditingController();
@@ -38,36 +40,13 @@ class _AddItemSheetState extends State<AddItemSheet> {
     super.dispose();
   }
 
-  String? _error;
-
-  /// Lokale voorvalidatie (spiegel van de server-regels, §5):
-  /// naam verplicht; aantal (optioneel) vereist een eenheid.
-  String? _validate() {
-    final name = _name.text.trim();
-    if (name.isEmpty) return 'De naam is verplicht.';
-    if (name.length > 100) return 'De naam is te lang (max 100 tekens).';
-    final qtyText = _quantity.text.trim();
-    if (qtyText.isEmpty) return null; // géén aantal = OK
-    final quantity = parseQuantity(qtyText);
-    if (quantity == null) return 'Het aantal moet een getal zijn.';
-    if (quantity <= 0) return 'Het aantal moet groter dan 0 zijn.';
-    if (_unit.text.trim().isEmpty) {
-      return 'Een aantal heeft een eenheid nodig (bv. "gram").';
-    }
-    return null;
-  }
-
   Future<void> _submit() async {
     final context = this.context;
-    final error = _validate();
-    if (error != null) {
-      setState(() => _error = error);
-      return;
-    }
-    setState(() {
-      _error = null;
-      _submitting = true;
-    });
+    // Lokale voorvalidatie (spiegel van de server-regels, §5): de
+    // validator op het eenheidsveld checkt de cross-field-regel
+    // "aantal vereist een eenheid".
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _submitting = true);
 
     final name = _name.text.trim();
     final qtyText = _quantity.text.trim();
@@ -101,52 +80,67 @@ class _AddItemSheetState extends State<AddItemSheet> {
     return Padding(
       padding: EdgeInsets.fromLTRB(
           16, 8, 16, MediaQuery.viewInsetsOf(context).bottom + 24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Item toevoegen',
-            style: theme.textTheme.titleLarge
-                ?.copyWith(fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: 16),
-          AppTextField(
-            controller: _name,
-            label: 'Naam',
-            hint: 'Bv. melk, brood, kipfilet',
-            icon: Icons.shopping_cart_outlined,
-            textInputAction: TextInputAction.next,
-            error: _error,
-          ),
-          const SizedBox(height: 12),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                flex: 2,
-                child: AppTextField(
-                  controller: _quantity,
-                  label: 'Aantal (optioneel)',
-                  hint: 'Bv. 1,5',
-                  icon: Icons.numbers,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  textInputAction: TextInputAction.next,
+      child: Form(
+        key: _formKey,
+        autovalidateMode: AutovalidateMode.onUserInteraction,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Item toevoegen',
+              style: theme.textTheme.titleLarge
+                  ?.copyWith(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 16),
+            AppTextField(
+              controller: _name,
+              label: 'Naam',
+              hint: 'Bv. melk, brood, kipfilet',
+              icon: Icons.shopping_cart_outlined,
+              textInputAction: TextInputAction.next,
+              validator: Validators.compose([
+                Validators.required(message: 'De naam is verplicht.'),
+                Validators.maxLength(
+                    100, 'De naam is te lang (max 100 tekens).'),
+              ]),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  flex: 2,
+                  child: AppTextField(
+                    controller: _quantity,
+                    label: 'Aantal (optioneel)',
+                    hint: 'Bv. 1,5',
+                    icon: Icons.numbers,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    textInputAction: TextInputAction.next,
+                    validator: Validators.positiveNumber(allowEmpty: true),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                flex: 3,
-                child: AppTextField(
-                  controller: _unit,
-                  label: 'Eenheid (bij aantal)',
-                  hint: 'Bv. gram, stuks, liter',
-                  icon: Icons.straighten,
+                const SizedBox(width: 12),
+                Expanded(
+                  flex: 3,
+                  child: AppTextField(
+                    controller: _unit,
+                    label: 'Eenheid (bij aantal)',
+                    hint: 'Bv. gram, stuks, liter',
+                    icon: Icons.straighten,
+                    // Cross-field: een aantal zonder eenheid weigert de
+                    // server (§5) — hier al afvangen op het eenheidsveld.
+                    validator: (value) =>
+                        (_quantity.text.trim().isNotEmpty &&
+                                (value ?? '').trim().isEmpty)
+                            ? 'Een aantal heeft een eenheid nodig (bv. "gram").'
+                            : null,
+                  ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            ),
           const SizedBox(height: 20),
           Align(
             alignment: AlignmentDirectional.centerEnd,
@@ -161,7 +155,8 @@ class _AddItemSheetState extends State<AddItemSheet> {
               label: const Text('Toevoegen'),
             ),
           ),
-        ],
+          ],
+        ),
       ),
     );
   }

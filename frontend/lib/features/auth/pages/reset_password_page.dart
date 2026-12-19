@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
+import 'package:frontend/core/validators/validators.dart';
 import 'package:frontend/core/widgets/app_button.dart';
 import 'package:frontend/core/widgets/app_password_field.dart';
 import 'package:frontend/core/widgets/app_shell.dart';
@@ -57,13 +58,12 @@ class ResetPasswordPage extends StatefulWidget {
 }
 
 class _ResetPasswordPageState extends State<ResetPasswordPage> {
+  final _formKey = GlobalKey<FormState>();
   final _passwordController = TextEditingController();
   final _confirmController = TextEditingController();
 
   bool _submitting = false;
 
-  String? _passwordError;
-  String? _confirmError;
   String? _formError;
 
   /// Token-status (API.md v0.1.5): `204` = geldig. Ongeldig (404/410/409)
@@ -86,22 +86,6 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
     _passwordController.dispose();
     _confirmController.dispose();
     super.dispose();
-  }
-
-  String? _validatePassword(String? value) {
-    final pw = value ?? '';
-    if (pw.isEmpty) return 'Wachtwoord is verplicht.';
-    if (pw.length < 8) return 'Wachtwoord moet minstens 8 tekens zijn.';
-    return null;
-  }
-
-  String? _validateConfirm(String? value) {
-    final confirm = value ?? '';
-    if (confirm.isEmpty) return 'Herhaal het wachtwoord.';
-    if (confirm != _passwordController.text) {
-      return 'Wachtwoorden komen niet overeen.';
-    }
-    return null;
   }
 
   /// Read-only statuscheck (API.md v0.1.5): `204` = geldige token.
@@ -143,19 +127,8 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
     // Defensief: een ongeldige token levert géén credentials in (de
     // submit-knop is in de UI al verborgen).
     if (_tokenInvalid) return;
+    if (!_formKey.currentState!.validate()) return;
     final password = _passwordController.text;
-    final errors = <String?>[
-      _validatePassword(password),
-      _validateConfirm(_confirmController.text),
-    ];
-    if (errors.any((e) => e != null)) {
-      setState(() {
-        _passwordError = _validatePassword(password);
-        _confirmError = _validateConfirm(_confirmController.text);
-        _formError = null;
-      });
-      return;
-    }
 
     setState(() {
       _formError = null;
@@ -259,25 +232,31 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
                       onPressed: widget.onDone,
                     ),
                   ] else ...[
-                    AppPasswordField(
-                      controller: _passwordController,
-                      label: 'Nieuw wachtwoord',
-                      textInputAction: TextInputAction.next,
-                      autofillHints: const ['new-password'],
-                      error: _passwordError,
-                      onSubmitted: (_) =>
-                          setState(() => _passwordError = _validatePassword(_passwordController.text)),
-                    ),
-                    const SizedBox(height: 16),
-                    AppPasswordField(
-                      controller: _confirmController,
-                      label: 'Herhaal nieuw wachtwoord',
-                      icon: Icons.lock_reset,
-                      textInputAction: TextInputAction.done,
-                      autofillHints: const ['new-password'],
-                      error: _confirmError,
-                      onSubmitted: (_) =>
-                          setState(() => _confirmError = _validateConfirm(_confirmController.text)),
+                    Form(
+                      key: _formKey,
+                      autovalidateMode: AutovalidateMode.onUserInteraction,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          AppPasswordField(
+                            controller: _passwordController,
+                            label: 'Nieuw wachtwoord',
+                            textInputAction: TextInputAction.next,
+                            autofillHints: const ['new-password'],
+                            validator: Validators.password(),
+                          ),
+                          const SizedBox(height: 16),
+                          AppPasswordField(
+                            controller: _confirmController,
+                            label: 'Herhaal nieuw wachtwoord',
+                            icon: Icons.lock_reset,
+                            textInputAction: TextInputAction.done,
+                            autofillHints: const ['new-password'],
+                            validator:
+                                Validators.confirmPassword(_passwordController),
+                          ),
+                        ],
+                      ),
                     ),
 
                     if (_formError != null) ...[

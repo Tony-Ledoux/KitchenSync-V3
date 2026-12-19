@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
+import 'package:frontend/core/validators/validators.dart';
 import 'package:frontend/core/widgets/app_confirm_dialog.dart';
 import 'package:frontend/core/widgets/app_snackbar.dart';
 import 'package:frontend/core/widgets/app_text_field.dart';
@@ -48,6 +49,7 @@ class ConsumeSheet extends StatefulWidget {
 }
 
 class _ConsumeSheetState extends State<ConsumeSheet> {
+  final _formKey = GlobalKey<FormState>();
   bool _busy = false;
   final TextEditingController _used = TextEditingController();
 
@@ -82,17 +84,8 @@ class _ConsumeSheetState extends State<ConsumeSheet> {
   Future<void> _consumePartial() async {
     // Structuurde hoeveelheid (v0.1.32): "wat je gebruikt hebt" als
     // getal; de server trekt af (rest = quantity − usedQuantity).
-    final used = parseQuantity(_used.text);
-    if (used == null || used <= 0) {
-      AppSnackbar.showWarning(context,
-          'Vul in wat je hebt gebruikt (aantal groter dan 0).');
-      return;
-    }
-    if (used >= widget.item.quantity) {
-      AppSnackbar.showWarning(context,
-          'Dat is alles of meer — gebruik dan "Alles gebruiken".');
-      return;
-    }
+    if (!_formKey.currentState!.validate()) return;
+    final used = parseQuantity(_used.text)!;
     final unit = widget.item.unit;
     final rest = widget.item.quantity - used;
     final restLabel = (unit == null || unit.isEmpty)
@@ -136,10 +129,13 @@ class _ConsumeSheetState extends State<ConsumeSheet> {
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+        child: Form(
+          key: _formKey,
+          autovalidateMode: AutovalidateMode.onUserInteraction,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
             Text(
               'Verbruiken',
               style: theme.textTheme.titleMedium
@@ -170,6 +166,15 @@ class _ConsumeSheetState extends State<ConsumeSheet> {
                   'dat af van de voorraad.',
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
+              validator: Validators.positiveNumber(
+                emptyMessage:
+                    'Vul in wat je hebt gebruikt (aantal groter dan 0).',
+                notPositiveMessage:
+                    'Vul in wat je hebt gebruikt (aantal groter dan 0).',
+                maxExclusive: widget.item.quantity,
+                maxMessage:
+                    'Dat is alles of meer — gebruik dan "Alles gebruiken".',
+              ),
             ),
             const SizedBox(height: 8),
             OutlinedButton.icon(
@@ -177,7 +182,8 @@ class _ConsumeSheetState extends State<ConsumeSheet> {
               icon: const Icon(Icons.remove_shopping_cart, size: 18),
               label: const Text('Deels gebruiken'),
             ),
-          ],
+            ],
+          ),
         ),
       ),
     );

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_client.dart';
 import 'package:frontend/core/data/api_exception.dart';
+import 'package:frontend/core/validators/validators.dart';
 import 'package:frontend/core/widgets/app_form_sheet.dart';
 import 'package:frontend/core/widgets/app_section_header.dart';
 import 'package:frontend/core/widgets/app_text_field.dart';
@@ -57,6 +58,7 @@ class AiRecipeSheet extends StatefulWidget {
 enum _Phase { form, generating, proposal, saving }
 
 class _AiRecipeSheetState extends State<AiRecipeSheet> {
+  final _formKey = GlobalKey<FormState>();
   final TextEditingController _description = TextEditingController();
   final TextEditingController _portions = TextEditingController();
   String? _category; // `null` = overal geschikt
@@ -86,11 +88,7 @@ class _AiRecipeSheetState extends State<AiRecipeSheet> {
   /// Fase 1→3: het voorstel opvragen. Een mislukte call toont de
   /// contract-melding inline en keert terug naar het formulier.
   Future<void> _generate() async {
-    if (_portions.text.trim().isNotEmpty && _portionsValue() == null) {
-      setState(() =>
-          _error = 'Porties moet een heel getal zijn tussen 1 en 30.');
-      return;
-    }
+    if (!_formKey.currentState!.validate()) return;
     final desc = _description.text.trim();
     setState(() {
       _phase = _Phase.generating;
@@ -241,19 +239,22 @@ class _AiRecipeSheetState extends State<AiRecipeSheet> {
         ],
       );
     } else {
-      body = Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (_error != null) ...[
-            ErrorBox(message: _error!),
-            const SizedBox(height: 12),
-          ],
-          AppTextField(
-            controller: _description,
-            label: 'Wens (optioneel)',
-            hint: 'bv. vlot iets met restjes uit de kast',
-            maxLines: 2,
-          ),
+      body = Form(
+        key: _formKey,
+        autovalidateMode: AutovalidateMode.onUserInteraction,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (_error != null) ...[
+              ErrorBox(message: _error!),
+              const SizedBox(height: 12),
+            ],
+            AppTextField(
+              controller: _description,
+              label: 'Wens (optioneel)',
+              hint: 'bv. vlot iets met restjes uit de kast',
+              maxLines: 2,
+            ),
           const SizedBox(height: 12),
           DropdownButtonFormField<String?>(
             initialValue: _category,
@@ -275,13 +276,25 @@ class _AiRecipeSheetState extends State<AiRecipeSheet> {
             onChanged: (v) => setState(() => _category = v),
           ),
           const SizedBox(height: 12),
-          AppTextField(
-            controller: _portions,
-            label: 'Porties (optioneel)',
-            hint: 'bv. 2',
-            keyboardType: TextInputType.number,
-          ),
-        ],
+            AppTextField(
+              controller: _portions,
+              label: 'Porties (optioneel)',
+              hint: 'bv. 2',
+              keyboardType: TextInputType.number,
+              validator: Validators.positiveInt(
+                min: 1,
+                max: 30,
+                allowEmpty: true,
+                requiredMessage:
+                    'Porties moet een heel getal zijn tussen 1 en 30.',
+                invalidMessage:
+                    'Porties moet een heel getal zijn tussen 1 en 30.',
+                maxMessage:
+                    'Porties moet een heel getal zijn tussen 1 en 30.',
+              ),
+            ),
+          ],
+        ),
       );
     }
 

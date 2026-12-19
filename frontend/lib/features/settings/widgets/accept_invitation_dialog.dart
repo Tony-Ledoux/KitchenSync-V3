@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
+import 'package:frontend/core/validators/validators.dart';
 import 'package:frontend/core/widgets/app_form_sheet.dart';
 import 'package:frontend/core/widgets/app_text_field.dart';
 import 'package:frontend/core/widgets/error_box.dart';
@@ -42,12 +44,11 @@ class AcceptInvitationDialog extends StatefulWidget {
 }
 
 class _AcceptInvitationDialogState extends State<AcceptInvitationDialog> {
+  final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _codeController = TextEditingController();
 
   bool _accepting = false;
-  String? _emailError;
-  String? _codeError;
   String? _formError;
 
   @override
@@ -65,30 +66,12 @@ class _AcceptInvitationDialogState extends State<AcceptInvitationDialog> {
     super.dispose();
   }
 
-  bool _validEmail(String? email) {
-    final value = (email ?? '').trim();
-    return RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(value);
-  }
-
   Future<void> _accept() async {
+    if (!_formKey.currentState!.validate()) return;
     final email = _emailController.text.trim();
     final code = _codeController.text.trim();
-    final errors = <String?>[
-      _validEmail(email) ? null : 'Voer het e-mailadres uit de uitnodigings-e-mail in.',
-      RegExp(r'^\d{6}$').hasMatch(code) ? null : 'Voer de 6-cijferige code uit de e-mail in.',
-    ];
-    if (errors.any((e) => e != null)) {
-      setState(() {
-        _emailError = errors[0];
-        _codeError = errors[1];
-        _formError = null;
-      });
-      return;
-    }
 
     setState(() {
-      _emailError = null;
-      _codeError = null;
       _formError = null;
       _accepting = true;
     });
@@ -122,14 +105,6 @@ class _AcceptInvitationDialogState extends State<AcceptInvitationDialog> {
     }
   }
 
-  /// De code mag alleen uit cijfers bestaan, max 6 (zelfde als de
-  /// reset-dialoog; AppTextField heeft geen inputFormatters).
-  String? _filterCode(String oldValue, String newValue) {
-    final digits = newValue.replaceAll(RegExp(r'\D'), '');
-    if (digits.length > 6) return digits.substring(0, 6);
-    return null; // accept
-  }
-
   void _close() {
     Navigator.of(context).pop(false);
   }
@@ -160,50 +135,50 @@ class _AcceptInvitationDialogState extends State<AcceptInvitationDialog> {
           label: Text(_accepting ? 'Accepteren…' : 'Uitnodiging accepteren'),
         ),
       ],
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          AppTextField(
-            controller: _emailController,
-            label: 'E-mailadres uit de uitnodiging',
-            icon: Icons.email_outlined,
-            hint: 'jouw@voorbeeld.be',
-            keyboardType: TextInputType.emailAddress,
-            autofillHints: const ['email'],
-            error: _emailError,
-            textInputAction: TextInputAction.next,
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _codeController,
-            keyboardType: TextInputType.number,
-            textInputAction: TextInputAction.done,
-            onChanged: (value) {
-              final filtered = _filterCode(_codeController.text, value);
-              if (filtered != null) {
-                _codeController.text = filtered;
-                _codeController.selection =
-                    TextSelection.collapsed(offset: filtered.length);
-              }
-              setState(() {
-                _codeError = null;
-              });
-            },
-            onSubmitted: (_) => _accept(),
-            decoration: InputDecoration(
-              labelText: '6-cijferige code uit de e-mail',
-              helperText: _codeError == null ? 'bijv. 482913' : null,
-              errorText: _codeError,
-              prefixIcon: const Icon(Icons.pin_outlined),
-              border: OutlineInputBorder(),
+      child: Form(
+        key: _formKey,
+        autovalidateMode: AutovalidateMode.onUserInteraction,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AppTextField(
+              controller: _emailController,
+              label: 'E-mailadres uit de uitnodiging',
+              icon: Icons.email_outlined,
+              hint: 'jouw@voorbeeld.be',
+              keyboardType: TextInputType.emailAddress,
+              autofillHints: const ['email'],
+              textInputAction: TextInputAction.next,
+              validator: Validators.email(
+                requiredMessage:
+                    'Voer het e-mailadres uit de uitnodigings-e-mail in.',
+                invalidMessage:
+                    'Voer het e-mailadres uit de uitnodigings-e-mail in.',
+              ),
             ),
-          ),
-          if (_formError != null) ...[
             const SizedBox(height: 16),
-            ErrorBox(message: _formError!),
+            // Code-veld: alleen cijfers, max 6 (inputFormatters).
+            AppTextField(
+              controller: _codeController,
+              label: '6-cijferige code uit de e-mail',
+              icon: Icons.pin_outlined,
+              helper: 'bijv. 482913',
+              keyboardType: TextInputType.number,
+              textInputAction: TextInputAction.done,
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(6),
+              ],
+              onSubmitted: (_) => _accept(),
+              validator: Validators.sixDigitCode(),
+            ),
+            if (_formError != null) ...[
+              const SizedBox(height: 16),
+              ErrorBox(message: _formError!),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

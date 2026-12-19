@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
+import 'package:frontend/core/validators/validators.dart';
 import 'package:frontend/core/widgets/app_button.dart';
 import 'package:frontend/core/widgets/app_card.dart';
 import 'package:frontend/core/widgets/app_confirm_dialog.dart';
@@ -48,6 +49,8 @@ class AiSettingsPage extends StatefulWidget {
 }
 
 class _AiSettingsPageState extends State<AiSettingsPage> {
+  final _formKey = GlobalKey<FormState>();
+
   late final AiService _ai = AiService(widget.auth.api);
 
   /// `null` + [loadError] == null = nog aan het laden.
@@ -162,14 +165,8 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
   /// `PUT /ai/settings`: base-URL altijd, key alleen als gewijzigd,
   /// model leeg = wissen.
   Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
     final baseUrl = _baseUrlCtrl.text.trim();
-    if (!baseUrl.startsWith('http://') && !baseUrl.startsWith('https://')) {
-      setState(() {
-        _apiError =
-            'De base-URL moet beginnen met http:// of https:// (bv. https://api.openai.com/v1).';
-      });
-      return;
-    }
 
     final apiKey = _apiKeyCtrl.text.trim();
     final model = _modelCtrl.text.trim();
@@ -349,9 +346,12 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
 
     // ── Eigenaar: formulier ─────────────────────────────────────────────
     final keyConfigured = view.keyPreview != null;
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-      children: [
+    return Form(
+      key: _formKey,
+      autovalidateMode: AutovalidateMode.onUserInteraction,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+        children: [
         _statusCard(theme, view),
         const SizedBox(height: 16),
         // Uitleg boven de velden.
@@ -376,6 +376,9 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
               'bv. https://api.openai.com/v1',
           hint: 'https://…',
           onChanged: (_) => setState(() {}),
+          validator: Validators.httpUrl(
+              message:
+                  'De base-URL moet beginnen met http:// of https:// (bv. https://api.openai.com/v1).'),
         ),
         const SizedBox(height: 16),
         AppTextField(
@@ -445,7 +448,8 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
           const SizedBox(height: 20),
           ErrorBox(message: _apiError!),
         ],
-      ],
+        ],
+      ),
     );
   }
 

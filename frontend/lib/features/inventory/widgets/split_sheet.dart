@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
+import 'package:frontend/core/validators/validators.dart';
 import 'package:frontend/core/widgets/app_snackbar.dart';
 import 'package:frontend/core/widgets/app_text_field.dart';
 import 'package:frontend/features/inventory/models/inventory_item.dart';
@@ -58,6 +59,7 @@ class SplitSheet extends StatefulWidget {
 }
 
 class _SplitSheetState extends State<SplitSheet> {
+  final _formKey = GlobalKey<FormState>();
   bool _busy = false;
   final TextEditingController _splitQty = TextEditingController();
 
@@ -89,18 +91,8 @@ class _SplitSheetState extends State<SplitSheet> {
   Future<void> _split() async {
     // Structuurde hoeveelheid (v0.1.32): alleen het **nieuwe stuk** als
     // getal — de server trekt af (het origineel houdt de rest).
-    final qty = parseQuantity(_splitQty.text);
-    if (qty == null || qty <= 0) {
-      AppSnackbar.showWarning(context,
-          'Vul in hoeveel het nieuwe item is (aantal groter dan 0).');
-      return;
-    }
-    if (qty >= widget.item.quantity) {
-      AppSnackbar.showWarning(context,
-          'Dat is alles of meer — splitsen vraagt een restje achter te '
-          'laten (gebruik dan "Verbruiken").');
-      return;
-    }
+    if (!_formKey.currentState!.validate()) return;
+    final qty = parseQuantity(_splitQty.text)!;
     final unit = widget.item.unit;
     final newLabel =
         (unit == null || unit.isEmpty) ? formatQuantity(qty) : '${formatQuantity(qty)} $unit';
@@ -140,10 +132,13 @@ class _SplitSheetState extends State<SplitSheet> {
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+        child: Form(
+          key: _formKey,
+          autovalidateMode: AutovalidateMode.onUserInteraction,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
             Text(
               'Splitsen',
               style: theme.textTheme.titleMedium
@@ -167,6 +162,16 @@ class _SplitSheetState extends State<SplitSheet> {
                   'origineel houdt de rest.',
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
+              validator: Validators.positiveNumber(
+                emptyMessage:
+                    'Vul in hoeveel het nieuwe item is (aantal groter dan 0).',
+                notPositiveMessage:
+                    'Vul in hoeveel het nieuwe item is (aantal groter dan 0).',
+                maxExclusive: widget.item.quantity,
+                maxMessage:
+                    'Dat is alles of meer — splitsen vraagt een restje '
+                    'achter te laten (gebruik dan "Verbruiken").',
+              ),
             ),
             const SizedBox(height: 8),
             AppTextField(
@@ -202,7 +207,8 @@ class _SplitSheetState extends State<SplitSheet> {
               icon: const Icon(Icons.call_split, size: 18),
               label: const Text('Splitsen'),
             ),
-          ],
+            ],
+          ),
         ),
       ),
     );

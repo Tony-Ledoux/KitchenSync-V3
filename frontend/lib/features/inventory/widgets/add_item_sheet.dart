@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
+import 'package:frontend/core/validators/validators.dart';
 import 'package:frontend/core/widgets/app_date_field.dart';
 import 'package:frontend/core/widgets/app_empty_state.dart';
 import 'package:frontend/core/widgets/app_error_retry.dart';
@@ -105,6 +106,8 @@ class AddItemSheet extends StatefulWidget {
 }
 
 class _AddItemSheetState extends State<AddItemSheet> {
+  final _formKey = GlobalKey<FormState>();
+
   // ── Modus ─────────────────────────────────────────────────────────────
   int _mode = 0; // 0 = product, 1 = eigen item, 2 = restje
 
@@ -208,48 +211,29 @@ class _AddItemSheetState extends State<AddItemSheet> {
   // ── Opslaan ───────────────────────────────────────────────────────────
 
   Future<void> _save() async {
-    // Structuurde hoeveelheid (v0.1.32): getal (> 0) + eenheid — de
-    // server valideert dat eveneens (400).
-    final qtyText = _quantity.text.trim().replaceAll(',', '.');
-    final quantity = double.tryParse(qtyText);
-    if (quantity == null || quantity <= 0) {
-      AppSnackbar.showWarning(context,
-          'Vul een geldig aantal in (groter dan 0).');
-      return;
-    }
-    final unit = _unit.text.trim();
-    if (unit.isEmpty) {
-      AppSnackbar.showWarning(context,
-          'Vul een eenheid in (bv. gram, stuk, liter).');
-      return;
-    }
+    // Lokale voorvalidatie (spiegel van de server-regels §6, 400):
+    // getal (> 0) + eenheid, product/naam per modus, datumvorm.
+    if (!_formKey.currentState!.validate()) return;
     if (_saving) return;
     setState(() => _saving = true);
 
+    // De validators hebben alles gecontroleerd — hier alleen nog parsen.
+    final quantity = double.tryParse(_quantity.text.trim().replaceAll(',', '.'))!;
+    final unit = _unit.text.trim();
     final expires = _parseDate(_expiry.text);
-    String? name;
+    final name = _name.text.trim();
     try {
       switch (_mode) {
         case 0:
-          final p = _product;
-          if (p == null) {
-            AppSnackbar.showWarning(context, 'Kies eerst een product.');
-            return;
-          }
           await widget.inventory.create(
             locationId: _locationId,
-            productId: p.id,
+            productId: _product!.id,
             quantity: quantity,
             unit: unit,
             expiresAt: expires,
           );
           break;
         case 1:
-          name = _name.text.trim();
-          if (name.isEmpty) {
-            AppSnackbar.showWarning(context, 'Vul eerst de naam in.');
-            return;
-          }
           await widget.inventory.create(
             locationId: _locationId,
             customName: name,
@@ -259,11 +243,6 @@ class _AddItemSheetState extends State<AddItemSheet> {
           );
           break;
         default:
-          name = _name.text.trim();
-          if (name.isEmpty) {
-            AppSnackbar.showWarning(context, 'Vul eerst de naam in.');
-            return;
-          }
           await widget.inventory.create(
             locationId: _locationId,
             customName: name,
@@ -355,9 +334,12 @@ class _AddItemSheetState extends State<AddItemSheet> {
               fit: FlexFit.loose,
               child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
+                child: Form(
+                  key: _formKey,
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                     // ── Modus ────────────────────────────────────────────
                     SegmentedButton<int>(
                       segments: const [
@@ -381,6 +363,8 @@ class _AddItemSheetState extends State<AddItemSheet> {
                         icon: Icons.category_outlined,
                         hint: 'Kies een product…',
                         readOnly: true,
+                        validator: (_) =>
+                            _product == null ? 'Kies eerst een product.' : null,
                         suffixIcon: _product == null ? null : Icons.close,
                         onSuffixIconTap: _product == null
                             ? null
@@ -405,6 +389,8 @@ class _AddItemSheetState extends State<AddItemSheet> {
                         hint: _mode == 2
                             ? 'Bijv. Gekookte kip (restje)'
                             : 'Bijv. Zelfgemaakte chutney',
+                        validator: Validators.required(
+                            message: 'Vul eerst de naam in.'),
                       ),
                       const SizedBox(height: 12),
                     ],
@@ -436,6 +422,14 @@ class _AddItemSheetState extends State<AddItemSheet> {
                             keyboardType:
                                 const TextInputType.numberWithOptions(
                                     decimal: true),
+                            validator: Validators.positiveNumber(
+                              emptyMessage:
+                                  'Vul een geldig aantal in (groter dan 0).',
+                              invalidMessage:
+                                  'Vul een geldig aantal in (groter dan 0).',
+                              notPositiveMessage:
+                                  'Vul een geldig aantal in (groter dan 0).',
+                            ),
                           ),
                         ),
                         const SizedBox(width: 12),
@@ -446,6 +440,9 @@ class _AddItemSheetState extends State<AddItemSheet> {
                             label: 'Eenheid',
                             icon: Icons.tag,
                             hint: 'Bijv. gram, stuk, liter',
+                            validator: Validators.required(
+                                message:
+                                    'Vul een eenheid in (bv. gram, stuk, liter).'),
                           ),
                         ),
                       ],
@@ -522,8 +519,10 @@ class _AddItemSheetState extends State<AddItemSheet> {
                           : null,
                       onChanged: (_) => setState(() => _expiryTouched = true),
                       lastDate: DateTime.now().add(const Duration(days: 365 * 2)),
+                      validator: Validators.dmyDate(),
                     ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),

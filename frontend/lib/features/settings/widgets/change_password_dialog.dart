@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
+import 'package:frontend/core/validators/validators.dart';
 import 'package:frontend/core/widgets/app_form_sheet.dart';
 import 'package:frontend/core/widgets/app_password_field.dart';
 import 'package:frontend/core/widgets/error_box.dart';
@@ -19,14 +20,12 @@ class ChangePasswordDialog extends StatefulWidget {
 }
 
 class _ChangePasswordDialogState extends State<ChangePasswordDialog> {
+  final _formKey = GlobalKey<FormState>();
   final _oldController = TextEditingController();
   final _newController = TextEditingController();
   final _confirmController = TextEditingController();
 
   bool _working = false;
-  String? _oldError;
-  String? _newError;
-  String? _confirmError;
   String? _formError;
 
   @override
@@ -37,43 +36,8 @@ class _ChangePasswordDialogState extends State<ChangePasswordDialog> {
     super.dispose();
   }
 
-  String? _validateOld(String value) {
-    if (value.isEmpty) return 'Het oude wachtwoord is verplicht.';
-    return null;
-  }
-
-  String? _validateNew(String value) {
-    if (value.isEmpty) return 'Het nieuwe wachtwoord is verplicht.';
-    if (value.length < 8) return 'Minimaal 8 tekens.';
-    // Zinloze wijziging blokkeren (ook in de backend, API.md §3):
-    // nieuw = oud is geen wijziging.
-    if (value == _oldController.text) {
-      return 'Moet verschillen van het huidige wachtwoord.';
-    }
-    return null;
-  }
-
-  String? _validateConfirm(String value) {
-    if (value.isEmpty) return 'Bevestig het nieuwe wachtwoord.';
-    if (value != _newController.text) return 'Wachtwoorden komen niet overeen.';
-    return null;
-  }
-
   Future<void> _submit() async {
-    final errors = <String?>[
-      _validateOld(_oldController.text),
-      _validateNew(_newController.text),
-      _validateConfirm(_confirmController.text),
-    ];
-    if (errors.any((e) => e != null)) {
-      setState(() {
-        _oldError = errors[0];
-        _newError = errors[1];
-        _confirmError = errors[2];
-        _formError = null;
-      });
-      return;
-    }
+    if (!_formKey.currentState!.validate()) return;
 
     setState(() {
       _formError = null;
@@ -128,42 +92,48 @@ class _ChangePasswordDialogState extends State<ChangePasswordDialog> {
           label: const Text('Wijzigen'),
         ),
       ],
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          AppPasswordField(
-            controller: _oldController,
-            label: 'Huidig wachtwoord',
-            error: _oldError,
-            onChanged: (value) {
-              if (_oldError != null) setState(() => _oldError = null);
-            },
-          ),
-          const SizedBox(height: 16),
-          AppPasswordField(
-            controller: _newController,
-            label: 'Nieuw wachtwoord',
-            error: _newError,
-            onChanged: (value) {
-              if (_newError != null) setState(() => _newError = null);
-            },
-          ),
-          const SizedBox(height: 16),
-          AppPasswordField(
-            controller: _confirmController,
-            label: 'Nieuw wachtwoord (bevestiging)',
-            error: _confirmError,
-            onSubmitted: (_) => _submit(),
-            onChanged: (value) {
-              if (_confirmError != null) setState(() => _confirmError = null);
-            },
-          ),
-          if (_formError != null) ...[
+      child: Form(
+        key: _formKey,
+        autovalidateMode: AutovalidateMode.onUserInteraction,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AppPasswordField(
+              controller: _oldController,
+              label: 'Huidig wachtwoord',
+              validator: Validators.required(
+                  message: 'Het oude wachtwoord is verplicht.'),
+            ),
             const SizedBox(height: 16),
-            ErrorBox(message: _formError!),
+            AppPasswordField(
+              controller: _newController,
+              label: 'Nieuw wachtwoord',
+              // Zinloze wijziging blokkeren (ook in de backend, API.md §3):
+              // nieuw = oud is geen wijziging.
+              validator: Validators.compose([
+                Validators.password(
+                  requiredMessage: 'Het nieuwe wachtwoord is verplicht.',
+                  tooShortMessage: 'Minimaal 8 tekens.',
+                ),
+                Validators.notEqualTo(_oldController,
+                    message: 'Moet verschillen van het huidige wachtwoord.'),
+              ]),
+            ),
+            const SizedBox(height: 16),
+            AppPasswordField(
+              controller: _confirmController,
+              label: 'Nieuw wachtwoord (bevestiging)',
+              onSubmitted: (_) => _submit(),
+              validator: Validators.confirmPassword(_newController,
+                  requiredMessage: 'Bevestig het nieuwe wachtwoord.'),
+            ),
+            if (_formError != null) ...[
+              const SizedBox(height: 16),
+              ErrorBox(message: _formError!),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
+import 'package:frontend/core/validators/validators.dart';
 import 'package:frontend/core/widgets/app_form_sheet.dart';
 import 'package:frontend/core/widgets/app_text_field.dart';
 import 'package:frontend/features/auth/services/auth_service.dart';
@@ -54,6 +55,7 @@ class EmailChangeDialog extends StatefulWidget {
 }
 
 class _EmailChangeDialogState extends State<EmailChangeDialog> {
+  final _formKey = GlobalKey<FormState>();
   final _newEmailCtrl = TextEditingController();
   final _codeCtrl = TextEditingController();
 
@@ -67,8 +69,6 @@ class _EmailChangeDialogState extends State<EmailChangeDialog> {
   /// gestuurd naar …") — toont de user wat er naar welk adres ging.
   String? _requestMessage;
 
-  static final RegExp _emailRe = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
-
   @override
   void dispose() {
     _newEmailCtrl.dispose();
@@ -79,11 +79,8 @@ class _EmailChangeDialogState extends State<EmailChangeDialog> {
   // ── Stap 0: nieuw adres aanvragen ──────────────────────────────────
 
   Future<void> _request() async {
+    if (!_formKey.currentState!.validate()) return;
     final newEmail = _newEmailCtrl.text.trim();
-    if (!_emailRe.hasMatch(newEmail)) {
-      setState(() => _error = 'Voer een geldig e-mailadres in.');
-      return;
-    }
     setState(() {
       _error = null;
       _busy = true;
@@ -116,12 +113,9 @@ class _EmailChangeDialogState extends State<EmailChangeDialog> {
   // ── Stap 1: code checken + wijziging bevestigen ────────────────────
 
   Future<void> _verifyAndConfirm() async {
+    if (!_formKey.currentState!.validate()) return;
     final newEmail = _newEmailCtrl.text.trim();
     final code = _codeCtrl.text.trim();
-    if (code.length != 6) {
-      setState(() => _error = 'Vul de 6-cijferige code uit de e-mail in.');
-      return;
-    }
     setState(() {
       _error = null;
       _busy = true;
@@ -201,42 +195,55 @@ class _EmailChangeDialogState extends State<EmailChangeDialog> {
                     : const Text('Verifiëren en wijzigen'),
               ),
       ],
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (_step == 0)
-            AppTextField(
-              controller: _newEmailCtrl,
-              label: 'Nieuw e-mailadres',
-              icon: Icons.alternate_email,
-              keyboardType: TextInputType.emailAddress,
-              textInputAction: TextInputAction.done,
-              error: _error,
-              onSubmitted: (_) => _request(),
-            )
-          else
-            AppTextField(
-              controller: _codeCtrl,
-              label: '6-cijferige code',
-              icon: Icons.pin,
-              keyboardType: TextInputType.number,
-              textInputAction: TextInputAction.done,
-              error: _error,
-              helper: 'De code uit de e-mail op ${_newEmailCtrl.text.trim()}.',
-              onSubmitted: (_) => _verifyAndConfirm(),
-            ),
-          if (_step == 1) ...[
-            const SizedBox(height: 4),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton(
-                onPressed: _busy ? null : _backToAddress,
-                child: const Text('Ander adres / opnieuw versturen'),
+      child: Form(
+        key: _formKey,
+        autovalidateMode: AutovalidateMode.onUserInteraction,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_step == 0)
+              AppTextField(
+                controller: _newEmailCtrl,
+                label: 'Nieuw e-mailadres',
+                icon: Icons.alternate_email,
+                keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.done,
+                error: _error,
+                onChanged: (_) {
+                  if (_error != null) setState(() => _error = null);
+                },
+                onSubmitted: (_) => _request(),
+                validator: Validators.email(),
+              )
+            else
+              AppTextField(
+                controller: _codeCtrl,
+                label: '6-cijferige code',
+                icon: Icons.pin,
+                keyboardType: TextInputType.number,
+                textInputAction: TextInputAction.done,
+                error: _error,
+                helper: 'De code uit de e-mail op ${_newEmailCtrl.text.trim()}.',
+                onChanged: (_) {
+                  if (_error != null) setState(() => _error = null);
+                },
+                onSubmitted: (_) => _verifyAndConfirm(),
+                validator: Validators.sixDigitCode(
+                    message: 'Vul de 6-cijferige code uit de e-mail in.'),
               ),
-            ),
+            if (_step == 1) ...[
+              const SizedBox(height: 4),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: _busy ? null : _backToAddress,
+                  child: const Text('Ander adres / opnieuw versturen'),
+                ),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

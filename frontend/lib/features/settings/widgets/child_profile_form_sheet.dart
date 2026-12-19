@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
+import 'package:frontend/core/validators/validators.dart';
 import 'package:frontend/core/widgets/app_chip_row.dart';
 import 'package:frontend/core/widgets/app_date_field.dart';
 import 'package:frontend/core/widgets/app_form_sheet.dart';
@@ -66,6 +67,8 @@ class ChildProfileFormSheet extends StatefulWidget {
 }
 
 class _ChildProfileFormSheetState extends State<ChildProfileFormSheet> {
+  final _formKey = GlobalKey<FormState>();
+
   bool get _isEdit => widget.child != null;
 
   late final TextEditingController _name =
@@ -93,7 +96,6 @@ class _ChildProfileFormSheetState extends State<ChildProfileFormSheet> {
   Map<String, String> _avoidNames = const {};
 
   bool _working = false;
-  String? _nameError;
   String? _formError;
 
   @override
@@ -215,11 +217,8 @@ class _ChildProfileFormSheetState extends State<ChildProfileFormSheet> {
   }
 
   Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
     final name = _name.text.trim();
-    if (name.isEmpty) {
-      setState(() => _nameError = 'Geef het kind een naam.');
-      return;
-    }
 
     setState(() {
       _formError = null;
@@ -295,20 +294,20 @@ class _ChildProfileFormSheetState extends State<ChildProfileFormSheet> {
           label: Text(_isEdit ? 'Bewaren' : 'Toevoegen'),
         ),
       ],
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          AppTextField(
-            controller: _name,
-            label: 'Naam',
-            icon: Icons.child_care_outlined,
-            hint: 'bijv. Jan',
-            error: _nameError,
-            textInputAction: TextInputAction.next,
-            onChanged: (value) {
-              if (_nameError != null) setState(() => _nameError = null);
-            },
-          ),
+      child: Form(
+        key: _formKey,
+        autovalidateMode: AutovalidateMode.onUserInteraction,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AppTextField(
+              controller: _name,
+              label: 'Naam',
+              icon: Icons.child_care_outlined,
+              hint: 'bijv. Jan',
+              textInputAction: TextInputAction.next,
+              validator: Validators.required(message: 'Geef het kind een naam.'),
+            ),
           const SizedBox(height: 16),
           AppDateField(
             controller: _birthDateCtrl,
@@ -378,7 +377,8 @@ class _ChildProfileFormSheetState extends State<ChildProfileFormSheet> {
             const SizedBox(height: 12),
             ErrorBox(message: _formError!),
           ],
-        ],
+          ],
+        ),
       ),
     );
   }

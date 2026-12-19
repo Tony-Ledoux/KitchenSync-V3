@@ -256,16 +256,15 @@ void main() {
           find.widgetWithText(FloatingActionButton, 'Recept toevoegen'));
       await tester.pumpAndSettle();
 
-      // _submit valideert één fout tegelijk (early-return): eerst de naam.
+      // Form.validate() toont alle fouten tegelijk.
       await tester.tap(find.widgetWithText(FilledButton, 'Toevoegen'));
       await tester.pump();
       expect(find.text('Geef het recept een naam.'), findsOneWidget);
-      expect(find.text('Minimaal 1 portie.'), findsNothing);
+      expect(find.text('Minimaal 1 portie.'), findsOneWidget);
 
-      // Naam oplossen → de volgende fout is de porties.
+      // Naam oplossen → de naamfout verdwijnt (onUserInteraction).
       await tester.enterText(find.widgetWithText(AppTextField, 'Naam'),
           'Kipstoofpot');
-      await tester.tap(find.widgetWithText(FilledButton, 'Toevoegen'));
       await tester.pump();
       expect(find.text('Geef het recept een naam.'), findsNothing);
       expect(find.text('Minimaal 1 portie.'), findsOneWidget);

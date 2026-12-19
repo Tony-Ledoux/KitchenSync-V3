@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
+import 'package:frontend/core/validators/validators.dart';
 import 'package:frontend/core/widgets/app_confirm_dialog.dart';
 import 'package:frontend/core/widgets/app_date_field.dart';
 import 'package:frontend/core/widgets/app_section_header.dart';
@@ -73,6 +74,8 @@ class ItemActionSheet extends StatefulWidget {
 }
 
 class _ItemActionSheetState extends State<ItemActionSheet> {
+  final _formKey = GlobalKey<FormState>();
+
   // ── Tab ───────────────────────────────────────────────────────────────
   int _tab = 0; // 0=Verbruiken 1=Verplaatsen 2=Splitsen 3=Verwijderen
 
@@ -193,17 +196,8 @@ class _ItemActionSheetState extends State<ItemActionSheet> {
   Future<void> _consumePartial() async {
     // Structuurde hoeveelheid (v0.1.32): "wat je gebruikt hebt" als
     // getal — de server trekt af (rest = quantity − usedQuantity).
-    final used = parseQuantity(_partialUsed.text);
-    if (used == null || used <= 0) {
-      AppSnackbar.showWarning(
-          context, 'Vul in wat je hebt gebruikt (aantal groter dan 0).');
-      return;
-    }
-    if (used >= _item.quantity) {
-      AppSnackbar.showWarning(context,
-          'Dat is alles of meer — gebruik dan "Alles gebruiken".');
-      return;
-    }
+    if (!_formKey.currentState!.validate()) return;
+    final used = parseQuantity(_partialUsed.text)!;
     final unit = _item.unit;
     final rest = _item.quantity - used;
     final restLabel = (unit == null || unit.isEmpty)
@@ -242,18 +236,8 @@ class _ItemActionSheetState extends State<ItemActionSheet> {
   Future<void> _split() async {
     // Structuurde hoeveelheid (v0.1.32): alleen het **nieuwe stuk** als
     // getal — de server trekt af (het origineel houdt de rest).
-    final qty = parseQuantity(_splitQty.text);
-    if (qty == null || qty <= 0) {
-      AppSnackbar.showWarning(context,
-          'Vul in hoeveel het nieuwe item is (aantal groter dan 0).');
-      return;
-    }
-    if (qty >= _item.quantity) {
-      AppSnackbar.showWarning(context,
-          'Dat is alles of meer — splitsen vraagt een restje achter te '
-          'laten (gebruik dan "Verbruiken").');
-      return;
-    }
+    if (!_formKey.currentState!.validate()) return;
+    final qty = parseQuantity(_splitQty.text)!;
     final unit = _item.unit;
     final newLabel = (unit == null || unit.isEmpty)
         ? formatQuantity(qty)
@@ -310,21 +294,17 @@ class _ItemActionSheetState extends State<ItemActionSheet> {
       );
 
   Future<void> _saveExpiry() async {
+    if (!_formKey.currentState!.validate()) return;
     final parts = _expiry.text.trim().split('/');
-    if (parts.length != 3) {
-      AppSnackbar.showWarning(context, 'Kies eerst een datum.');
-      return;
-    }
-    final day = int.tryParse(parts[0]);
-    final month = int.tryParse(parts[1]);
-    final year = int.tryParse(parts[2]);
-    if (day == null || month == null || year == null) {
-      AppSnackbar.showWarning(context, 'Herkenbare datum (dd/mm/jjjj) nodig.');
-      return;
-    }
     await _patchAndKeep(
-      () => widget.inventory
-          .patch(_item.id, expiresAt: DateTime(year, month, day)),
+      () => widget.inventory.patch(
+        _item.id,
+        expiresAt: DateTime(
+          int.parse(parts[2]),
+          int.parse(parts[1]),
+          int.parse(parts[0]),
+        ),
+      ),
       successMessage: 'Vervaldatum bijgewerkt.',
     );
   }
@@ -412,6 +392,17 @@ class _ItemActionSheetState extends State<ItemActionSheet> {
               'dat af van de voorraad.',
           keyboardType:
               const TextInputType.numberWithOptions(decimal: true),
+          validator: Validators.positiveNumber(
+            emptyMessage:
+                'Vul in wat je hebt gebruikt (aantal groter dan 0).',
+            invalidMessage:
+                'Vul in wat je hebt gebruikt (aantal groter dan 0).',
+            notPositiveMessage:
+                'Vul in wat je hebt gebruikt (aantal groter dan 0).',
+            maxExclusive: _item.quantity,
+            maxMessage:
+                'Dat is alles of meer — gebruik dan "Alles gebruiken".',
+          ),
         ),
         const SizedBox(height: 8),
         OutlinedButton.icon(
@@ -458,6 +449,7 @@ class _ItemActionSheetState extends State<ItemActionSheet> {
                     : null,
                 lastDate:
                     DateTime.now().add(const Duration(days: 365 * 2)),
+                validator: Validators.dmyDate(allowEmpty: false),
               ),
             ),
             const SizedBox(width: 8),
@@ -533,6 +525,18 @@ class _ItemActionSheetState extends State<ItemActionSheet> {
               'origineel houdt de rest.',
           keyboardType:
               const TextInputType.numberWithOptions(decimal: true),
+          validator: Validators.positiveNumber(
+            emptyMessage:
+                'Vul in hoeveel het nieuwe item is (aantal groter dan 0).',
+            invalidMessage:
+                'Vul in hoeveel het nieuwe item is (aantal groter dan 0).',
+            notPositiveMessage:
+                'Vul in hoeveel het nieuwe item is (aantal groter dan 0).',
+            maxExclusive: _item.quantity,
+            maxMessage:
+                'Dat is alles of meer — splitsen vraagt een restje achter '
+                'te laten (gebruik dan "Verbruiken").',
+          ),
         ),
         const SizedBox(height: 8),
         AppTextField(
@@ -691,12 +695,16 @@ class _ItemActionSheetState extends State<ItemActionSheet> {
               fit: FlexFit.loose,
               child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                child: switch (_tab) {
-                  0 => _tabVerbruiken(theme),
-                  1 => _tabVerplaatsen(theme),
-                  2 => _tabSplitsen(theme),
-                  _ => _tabVerwijderen(theme),
-                },
+                child: Form(
+                  key: _formKey,
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
+                  child: switch (_tab) {
+                    0 => _tabVerbruiken(theme),
+                    1 => _tabVerplaatsen(theme),
+                    2 => _tabSplitsen(theme),
+                    _ => _tabVerwijderen(theme),
+                  },
+                ),
               ),
             ),
             SafeArea(

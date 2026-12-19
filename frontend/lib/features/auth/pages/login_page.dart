@@ -1,6 +1,7 @@
 ﻿import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
+import 'package:frontend/core/validators/validators.dart';
 import 'package:frontend/core/widgets/app_button.dart';
 import 'package:frontend/core/widgets/app_shell.dart';
 import 'package:frontend/core/widgets/app_password_field.dart';
@@ -32,6 +33,7 @@ class LoginPage extends StatefulWidget {
 enum _LoginMode { login, register }
 
 class _LoginPageState extends State<LoginPage> {
+  final _formKey = GlobalKey<FormState>();
   _LoginMode _mode = _LoginMode.login;
 
   final _emailController = TextEditingController();
@@ -40,9 +42,6 @@ class _LoginPageState extends State<LoginPage> {
 
   bool _submitting = false;
 
-  String? _emailError;
-  String? _passwordError;
-  String? _confirmError;
   String? _formError;
 
   @override
@@ -56,53 +55,12 @@ class _LoginPageState extends State<LoginPage> {
   void _switchMode(_LoginMode mode) {
     setState(() {
       _mode = mode;
-      _emailError = null;
-      _passwordError = null;
-      _confirmError = null;
       _formError = null;
     });
   }
 
-  String? _validateEmail(String? value) {
-    final email = (value ?? '').trim();
-    if (email.isEmpty) return 'E-mail is verplicht.';
-    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
-      return 'Voer een geldig e-mailadres in.';
-    }
-    return null;
-  }
-
-  String? _validatePassword(String? value) {
-    final pw = value ?? '';
-    if (pw.isEmpty) return 'Wachtwoord is verplicht.';
-    if (pw.length < 8) return 'Wachtwoord moet minstens 8 tekens zijn.';
-    return null;
-  }
-
-  String? _validateConfirm(String? value) {
-    final confirm = value ?? '';
-    if (confirm.isEmpty) return 'Herhaal het wachtwoord.';
-    if (confirm != _passwordController.text) {
-      return 'Wachtwoorden komen niet overeen.';
-    }
-    return null;
-  }
-
   Future<void> _submit() async {
-    final errors = <String?>[
-      _validateEmail(_emailController.text),
-      _validatePassword(_passwordController.text),
-      if (_mode == _LoginMode.register) _validateConfirm(_confirmController.text),
-    ];
-    if (errors.any((e) => e != null)) {
-      setState(() {
-        _emailError = errors[0];
-        _passwordError = errors[1];
-        _confirmError = _mode == _LoginMode.register ? errors[2] : null;
-        _formError = null;
-      });
-      return;
-    }
+    if (!_formKey.currentState!.validate()) return;
 
     final email = _emailController.text.trim();
     final password = _passwordController.text;
@@ -225,11 +183,14 @@ class _LoginPageState extends State<LoginPage> {
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 420),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    isRegister ? 'Maak een account' : 'Welkom terug',
+              child: Form(
+                key: _formKey,
+                autovalidateMode: AutovalidateMode.onUserInteraction,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      isRegister ? 'Maak een account' : 'Welkom terug',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.headlineSmall,
                   ),
@@ -251,9 +212,7 @@ class _LoginPageState extends State<LoginPage> {
                     keyboardType: TextInputType.emailAddress,
                     textInputAction: TextInputAction.next,
                     autofillHints: const ['email'],
-                    error: _emailError,
-                    onSubmitted: (_) =>
-                        setState(() => _emailError = _validateEmail(_emailController.text)),
+                    validator: Validators.email(),
                   ),
                   const SizedBox(height: 16),
 
@@ -263,7 +222,7 @@ class _LoginPageState extends State<LoginPage> {
                     textInputAction:
                         isRegister ? TextInputAction.next : TextInputAction.done,
                     autofillHints: isRegister ? ['new-password'] : ['password'],
-                    error: _passwordError,
+                    validator: Validators.password(),
                     onSubmitted: (_) {
                       if (!isRegister) _submit();
                     },
@@ -275,7 +234,7 @@ class _LoginPageState extends State<LoginPage> {
                       label: 'Herhaal wachtwoord',
                       textInputAction: TextInputAction.done,
                       autofillHints: const ['new-password'],
-                      error: _confirmError,
+                      validator: Validators.confirmPassword(_passwordController),
                       onSubmitted: (_) => _submit(),
                     ),
                   ],
@@ -317,6 +276,7 @@ class _LoginPageState extends State<LoginPage> {
                     ],
                   ),
                 ],
+                ),
               ),
             ),
           ),

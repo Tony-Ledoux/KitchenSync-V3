@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
+import 'package:frontend/core/validators/validators.dart';
 import 'package:frontend/core/widgets/app_form_sheet.dart';
 import 'package:frontend/core/widgets/app_section_header.dart';
 import 'package:frontend/core/widgets/app_text_field.dart';
@@ -31,6 +32,8 @@ class StorageLocationDialog extends StatefulWidget {
 }
 
 class _StorageLocationDialogState extends State<StorageLocationDialog> {
+  final _formKey = GlobalKey<FormState>();
+
   bool get _isEdit => widget.location != null;
 
   late final TextEditingController _name =
@@ -42,8 +45,6 @@ class _StorageLocationDialogState extends State<StorageLocationDialog> {
   late StorageLocationType _type = widget.location?.type ?? StorageLocationType.ijskast;
 
   bool _working = false;
-  String? _nameError;
-  String? _locationError;
   String? _formError;
 
   @override
@@ -54,16 +55,9 @@ class _StorageLocationDialogState extends State<StorageLocationDialog> {
   }
 
   Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
     final name = _name.text.trim();
     final location = _location.text.trim();
-    if (name.isEmpty) {
-      setState(() => _nameError = 'Geef het toestel een naam.');
-      return;
-    }
-    if (location.isEmpty) {
-      setState(() => _locationError = 'Geef de fysieke locatie (ruimte) op.');
-      return;
-    }
 
     setState(() {
       _formError = null;
@@ -132,31 +126,29 @@ class _StorageLocationDialogState extends State<StorageLocationDialog> {
           label: Text(_isEdit ? 'Bewaren' : 'Toevoegen'),
         ),
       ],
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          AppTextField(
-            controller: _name,
-            label: 'Naam',
-            icon: Icons.device_thermostat,
-            hint: 'bijv. koelkast',
-            error: _nameError,
-            onChanged: (value) {
-              if (_nameError != null) setState(() => _nameError = null);
-            },
-          ),
-          const SizedBox(height: 16),
-          AppTextField(
-            controller: _location,
-            label: 'Fysieke locatie',
-            icon: Icons.place_outlined,
-            hint: 'bijv. keuken, gang, bijkeuken',
-            error: _locationError,
-            onChanged: (value) {
-              if (_locationError != null) setState(() => _locationError = null);
-            },
-          ),
+      child: Form(
+        key: _formKey,
+        autovalidateMode: AutovalidateMode.onUserInteraction,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AppTextField(
+              controller: _name,
+              label: 'Naam',
+              icon: Icons.device_thermostat,
+              hint: 'bijv. koelkast',
+              validator: Validators.required(message: 'Geef het toestel een naam.'),
+            ),
+            const SizedBox(height: 16),
+            AppTextField(
+              controller: _location,
+              label: 'Fysieke locatie',
+              icon: Icons.place_outlined,
+              hint: 'bijv. keuken, gang, bijkeuken',
+              validator: Validators.required(
+                  message: 'Geef de fysieke locatie (ruimte) op.'),
+            ),
           const SizedBox(height: 16),
           AppSectionHeader(title: 'Type', icon: Icons.category_outlined),
           const SizedBox(height: 8),
@@ -181,7 +173,8 @@ class _StorageLocationDialogState extends State<StorageLocationDialog> {
             const SizedBox(height: 8),
             ErrorBox(message: _formError!),
           ],
-        ],
+          ],
+        ),
       ),
     );
   }

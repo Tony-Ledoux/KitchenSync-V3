@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
+import 'package:frontend/core/validators/validators.dart';
 import 'package:frontend/core/widgets/app_form_sheet.dart';
 import 'package:frontend/core/widgets/app_text_field.dart';
 
@@ -45,6 +47,7 @@ class ForgotPasswordDialog extends StatefulWidget {
 }
 
 class _ForgotPasswordDialogState extends State<ForgotPasswordDialog> {
+  final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _codeController = TextEditingController();
   String? _error;
@@ -68,17 +71,9 @@ class _ForgotPasswordDialogState extends State<ForgotPasswordDialog> {
     super.dispose();
   }
 
-  bool _validEmail(String? email) {
-    final value = (email ?? '').trim();
-    return RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(value);
-  }
-
   Future<void> _send() async {
+    if (!_formKey.currentState!.validate()) return;
     final email = _emailController.text.trim();
-    if (!_validEmail(email)) {
-      setState(() => _error = 'Voer een geldig e-mailadres in.');
-      return;
-    }
     setState(() {
       _error = null;
       _sending = true;
@@ -121,12 +116,9 @@ class _ForgotPasswordDialogState extends State<ForgotPasswordDialog> {
   /// Die token gaan we door naar het reset-scherm. Fout (400/404/410/409)
   /// → Nederlandse melding in de dialoog, de user kan opnieuw proberen.
   Future<void> _verifyCode() async {
+    if (!_formKey.currentState!.validate()) return;
     final code = _codeController.text.trim();
     final email = _emailController.text.trim();
-    if (!RegExp(r'^\d{6}$').hasMatch(code)) {
-      setState(() => _codeError = 'Voer de 6-cijferige code uit de e-mail in.');
-      return;
-    }
     setState(() {
       _codeError = null;
       _verifying = true;
@@ -158,13 +150,6 @@ class _ForgotPasswordDialogState extends State<ForgotPasswordDialog> {
         });
       }
     }
-  }
-
-  /// De code mag alleen uit cijfers bestaan, max 6 (v0.1.8).
-  String? _filterCode(String oldValue, String newValue) {
-    final digits = newValue.replaceAll(RegExp(r'\D'), '');
-    if (digits.length > 6) return digits.substring(0, 6);
-    return null; // accept
   }
 
   void _close() {
@@ -217,23 +202,31 @@ class _ForgotPasswordDialogState extends State<ForgotPasswordDialog> {
           ),
         ],
       ],
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (!_sent)
-            AppTextField(
-              controller: _emailController,
-              label: 'E-mail',
-              icon: Icons.email_outlined,
-              hint: 'jouw@voorbeeld.be',
-              keyboardType: TextInputType.emailAddress,
-              autofillHints: const ['email'],
-              error: _error,
-              textInputAction: TextInputAction.done,
-              onSubmitted: (_) => _send(),
-            )
-          else ...[
+      child: Form(
+        key: _formKey,
+        autovalidateMode: AutovalidateMode.onUserInteraction,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (!_sent)
+              AppTextField(
+                controller: _emailController,
+                label: 'E-mail',
+                icon: Icons.email_outlined,
+                hint: 'jouw@voorbeeld.be',
+                keyboardType: TextInputType.emailAddress,
+                autofillHints: const ['email'],
+                error: _error,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _send(),
+                onChanged: (_) {
+                  if (_error != null) setState(() => _error = null);
+                },
+                validator: Validators.email(
+                    requiredMessage: 'Voer een geldig e-mailadres in.'),
+              )
+            else ...[
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
@@ -258,34 +251,28 @@ class _ForgotPasswordDialogState extends State<ForgotPasswordDialog> {
               ),
             ),
             const SizedBox(height: 16),
-            // Code-veld (v0.1.8): alleen cijfers, max 6 — via
-            // _filterCode, want AppTextField heeft geen inputFormatters.
-            TextField(
+            // Code-veld (v0.1.8): alleen cijfers, max 6 (inputFormatters).
+            AppTextField(
               controller: _codeController,
+              label: '6-cijferige code uit de e-mail',
+              icon: Icons.pin_outlined,
+              helper: 'bijv. 482913',
+              error: _codeError,
               keyboardType: TextInputType.number,
               textInputAction: TextInputAction.done,
-              onChanged: (value) {
-                final filtered = _filterCode(_codeController.text, value);
-                if (filtered != null) {
-                  _codeController.text = filtered;
-                  _codeController.selection =
-                      TextSelection.collapsed(offset: filtered.length);
-                }
-                setState(() {
-                  _codeError = null;
-                });
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(6),
+              ],
+              onChanged: (_) {
+                if (_codeError != null) setState(() => _codeError = null);
               },
               onSubmitted: (_) => _verifyCode(),
-              decoration: InputDecoration(
-                labelText: '6-cijferige code uit de e-mail',
-                helperText: _codeError == null ? 'bijv. 482913' : null,
-                errorText: _codeError,
-                prefixIcon: const Icon(Icons.pin_outlined),
-                border: OutlineInputBorder(),
-              ),
+              validator: Validators.sixDigitCode(),
             ),
           ],
-        ],
+          ],
+        ),
       ),
     );
   }

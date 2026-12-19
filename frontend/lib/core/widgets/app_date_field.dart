@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'package:frontend/core/validators/validators.dart';
+
 import 'app_text_field.dart';
 
 /// Herbruikbare datum-veld: read-only [AppTextField] + native datepicker +
@@ -29,6 +31,7 @@ class AppDateField extends StatefulWidget {
     this.onChanged,
     this.firstDate,
     this.lastDate,
+    this.validator,
   });
 
   /// Bestuurt de toontekst (dd/mm/jjjj).
@@ -55,6 +58,10 @@ class AppDateField extends StatefulWidget {
 
   /// Geroepen met de gekozen datum, of `null` bij wissen.
   final ValueChanged<DateTime?>? onChanged;
+
+  /// Alleen zinvol in een [Form]: maakt het veld een [TextFormField]
+  /// (zie [AppTextField.validator], bv. [Validators.dmyDate]).
+  final Validator? validator;
 
   @override
   State<AppDateField> createState() => _AppDateFieldState();
@@ -136,6 +143,7 @@ class _AppDateFieldState extends State<AppDateField> {
       onTap: widget.enabled ? _pick : null,
       suffixIcon: widget.allowClear && hasValue ? Icons.close : null,
       onSuffixIconTap: widget.enabled ? _clear : null,
+      validator: widget.validator,
     );
   }
 }
@@ -154,6 +162,7 @@ class _DateFieldView extends StatelessWidget {
     this.onTap,
     this.suffixIcon,
     this.onSuffixIconTap,
+    this.validator,
   });
 
   final TextEditingController controller;
@@ -163,6 +172,7 @@ class _DateFieldView extends StatelessWidget {
   final String? helper;
   final bool enabled;
   final VoidCallback? onTap;
+  final Validator? validator;
 
   /// De "Wissen"-action (optioneel; alleen als er een waarde staat).
   final IconData? suffixIcon;
@@ -180,6 +190,7 @@ class _DateFieldView extends StatelessWidget {
       onTap: onTap,
       suffixIcon: suffixIcon,
       onSuffixIconTap: onSuffixIconTap,
+      validator: validator,
     );
   }
 }

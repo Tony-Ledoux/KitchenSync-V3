@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
+import 'package:frontend/core/validators/validators.dart';
 import 'package:frontend/core/widgets/app_chip_row.dart';
 import 'package:frontend/core/widgets/app_form_sheet.dart';
 import 'package:frontend/core/widgets/app_section_header.dart';
@@ -86,6 +87,7 @@ class ProductFormSheet extends StatefulWidget {
 }
 
 class _ProductFormSheetState extends State<ProductFormSheet> {
+  final _formKey = GlobalKey<FormState>();
   bool _isEdit = false;
 
   late final TextEditingController _name;
@@ -106,9 +108,6 @@ class _ProductFormSheetState extends State<ProductFormSheet> {
   String? _photoRef;
 
   bool _busy = false;
-  String? _nameError;
-  String? _categoryError;
-  String? _unitError;
   String? _formError;
 
   _ProductFormSheetState();
@@ -282,21 +281,10 @@ class _ProductFormSheetState extends State<ProductFormSheet> {
   // ── Bewaren ───────────────────────────────────────────────────────────
 
   Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
     final name = _name.text.trim();
     final unit = _unit.text.trim();
-    final category = _category;
-    if (name.isEmpty) {
-      setState(() => _nameError = 'Geef het product een naam.');
-      return;
-    }
-    if (category == null || category.isEmpty) {
-      setState(() => _categoryError = 'Kies een categorie uit de masterlist.');
-      return;
-    }
-    if (unit.isEmpty) {
-      setState(() => _unitError = 'Geef de basis-eenheid op (bv. stuks, gram).');
-      return;
-    }
+    final category = _category!;
 
     final storage = ProductStorage(
       preferred: _preferred,
@@ -386,61 +374,48 @@ class _ProductFormSheetState extends State<ProductFormSheet> {
           label: Text(_isEdit ? 'Bewaren' : 'Toevoegen'),
         ),
       ],
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          AppTextField(
-            controller: _name,
-            label: 'Naam',
-            icon: Icons.category,
-            hint: 'bijv. havermout, blik tomaten',
-            error: _nameError,
-            onChanged: (value) {
-              if (_nameError != null) setState(() => _nameError = null);
-            },
-          ),
-          const SizedBox(height: 16),
-          DropdownButtonFormField<String?>(
-            initialValue: _category,
-            decoration: const InputDecoration(labelText: 'Categorie'),
-            isExpanded: true,
-            items: [
-              for (final c in widget.categories)
-                DropdownMenuItem(
-                  value: c.id,
-                  child: Text(c.name, overflow: TextOverflow.ellipsis),
-                ),
-            ],
-            onChanged: _busy
-                ? null
-                : (value) {
-                    setState(() {
-                      _category = value;
-                      if (_categoryError != null) _categoryError = null;
-                    });
-                  },
-          ),
-          if (_categoryError != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                _categoryError!,
-                style: theme.textTheme.bodySmall
-                    ?.copyWith(color: theme.colorScheme.error),
-              ),
+      child: Form(
+        key: _formKey,
+        autovalidateMode: AutovalidateMode.onUserInteraction,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AppTextField(
+              controller: _name,
+              label: 'Naam',
+              icon: Icons.category,
+              hint: 'bijv. havermout, blik tomaten',
+              validator: Validators.required(message: 'Geef het product een naam.'),
             ),
-          const SizedBox(height: 16),
-          AppTextField(
-            controller: _unit,
-            label: 'Eenheid',
-            icon: Icons.straighten,
-            hint: 'basis-eenheid, bijv. stuks, gram, blik',
-            error: _unitError,
-            onChanged: (value) {
-              if (_unitError != null) setState(() => _unitError = null);
-            },
-          ),
+            const SizedBox(height: 16),
+            DropdownButtonFormField<String?>(
+              initialValue: _category,
+              decoration: const InputDecoration(labelText: 'Categorie'),
+              isExpanded: true,
+              items: [
+                for (final c in widget.categories)
+                  DropdownMenuItem(
+                    value: c.id,
+                    child: Text(c.name, overflow: TextOverflow.ellipsis),
+                  ),
+              ],
+              validator: (_) => (_category == null || _category!.isEmpty)
+                  ? 'Kies een categorie uit de masterlist.'
+                  : null,
+              onChanged: _busy
+                  ? null
+                  : (value) => setState(() => _category = value),
+            ),
+            const SizedBox(height: 16),
+            AppTextField(
+              controller: _unit,
+              label: 'Eenheid',
+              icon: Icons.straighten,
+              hint: 'basis-eenheid, bijv. stuks, gram, blik',
+              validator: Validators.required(
+                  message: 'Geef de basis-eenheid op (bv. stuks, gram).'),
+            ),
           const SizedBox(height: 16),
           AppSectionHeader(title: 'Foto', icon: Icons.photo_camera_outlined),
           const SizedBox(height: 8),
@@ -565,7 +540,8 @@ class _ProductFormSheetState extends State<ProductFormSheet> {
             const SizedBox(height: 8),
             ErrorBox(message: _formError!),
           ],
-        ],
+          ],
+        ),
       ),
     );
   }

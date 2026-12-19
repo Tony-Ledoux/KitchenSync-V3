@@ -398,17 +398,18 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Product toevoegen'), findsWidgets); // titel + FAB
 
-      // _submit valideert één fout tegelijk (early-return): eerst de naam.
+      // Form.validate() toont alle fouten tegelijk.
       await tester.tap(find.widgetWithText(FilledButton, 'Toevoegen'));
       await tester.pump();
       expect(find.text('Geef het product een naam.'), findsOneWidget);
       expect(
-          find.text('Kies een categorie uit de masterlist.'), findsNothing);
+          find.text('Kies een categorie uit de masterlist.'), findsOneWidget);
+      expect(find.text('Geef de basis-eenheid op (bv. stuks, gram).'),
+          findsOneWidget);
 
-      // Naam oplossen → de volgende fout is de categorie.
+      // Naam oplossen → de naamfout verdwijnt (onUserInteraction).
       await tester
           .enterText(find.widgetWithText(AppTextField, 'Naam'), 'Mozzarella');
-      await tester.tap(find.widgetWithText(FilledButton, 'Toevoegen'));
       await tester.pump();
       expect(find.text('Geef het product een naam.'), findsNothing);
       expect(find.text('Kies een categorie uit de masterlist.'), findsOneWidget);

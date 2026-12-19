@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:frontend/core/data/api_exception.dart';
+import 'package:frontend/core/validators/validators.dart';
 import 'package:frontend/core/widgets/app_form_sheet.dart';
 import 'package:frontend/core/widgets/app_text_field.dart';
 import 'package:frontend/core/widgets/error_box.dart';
@@ -22,9 +23,9 @@ class CreateHouseholdDialog extends StatefulWidget {
 }
 
 class _CreateHouseholdDialogState extends State<CreateHouseholdDialog> {
+  final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
   bool _working = false;
-  String? _nameError;
   String? _formError;
 
   @override
@@ -34,11 +35,8 @@ class _CreateHouseholdDialogState extends State<CreateHouseholdDialog> {
   }
 
   Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
     final name = _nameController.text.trim();
-    if (name.isEmpty) {
-      setState(() => _nameError = 'Geef het huishouden een naam.');
-      return;
-    }
 
     setState(() {
       _formError = null;
@@ -95,27 +93,29 @@ class _CreateHouseholdDialogState extends State<CreateHouseholdDialog> {
           label: const Text('Aanmaken'),
         ),
       ],
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          AppTextField(
-            controller: _nameController,
-            label: 'Naam van het huishouden',
-            icon: Icons.home_outlined,
-            hint: 'bijv. Het huishouden van de familie…',
-            error: _nameError,
-            textInputAction: TextInputAction.done,
-            onSubmitted: (_) => _submit(),
-            onChanged: (value) {
-              if (_nameError != null) setState(() => _nameError = null);
-            },
-          ),
-          if (_formError != null) ...[
-            const SizedBox(height: 16),
-            ErrorBox(message: _formError!),
+      child: Form(
+        key: _formKey,
+        autovalidateMode: AutovalidateMode.onUserInteraction,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AppTextField(
+              controller: _nameController,
+              label: 'Naam van het huishouden',
+              icon: Icons.home_outlined,
+              hint: 'bijv. Het huishouden van de familie…',
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => _submit(),
+              validator: Validators.required(
+                  message: 'Geef het huishouden een naam.'),
+            ),
+            if (_formError != null) ...[
+              const SizedBox(height: 16),
+              ErrorBox(message: _formError!),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
