@@ -30,7 +30,8 @@ final class PromptBuilder {
                 {
                   "name": "naam van het recept",
                   "description": "korte omschrijving (max 2 zinnen)",
-                  "category": "ontbijt-brunch | lunch-broodjes | voorgerechten-hapjes | soepen-salades | hoofdgerechten | bijgerechten-sauzen | desserts-gebak | dranken-smoothies",
+                  "category": "ontbijt-brunch | lunch-broodjes | voorgerechten-hapjes | soepen-salades | \
+                               hoofdgerechten | bijgerechten-sauzen | desserts-gebak | dranken-smoothies",
                   "portions": 4,
                   "prepMinutes": 20,
                   "cookMinutes": 30,

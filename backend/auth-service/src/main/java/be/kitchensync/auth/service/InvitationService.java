@@ -9,7 +9,6 @@ import be.kitchensync.auth.domain.User;
 import be.kitchensync.auth.repository.InvitationRepository;
 import be.kitchensync.auth.repository.MembershipRepository;
 import be.kitchensync.auth.repository.UserRepository;
-import be.kitchensync.auth.service.AuthService;
 import be.kitchensync.auth.util.Tokens;
 import be.kitchensync.auth.web.ApiException;
 import be.kitchensync.auth.web.dto.AcceptInvitationRequest;

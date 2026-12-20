@@ -1,0 +1,31 @@
+openapi: 3.0.3
+info:
+  title: api-gateway
+  version: 0.1.0
+  description: 'Enige ingang van de stack: RS256-verificatie, token-strippen, tenant-headers,
+    refresh-rotatie. Routes (proxy): /auth/**, /recipes/**, /planning/**, /stock/**,
+    /files/**, /ai/**. Verifieert RS256 access-tokens, stript Authorization, zet tenant-headers
+    en voert transparent refresh uit. Actuator: /actuator/health, /actuator/gateway/routes.'
+servers:
+- url: http://localhost:8080
+security:
+- bearerAuth: []
+paths:
+  /actuator/health:
+    get:
+      summary: Health-check
+      responses:
+        '200':
+          description: OK
+  /actuator/gateway/routes:
+    get:
+      summary: Geconfigureerde routes
+      responses:
+        '200':
+          description: OK
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

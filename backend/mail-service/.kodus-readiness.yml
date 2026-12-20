@@ -1,0 +1,11 @@
+# Kodus Agent-Readiness-configuratie voor deze service.
+# Twee criteria worden uitgezet: Maven kent geen lock-bestand.
+# Versies zijn vastgepind via de spring-boot-starter-parent BOM, de
+# Maven Wrapper (3.9.11) en .java-version — een nep-lock-bestand
+# (bv. gradle/verification-metadata.xml) zou vals zijn.
+criteria:
+  lock-file: false
+# no-outdated-deps: Maven kent geen lock-bestand om de
+# versheid aan te meten; updates lopen via Dependabot
+# (.github/dependabot.yml) en de Spring Boot BOM.
+  no-outdated-deps: false

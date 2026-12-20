@@ -1,0 +1,115 @@
+name: ai-service container
+
+# Bouwt en pusht de multi-arch image van ai-service naar GitHub Packages
+# (ghcr.io/<owner>/<repo>/ai-service) — alleen als de CI-workflow ("CI")
+# op main/master geslaagd is EN er een build nodig is: de service-map
+# (of deze workflow) is gewijzigd t.o.v. de ouder-commit, of er bestaat
+# nog geen `:latest`-image in GHCR. Eén job per service; de build draait
+# vanuit de servicedir (multi-stage Dockerfile). Geen tests hier: die
+# draaien in ci.yml en blokkeren deze workflow via workflow_run.
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main, master]
+
+concurrency:
+  group: ai-service-container-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    name: Check whether a build is needed (ai-service)
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      should_build: ${{ steps.decide.outputs.should_build }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 2
+
+      - name: Log in op GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Bepaal of er gebouwd moet worden
+        id: decide
+        env:
+          OWNER: ${{ github.repository_owner }}
+          REPO: ${{ github.repository }}
+          IMAGE_NAME: ai-service
+        run: |
+          base="ghcr.io/$(echo "$OWNER" | tr 'A-Z' 'a-z')/$(echo "$REPO" | tr 'A-Z' 'a-z')/$IMAGE_NAME"
+          changed=false
+          if git rev-parse --verify -q 'HEAD^' >/dev/null; then
+            if ! git diff --quiet 'HEAD^' HEAD -- 'backend/ai-service' '.github/workflows/ai-service.yml'; then
+              changed=true
+            fi
+          else
+            changed=true
+          fi
+          if docker manifest inspect "$base:latest" >/dev/null 2>&1; then
+            exists=true
+          else
+            exists=false
+          fi
+          echo "Service ai-service gewijzigd: $changed; image $base:latest bestaat: $exists"
+          if [ "$changed" = "true" ] || [ "$exists" = "false" ]; then
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build-and-push:
+    name: Build and push ai-service container
+    needs: [gate]
+    if: needs.gate.outputs.should_build == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    timeout-minutes: 90  # arm64 bouwt via QEMU-emulatie
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Set up Docker Buildx (met QEMU voor linux/arm64)
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in op GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Bepaal image-base (lowercase — GHCR-eis)
+        id: image
+        env:
+          OWNER: ${{ github.repository_owner }}
+          REPO: ${{ github.repository }}
+          IMAGE_NAME: ai-service
+        run: |
+          echo "base=ghcr.io/$(echo "$OWNER" | tr 'A-Z' 'a-z')/$(echo "$REPO" | tr 'A-Z' 'a-z')/$IMAGE_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push multi-arch image
+        uses: docker/build-push-action@v6
+        with:
+          context: backend/ai-service
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ steps.image.outputs.base }}:latest
+            ${{ steps.image.outputs.base }}:sha-${{ github.event.workflow_run.head_sha }}

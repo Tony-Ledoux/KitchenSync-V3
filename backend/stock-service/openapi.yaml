@@ -1,0 +1,200 @@
+openapi: 3.0.3
+info:
+  title: stock-service
+  version: 0.1.0
+  description: 'Opslaglocaties en voorraad: inname, consume/split, verval en stats.
+    Zie docs/API.md voor de volledige contractbeschrijving.'
+servers:
+- url: http://localhost:8084
+paths:
+  /stock/locations:
+    get:
+      summary: Opslaglocaties ophalen
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+    post:
+      summary: Opslaglocatie aanmaken
+      responses:
+        '201':
+          description: Created
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /stock/locations/{id}:
+    patch:
+      summary: Opslaglocatie bijwerken
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+    delete:
+      summary: Opslaglocatie verwijderen
+      responses:
+        '204':
+          description: No content
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+  /stock/inventory:
+    get:
+      summary: Voorraad ophalen
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+    post:
+      summary: Inname registreren
+      responses:
+        '201':
+          description: Created
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /stock/inventory/expiring:
+    get:
+      summary: Binnenkort vervallende items
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+  /stock/inventory/discard-stats:
+    get:
+      summary: Statistieken van weggooien
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+  /stock/inventory/{id}:
+    patch:
+      summary: Voorraadtijd bijwerken
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+    delete:
+      summary: Voorraadtijd verwijderen
+      responses:
+        '204':
+          description: No content
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+  /stock/inventory/{id}/consume:
+    post:
+      summary: Verbruik registreren
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /stock/inventory/{id}/split:
+    post:
+      summary: Voorraadtijd splitsen
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /internal/households/{householdId}:
+    delete:
+      summary: Huishouden opruimen (intern, cascade)
+      responses:
+        '204':
+          description: No content
+      security: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+security:
+- bearerAuth: []

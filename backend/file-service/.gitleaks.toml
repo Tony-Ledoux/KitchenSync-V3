@@ -1,0 +1,14 @@
+title = "gitleaks config for file-service"
+
+extend = { useDefault = true }
+
+[allowlist]
+description = "KitchenSync dev-defaults (geen echte secrets)"
+paths = [
+  "\\.env\\.example$",
+  "src/main/resources/application\\.yml$",
+]
+regexes = [
+  'kitchensync',
+  '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+]

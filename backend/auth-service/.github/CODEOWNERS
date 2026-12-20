@@ -1,0 +1,3 @@
+# CODEOWNERS voor deze service als losstaand item.
+# (In de monorepo staat de eigenaar in de root-CODEOWNERS.)
+* @tony-ledoux

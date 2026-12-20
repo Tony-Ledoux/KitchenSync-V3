@@ -1,0 +1,498 @@
+openapi: 3.0.3
+info:
+  title: auth-service
+  version: 0.1.0
+  description: 'Identiteit en tenancy: accounts, huishoudens, lidmaatschap, uitnodigingen,
+    JWT-issue. Zie docs/API.md voor de volledige contractbeschrijving.'
+servers:
+- url: http://localhost:8081
+paths:
+  /auth/register:
+    post:
+      summary: Account registreren
+      responses:
+        '201':
+          description: Created
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /auth/login:
+    post:
+      summary: Inloggen
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /auth/refresh:
+    post:
+      summary: Refresh-token roteren (intern, alleen via gateway)
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /auth/logout:
+    post:
+      summary: Uitloggen
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /auth/me:
+    get:
+      summary: Ingelogd profiel ophalen
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+    patch:
+      summary: Profiel bijwerken
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /auth/me/password:
+    post:
+      summary: Wachtwoord wijzigen
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /auth/households:
+    get:
+      summary: Huishoudens van de gebruiker
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+    post:
+      summary: Huishouden aanmaken
+      responses:
+        '201':
+          description: Created
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /auth/switch:
+    post:
+      summary: Actief huishouden wisselen
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /auth/account:
+    delete:
+      summary: Account verwijderen
+      responses:
+        '204':
+          description: No content
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+  /auth/invitations/accept:
+    post:
+      summary: Uitnodiging accepteren
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /auth/password-reset/request:
+    post:
+      summary: Wachtwoord-reset aanvragen
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /auth/password-reset/{token}/status:
+    get:
+      summary: Status van een reset-link
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+  /auth/password-reset/verify-code:
+    post:
+      summary: Reset-code verifiëren
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /auth/password-reset/confirm:
+    post:
+      summary: Nieuw wachtwoord instellen
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /auth/me/email-change:
+    post:
+      summary: E-mailwijziging aanvragen
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /auth/email-change/verify-code:
+    post:
+      summary: E-mailwijzigings-code verifiëren
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /auth/email-change/confirm:
+    post:
+      summary: E-mailwijziging bevestigen
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /auth/email-change/{token}/status:
+    get:
+      summary: Status van een e-mailwijzigingslink
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+  /auth/households/{householdId}/members:
+    get:
+      summary: Leden van een huishouden
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+  /auth/households/{householdId}/members/{memberUserId}:
+    delete:
+      summary: Lid verwijderen
+      responses:
+        '204':
+          description: No content
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+  /auth/households/{householdId}/transfer-owner:
+    post:
+      summary: Eigenaarschap overdragen
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /auth/households/{householdId}:
+    delete:
+      summary: Huishouden verwijderen
+      responses:
+        '204':
+          description: No content
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+  /auth/households/{householdId}/invitations:
+    post:
+      summary: Uitnodiging versturen
+      responses:
+        '201':
+          description: Created
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+    get:
+      summary: Uitnodigingen van een huishouden
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+  /auth/households/{householdId}/invitations/{invitationId}:
+    delete:
+      summary: Uitnodiging intrekken
+      responses:
+        '204':
+          description: No content
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+  /auth/households/{householdId}/children:
+    get:
+      summary: Kindprofielen van een huishouden
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+    post:
+      summary: Kindprofiel aanmaken
+      responses:
+        '201':
+          description: Created
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /auth/households/{householdId}/children/{childId}:
+    patch:
+      summary: Kindprofiel bijwerken
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+    delete:
+      summary: Kindprofiel verwijderen
+      responses:
+        '204':
+          description: No content
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+security:
+- bearerAuth: []

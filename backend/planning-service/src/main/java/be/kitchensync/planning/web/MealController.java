@@ -1,7 +1,6 @@
 package be.kitchensync.planning.web;
 
 import lombok.RequiredArgsConstructor;
-import be.kitchensync.planning.domain.MealType;
 import be.kitchensync.planning.service.MealService;
 import be.kitchensync.planning.service.WeekMenuService;
 import be.kitchensync.planning.web.dto.CreateMealRequest;

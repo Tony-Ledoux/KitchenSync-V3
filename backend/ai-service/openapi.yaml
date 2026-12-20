@@ -1,0 +1,96 @@
+openapi: 3.0.3
+info:
+  title: ai-service
+  version: 0.1.0
+  description: 'LLM-proxy met instelling per huishouden: model-lijsting, AI-weekmenu
+    en recept-generatie. Zie docs/API.md voor de volledige contractbeschrijving.'
+servers:
+- url: http://localhost:8086
+paths:
+  /ai/suggest-menu:
+    post:
+      summary: AI-weekmenu voorstellen
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /ai/suggest-menu/cancel:
+    post:
+      summary: Lopende suggest-menu generatie annuleren
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /ai/generate-recipe:
+    post:
+      summary: Recept genereren op basis van beschikbare producten
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /ai/generate-recipe/cancel:
+    post:
+      summary: Lopende recept-generatie annuleren
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /internal/households/{householdId}:
+    delete:
+      summary: Huishouden opruimen (intern, cascade)
+      responses:
+        '204':
+          description: No content
+      security: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+security:
+- bearerAuth: []

@@ -1,0 +1,273 @@
+openapi: 3.0.3
+info:
+  title: planning-service
+  version: 0.1.0
+  description: Weekplannen, aanwezigheid, weekmenu-generator, boodschappenlijst met
+    SSE. Zie docs/API.md voor de volledige contractbeschrijving.
+servers:
+- url: http://localhost:8083
+paths:
+  /planning/week:
+    get:
+      summary: Weekplan ophalen
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+  /planning/week-menu:
+    post:
+      summary: Weekmenu opslaan
+      responses:
+        '201':
+          description: Created
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /planning/week-menu/apply:
+    post:
+      summary: Weekmenu toepassen
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /planning/meals:
+    post:
+      summary: Maaltijd toevoegen
+      responses:
+        '201':
+          description: Created
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /planning/meals/{id}:
+    patch:
+      summary: Maaltijd bijwerken
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+    delete:
+      summary: Maaltijd verwijderen
+      responses:
+        '204':
+          description: No content
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+  /planning/suggestions:
+    get:
+      summary: Suggesties voor de week
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+  /planning/presence/{date}:
+    patch:
+      summary: Aanwezigheid voor een datum bijwerken
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /planning/shoppinglist:
+    get:
+      summary: Boodschappenlijst ophalen
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+    post:
+      summary: Boodschappenlijst-item toevoegen
+      responses:
+        '201':
+          description: Created
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+    delete:
+      summary: Boodschappenlijst leegmaken
+      responses:
+        '204':
+          description: No content
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+  /planning/shoppinglist/{id}:
+    patch:
+      summary: Boodschappenlijst-item bijwerken
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+    delete:
+      summary: Boodschappenlijst-item verwijderen
+      responses:
+        '204':
+          description: No content
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+  /planning/shoppinglist/from-missing:
+    post:
+      summary: Boodschappenlijst vullen vanuit missing-items
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+  /planning/shoppinglist/events:
+    get:
+      summary: Live-sync van de boodschappenlijst (SSE)
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+  /planning/missing-items:
+    get:
+      summary: Ontbrekende items voor de week
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+  /internal/week-menu:
+    post:
+      summary: Weekmenu intern aanpassen (intern)
+      responses:
+        '200':
+          description: OK
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      security: []
+  /internal/households/{householdId}:
+    delete:
+      summary: Huishouden opruimen (intern, cascade)
+      responses:
+        '204':
+          description: No content
+      security: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+security:
+- bearerAuth: []

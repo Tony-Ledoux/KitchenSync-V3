@@ -1,0 +1,59 @@
+name: CI (standalone)
+
+# Standalone-workflow voor deze service als losstaand item. In de
+# KitchenSync-monorepo is de autoritatieve CI .github/workflows/ci.yml
+# (lint + tests) en .github/workflows/<service>.yml (Docker, alleen bij
+# wijziging of ontbrekende image); dit bestand wordt door GitHub niet
+# uitgevoerd en beschrijft hoe de service alleen bouwt.
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  lint-and-test:
+    name: Lint, test and build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Lint (Checkstyle)
+        run: mvn checkstyle:check
+
+      - name: Test
+        run: mvn verify
+
+      - name: Build Docker image
+        run: docker build -t kitchensync/mail-service:local .
+      - name: Secrets scan (gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        with:
+          config-path: .gitleaks.toml
+
+      - name: Deploy image (standalone)
+        if: github.event_name == 'push'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/${{ github.repository }}/mail-service:latest
+
+      - name: Security scan (Trivy)
+        uses: aquasecurity/trivy-action@0.24.0
+        with:
+          image-ref: kitchensync/mail-service:local
+          format: table
+          exit-code: '1'
+          severity: HIGH,CRITICAL
+

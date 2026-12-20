@@ -1,7 +1,6 @@
 package be.kitchensync.planning.client;
 
 import java.util.List;
-import java.util.Set;
 
 /**
  * Recept zoals de planning het nodig heeft (API.md §4): id, naam,

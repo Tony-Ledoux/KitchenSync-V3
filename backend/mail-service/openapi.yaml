@@ -1,0 +1,33 @@
+openapi: 3.0.3
+info:
+  title: mail-service
+  version: 0.1.0
+  description: 'Dunne SMTP-relay: de enige SMTP-verbinding; intern, geen gateway-route.
+    Zie docs/API.md voor de volledige contractbeschrijving.'
+servers:
+- url: http://localhost:8087
+paths:
+  /mail/send:
+    post:
+      summary: E-mail versturen via de SMTP-relay (intern)
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Validatie-/clientfout
+        '401':
+          description: Niet geauthenticeerd
+        '404':
+          description: Niet gevonden (inclusief buiten-jouw-tenant)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

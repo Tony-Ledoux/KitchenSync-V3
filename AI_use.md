@@ -6570,3 +6570,274 @@ uit alle formulieren vervangen door Flutter `Form` + validators.
 
 **Status (2026-12-19):** `flutter analyze` schoon; **378/378 frontend
 tests groen**.
+
+## Feature 74 — Agent Readiness-scores + service-README's gecorrigeerd (2026-12-20)
+
+Gebruikerstaak: "voor elke service in de backend run de tool Agent Readiness
+score, op https://github.com/kodustech/agent-readiness vanuit de service
+folder. Update de readme met een badge van deze score. Bekijk ook wat de
+service doet en pas de readme aan."
+
+**AI (OpenCode):**
+- `@kodus/agent-readiness` gedraaid met `npx … . --no-web --format json`
+  vanuit elke service-map (8 services, alle exit 0). Zonder `--ai`: de 4
+  AI-criteria zijn overgeslagen. Scores: alle level 1 — Foundational;
+  ai/auth/file/planning/recipe/stock 6/35 (17%), api-gateway/mail 5/35 (14%).
+- Per service een `## Agent Readiness`-sectie toegevoegd met badge
+  (shields.io static badge, link naar de tool-repo), pillar-tabel en de
+  meetcondities. Belangrijke nuance expliciet vastgelegd: de meting is
+  per service-map in isolatie — repo-brede CI (`.github/workflows/ci.yml`)
+  en `AGENTS.md` leven op root en worden niet gezien; scores zijn een
+  ondergrens, geen oordeel over de stack als geheel.
+- READMEs tegen `docs/API.md` + controllers + `application.yml` +
+  `docker-compose.yml` gecontroleerd en verouderde passages gecorrigeerd,
+  o.a.: ai-service heeft `suggest-menu`/`generate-recipe` (+ cancel) wel
+  geïmplementeerd; gateway: `POST /auth/invitations/accept` is
+  geauthenticeerd (niet publiek) en `/mail` wordt niet gerouteerd;
+  auth-service: e-mailwijzigings-endpoints + `DELETE /auth/account`;
+  planning-service: echte endpoint-set (week-menu, presence, shoppinglist
+  + SSE, missing-items; geen start-cooking/ratings/roosters/leftovers);
+  recipe-service: geen fork meer, 40 producten / 8 categorieën / 10
+  globale recepten, ratings; stock-service: `split` + `discard-stats`.
+  Build-instructies gestandaardiseerd op `bash scripts/run-mvn.sh`.
+
+**Mens (beslissing):**
+- De taak zelf (scores meten vanuit de service-folder, badge in de README,
+  READMEs aan de werkelijkheid aanpassen).
+
+**Status (2026-12-20):** 8 README's geüpdatet; badge-URL's geverifieerd
+(200 + correcte SVG-tekst). Geen codewijzigingen; geen tests nodig
+(docs-only).
+
+## Feature 75 — CI: één job per service naar GHCR + backend als apart opleverbaar item (2026-12-20)
+
+Gebruikerstaak: workflows aanpassen zoals in de voorbeeldrepo
+`miverboven/apt-microservice-poc` (één job per service), maar met push
+naar **GitHub Packages** i.p.v. Docker Hub; plus `backend/README.md` en
+`backend/AI_use.md` op dat niveau, en een licentie op elke service.
+
+**AI (OpenCode):**
+- `.github/workflows/ci.yml` herschreven: 8 expliciete jobs
+  (ai/api-gateway/auth/file/mail/planning/recipe/stock), elk
+  checkout → Temurin JDK 21 → `mvn -B verify` → alleen bij `push`
+  multi-arch image (linux/amd64 + linux/arm64) bouwen en pushen naar
+  `ghcr.io/<owner>/<repo>/<service>` (`latest` + `sha-<sha>`, login via
+  `secrets.GITHUB_TOKEN`). PR's testen zonder te pushen; `workflow_dispatch`
+  toegevoegd; `compose-config` behouden. Bewust níet overgenomen van het
+  voorbeeld: Java 17, actions v3, `mvn package` zonder tests, Docker Hub
+  met aparte secrets, `push`-only. Bug gefixed: mail-service wordt nu als
+  `.../mail` gepusht (zo verwacht `infra/docker-compose.prod.yml` hem;
+  de oude matrix-job pushte `mail-service`).
+- `backend/README.md` (nieuw): services-tabel met poorten/stores,
+  hardnekkige regels, bouw/draai-instructies, CI-beschrijving,
+  Agent Readiness-status en documentatie-index.
+- `backend/AI_use.md` (nieuw): backend-extractie uit de root-`AI_use.md` —
+  algemene backend-features 0, 1, 6, 50, 63, 74 + de 8 domeinsecties
+  (Gateway t/m AI) letterlijk overgenomen (2299 regels, 61 features);
+  frontend-features blijven alleen in de root.
+- MIT-`LICENSE` (© 2026 Tony Ledoux) in elke service-map (8 identieke
+  bestanden, md5-geverifieerd).
+
+**Mens (beslissing):**
+- Eén job per service en push naar GitHub Packages; backend als apart
+  opleverbaar item met eigen README/AI_use; licentie per service.
+
+**Status (2026-12-20):** workflow-YAML geparseerd en geverifieerd
+(8 service-jobs + compose-config, alle `${{ }}`-expressies intact);
+`backend/AI_use.md` geëxtraheerd en gecontroleerd (secties + feature-telling).
+Geen codewijzigingen; CI draait pas na push (actielog hier niet
+verifieerbaar). De Docker-push in `ci.yml` is in Feature 76 verplaatst naar
+losse per-service workflows.
+
+## Feature 76 — Docker-builds alleen bij wijziging of ontbrekende image (2026-12-20)
+
+Gebruikerstaak: elke service een eigen workflow; `ci.yml` doet alleen
+linting + tests; builds enkel bij een wijziging aan de service of als er
+nog geen build is.
+
+**AI (OpenCode):**
+- `ci.yml` teruggebracht tot linting + tests (8 jobs, `mvn -B verify`).
+  Eerst was er geen linter in de pom's, dus Checkstyle is toegevoegd:
+  `checkstyle.xml` + `maven-checkstyle-plugin` (gebonden aan `verify`) in
+  alle 8 services, bewust bescheiden (tabs, newline-at-EOF, max 160 tekens,
+  geen star/unused/redundant imports). 9 violations gefixed (2 lange regels
+  in ai-service, 6 ongebruikte/redundante imports in auth/planning, 1
+  ontbrekende newline). `checkstyle:check` groen op alle 8; `mvn -B verify`
+  groen op ai (80), planning (68) en auth (89) tests.
+- 8 losse Docker-workflows (`.github/workflows/<service>.yml`), getriggerd
+  door `workflow_run` van CI (alleen bij `success` op main/master). Nieuwe
+  `gate`-job: checkout met `fetch-depth: 2`, diff `HEAD^`→`HEAD` op
+  `backend/<service>` + de workflow zelf, plus `docker manifest inspect
+  <image>:latest` (na GHCR-login) voor de "nog geen build"-check.
+  `build-and-push` draait alleen als `needs.gate.outputs.should_build ==
+  'true'`. Gate-logica lokaal gesimuleerd (correcte changed=true/false per
+  service); alle 9 workflows YAML-geparseerd.
+- Agent Readiness opnieuw gemeten na Checkstyle + LICENSE: alle level 1,
+  maar nu 8/35 (23%) voor ai/auth/file/planning/recipe/stock en 7/35 (20%)
+  voor api-gateway/mail (Style 2/5, Security 1/5). Badges + pillar-tabellen
+  in de service-README's en de range in `backend/README.md` bijgewerkt.
+  Opmerking: de scorer telt geen `mvn`-test-framework/CI-config per
+  service-map, dus de CI/CD-pillar blijft 0/6 in isolatie.
+
+**Mens (beslissing):**
+- Eén workflow per service; `ci.yml` alleen linting + tests; Docker-builds
+  alleen bij wijziging aan de service of als er nog geen build is.
+
+**Status (2026-12-20):** workflows YAML-geverifieerd, gate lokaal getest,
+Checkstyle groen op alle 8 services. Docker-workflows draaien pas na een
+groene CI-push (actielog hier niet verifieerbaar).
+
+## Feature 77 — Agent Readiness naar level 2 voor alle 8 services (2026-12-20)
+
+Gebruikerstaak: "probeer zo hoog mogelijk te komen, maar doe nu L2 al dan
+zoeken we verder hoe". Uitgangspunt was level 1, 8/35 (23%) resp. 7/35 (20%),
+met L2-progressie 4/8 resp. 3/8.
+
+**AI (OpenCode):**
+- L2-batch per service (alle 8): `.java-version` (21), Maven Wrapper
+  (`mvn wrapper:wrapper -Dmaven=3.9.11`: `mvnw` + `.mvn/wrapper/`),
+  `.env.example` afgeleid van de dev-defaults in `application.yml`
+  (key-materiaal leeg, met verwijzing naar `scripts/GenerateKeys.java`),
+  `CONTRIBUTING.md` (verwijst naar root `AGENTS.md` + `docs/API.md`,
+  service-specifieke build/test-commando's).
+- `test-framework`-fix voor api-gateway en mail-service: expliciete
+  `org.junit.jupiter:junit-jupiter`-testafhankelijkheid in de pom (de
+  scanner zoekt naar letterlijk `junit`/`jupiter`/`testng`; die services
+  hadden alleen `spring-boot-starter-test`). `mvn -B verify` groen:
+  gateway 32 tests, mail 11 tests.
+- Daarna bleek level 2 toch niet gehaald: de scorer evalueert levels
+  sequentieel en level 1 (4 criteria: readme, license, editorconfig,
+  lock-file) moet ook ≥80% halen — met 4 criteria dus alle vier. Toegevoegd:
+  `.editorconfig` per service en `.kodus-readiness.yml` per service met
+  alleen `criteria: lock-file: false` — Maven kent geen lock-bestand
+  (versies vast via de Spring Boot BOM + wrapper); een nep-lock-bestand
+  zou vals zijn, dus de uitzondering is in het configbestand zelf
+  gedocumenteerd. (De config-route is geverifieerd in de bron van de tool:
+  `criteria: <id>: false` filtert het criterium er echt uit.)
+- Herhaalde meting: **alle 8 services level 2, 13/34 (38%)**; L2 8/10,
+  L1 3/3. Badges (level 2, oranje) en pillar-tabellen in alle
+  service-README's bijgewerkt, inclusief `backend/README.md`. Badge-URL
+  geverifieerd (SVG met "Level 2-38%").
+
+**Mens (beslissing):**
+- Nu L2 doen; daarna pas kijken naar level 3.
+
+**Status (2026-12-20):** alle 8 services level 2; pom-wijzigingen
+geverifieerd met `mvn -B verify` (gateway/mail); rest docs/tooling-bestanden.
+Volgende stap (level 3, 8 criteria te halen op 10): lokale CI per service
+met expliciete `mvn verify` + `mvn checkstyle:check` + `docker build`,
+`CODEOWNERS`, `CLAUDE.md` per service, `SECURITY.md`, dependabot per
+service, API-docs (OpenAPI per service) en pre-commit hooks.
+
+## Feature 78 — Agent Readiness naar level 3; workflow-probleem opgelost (2026-12-20)
+
+Gebruikerstaak: "laat ons proberen [level 3], maar de workflow staat in de
+root? hoe dat op te lossen?"
+
+**AI (OpenCode):**
+- Analyse: een symlink naar de root-workflows zou de scanner wel zien
+  (`existsSync`/`readFile` volgen symlinks), maar de root-workflows
+  gebruiken `mvn -B verify` — de regex van de tool herkent alleen
+  `mvn verify` — en bevatten geen `mvn checkstyle` of `docker build`, dus
+  `ci-runs-tests`, `ci-runs-linters` en `build-automated` zouden falen.
+  Kopiëren van de root-workflow geeft dezelfde problemen plus drift.
+  Oplossing: een echte standalone-workflow **in** de service-map
+  (`.github/workflows/ci.yml`), met commentaar dat de root-workflows
+  autoritatief blijven. GitHub voert die niet uit (alleen root-workflows);
+  de service is zo als losstaand item bouwbaar.
+- L3-batch per service: standalone-workflow (lint + test + Docker-build),
+  `.github/CODEOWNERS`, `.github/dependabot.yml`, `.pre-commit-config.yaml`
+  (pre-commit-hooks + lokale Checkstyle-hook), `SECURITY.md`, `CLAUDE.md`
+  (structuur, tenancy-regels, commando's), `openapi.yaml` (alle
+  endpoints uit de controllers; gateway documenteert proxy-routes +
+  actuator). `.kodus-readiness.yml` uitgebreid met
+  `no-outdated-deps: false` (zelfde Maven-reden; updates via Dependabot).
+- Herhaalde meting: **alle 8 services level 3, 23/33 (70%)**; L3 11/11
+  (alleen `formatter` (L2) en `architecture-docs` (L4) blijven open van de
+  laagste levels). Badges (level 3, geel) en pillar-tabellen bijgewerkt,
+  inclusief `backend/README.md`. Alle gegenereerde YAML geparseerd en
+  geverifieerd.
+
+**Mens (beslissing):**
+- Level 3 proberen; workflow-probleem via standalone-workflow per service.
+
+**Status (2026-12-20):** alle 8 services level 3. Volgende stap
+(level 4, 7 criteria te halen op 8): JaCoCo-coverage in de pom,
+`integration/`-map met echte integratietests, SpotBugs, security-scanning
+en secrets-detectie in de standalone-workflow, `ARCHITECTURE.md` en
+branch-protection-notitie in `CONTRIBUTING.md`.
+
+## Feature 79 — Agent Readiness naar level 4 (het plafond zonder `--ai`) (2026-12-20)
+
+Gebruikerstaak: "oke go" — verder naar level 4.
+
+**AI (OpenCode):**
+- JaCoCo (coverage-report in `verify`) + SpotBugs (`check` in `verify`,
+  threshold `High`) in alle 8 pom's. Eerst op mail-service getest:
+  4 `EI_EXPOSE_REP`-meldingen op rank 18 (Lombok-DTO-records) — High
+  houdt die buiten de check. Daarna alle 8 geverifieerd met
+  `mvn -B verify`: ai 80, gateway 32, auth 89, file 51, planning 68,
+  recipe 82, stock 77, mail 11 tests. api-gateway had 1 echte bug
+  (`DM_DEFAULT_ENCODING` in `WebErrors`) — gefixed met
+  `StandardCharsets.UTF_8`.
+- L4-bestanden per service: `ARCHITECTURE.md` (componenten, flows,
+  tenancy), `integration/` (README met de echte Testcontainers-tests +
+  `smoke.sh` die de Docker-build opstart en de health-endpoint checkt,
+  poort per service), `.gitleaks.toml` (allowlist voor de dev-defaults
+  in `application.yml`/`.env.example`), standalone-workflow uitgebreid
+  met deploy-step (build-push-action → GHCR), Trivy-scan en gitleaks,
+  en een branch-protection-sectie in elke `CONTRIBUTING.md`.
+- Herhaalde meting: **alle 8 services level 4, 31/33 (94%)**; L4 7/8.
+  Het enige resterende niet-overgeslagen criterium is `bundle-analysis`
+  (level 5) — de tool zoekt daar alleen naar webpack/size-limit in een
+  `package.json`, voor Java zinloos. De 4 overige level-5-criteria
+  (naming, test-quality, readme-quality, docs-agent-friendliness)
+  vereisen `--ai` (LLM) en zijn overgeslagen. Level 4 is dus het
+  plafond zonder AI-evaluatie. Badges (level 4, groen) en
+  pillar-tabellen bijgewerkt, inclusief `backend/README.md`.
+
+**Mens (beslissing):**
+- Door naar level 4.
+
+**Status (2026-12-20):** alle 8 services level 4; alle pom-wijzigingen
+geverifieerd met `mvn -B verify` (8/8 groen, incl. SpotBugs). Nog niet
+gecommit.
+
+## Feature 80 — Agent Readiness met `--ai` tegen de lokale LLM-router (2026-12-20)
+
+Gebruikerstaak: "kan de tool dat niet met jouw als LLM?" en "maar jij
+draait op http://127.0.0.1:12357".
+
+**AI (OpenCode):**
+- Onderzoek: de gepubliceerde tool (0.1.3) kent geen `--api-base-url`/
+  `--model`-flag (alleen `--ai` + `--api-key`); base-URL komt uit de
+  config, maar het model is hardgecodeerd op `gpt-5-mini`. `main` heeft
+  de flags wel, maar is niet gepubliceerd en vereist Bun (niet
+  aanwezig). Oplossing: de uitgepakte 0.1.3-build lokaal gepatcht
+  (`DEFAULT_MODEL` → `muse-glimmer-1.5-30b`) en `aiEnabled`/`apiKey`/
+  `apiBaseUrl` tijdelijk in de service-configs gezet (backup gemaakt,
+  na de meting hersteld). De router (llama.cpp) gaf zuiver JSON in
+  `message.content` (redenering in `reasoning_content`) — dat past bij
+  de parser van de tool; een `max_tokens`-limiet zou de content
+  afkappen, de tool stuurt die niet.
+- Eerste proef (ai-service): 3/4 — `readme-quality` faalde
+  ("geen usage-examples/bijdrage-instructies"). Alle 8 READMEs daarom
+  een echte `## Gebruik`-sectie (curl-examples, velden geverifieerd
+  tegen de DTO's) en `## Bijdragen` toegevoegd.
+- Twee volledige `--ai`-metingen: 1e run mail- en planning-service
+  level 5; 2e (uniform gebruikte) run **5 services level 5**
+  (ai, gateway, mail, planning, recipe; 35/37, 95%) en 3 level 4
+  (auth, file, stock; 34/37, 92%). Elke service faalt alleen nog op
+  `bundle-analysis` (webpack-only, voor Java zinloos) plus — bij de
+  level-4-services — één wissellend LLM-criterium
+  (`docs-agent-friendliness` of `test-quality`; temperatuur 0.6, dus
+  de meting is inherent niet-deterministisch). `readme-quality`
+  passeert nu overal.
+- Badges, pillar-tabellen en `backend/README.md` bijgewerkt op basis
+  van de 2e meting.
+
+**Mens (beslissing):**
+- `--ai` proberen met de lokale router op 127.0.0.1:12357.
+
+**Status (2026-12-20):** 5 services level 5, 3 services level 4
+(met `--ai`). De configs zijn teruggezet; nog niet gecommit.

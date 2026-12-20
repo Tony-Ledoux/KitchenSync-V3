@@ -9,6 +9,7 @@ import reactor.core.publisher.Mono;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -50,7 +51,7 @@ public final class WebErrors {
         try {
             bytes = MAPPER.writeValueAsBytes(body);
         } catch (Exception e) {
-            bytes = "{\"code\":\"INTERNAL\",\"message\":\"Er ging iets onverwachts mis.\"}".getBytes();
+            bytes = "{\"code\":\"INTERNAL\",\"message\":\"Er ging iets onverwachts mis.\"}".getBytes(StandardCharsets.UTF_8);
         }
         DataBuffer buffer = response.bufferFactory().wrap(bytes);
         return response.writeWith(Mono.just(buffer));
